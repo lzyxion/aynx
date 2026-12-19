@@ -1,5 +1,5 @@
 //! 세션 서버의 방 장부. 잠금 순서는 방 → 채팅이다. 프로세스 준비 대기와 실제 전송은 방 잠금 밖에서 한다.
-//! 방마다 한 턴씩 보낸다. (채팅, 보드 순번)이 지금 예약과 다르면 늦은 종료 · 실패는 버린다.
+//! 방마다 한 턴씩 보내되, 사람이 `@all` 로 부른 멤버는 함께 보낸다. (채팅, 보드 순번)이 지금 예약과 다르면 늦은 종료 · 실패는 버린다.
 use super::{hub, ipc::WireError, side_chat};
 use crate::side_chat::{
     perm::{self, ChatPerm, PermMode},
@@ -34,6 +34,7 @@ pub(crate) fn is_room_op(op: &str) -> bool {
             | "side_chat_room_delete"
             | "side_chat_room_send"
             | "side_chat_room_stop"
+            | "side_chat_room_new_talk"
             | "side_chat_room_mark_read"
     ) || tiles::is_tile_op(op) || is_perm_op(op)
 }
@@ -43,11 +44,18 @@ struct Live {
     viewers: HashMap<String, u64>,
     round: Round,
     pending: VecDeque<(String, u64, WakeReason)>,
-    active: Option<(String, u64)>,
+    active: Vec<(String, u64)>,
+    /// 함께 답하는 멤버가 읽을 수 있는 마지막 보드 순번. 한 명씩 답할 때는 없다.
+    sight: Option<u64>,
     summarizing: bool,
     human_seq: u64,
     failed: HashSet<String>,
+    /// 잇달아 실패한 횟수 — [`MISS_MAX`] 번이면 그 캐릭터의 대화를 버린다.
+    misses: HashMap<String, u32>,
 }
+
+/// 한두 번의 실패(한도 · 네트워크)로는 대화를 버리지 않는다.
+const MISS_MAX: u32 = 3;
 
 #[derive(Default)]
 struct Table {
@@ -170,16 +178,21 @@ pub(super) fn status_changed(id: &str) {
     }
 }
 
-pub(crate) fn read_board_for_mcp(id: &str, after: Option<u64>, limit: u64) -> Result<Value, String> {
-    let _guard = table();
+pub(crate) fn read_board_for_mcp(id: &str, chat: &str, after: Option<u64>, limit: u64) -> Result<Value, String> {
+    let t = table();
     let root = root()?;
     let room = load_rooms(&root)?.into_iter().find(|r| r.id == id).ok_or("not-in-room")?;
     let members: Vec<_> = names(&room, &personas::load_personas()?)
         .iter()
         .map(|(pid, name)| json!({"personaId":pid,"name":name}))
         .collect();
-    let messages = board(&root, id)?;
-    Ok(json!({"roomId":id,"title":room.title,"members":members,"messages":page(&messages,after,limit)}))
+    let mut messages = board(&root, id)?;
+    // 함께 답하는 동안 먼저 끝난 답을 가린다. 중간만 빼면 `afterSeq` 로 이어 읽을 때 그 글이 영영 빠지므로 뒤를 통째로 자른다.
+    let sight = t.rooms.get(id).filter(|live| live.active.iter().any(|(c, _)| c == chat)).and_then(|live| live.sight);
+    if let Some(last) = sight {
+        messages.retain(|m| m.seq <= last);
+    }
+    Ok(json!({"roomId":id,"title":room.title,"members":members,"messages":page(current_talk(&messages),after,limit)}))
 }
 
 // 토큰은 프로세스와 함께 갈아 끼우므로 새 멤버를 준비한 직후에도 다시 맞춘다.
@@ -200,6 +213,7 @@ enum Content {
     Text(String),
     Dispatch(DispatchProposal),
     Summary(TileRef),
+    NewTalk,
 }
 
 fn append(
@@ -231,6 +245,7 @@ fn append(
             None,
             Some(t),
         ),
+        Content::NewTalk => (MessageKind::Notice, NEW_TALK.into(), None, None),
     };
     let mut mentions = if matches!(kind, MessageKind::Text) {
         parse_mentions(&text, &names(room, people))
@@ -242,7 +257,9 @@ fn append(
         room.unread_count = room.unread_count.saturating_add(1);
     }
     room.updated_at = now();
-    room.last_preview = if text.trim().is_empty() {
+    room.last_preview = if matches!(kind, MessageKind::Notice) {
+        std::mem::take(&mut room.last_preview)
+    } else if text.trim().is_empty() {
         images.iter().chain(&files)
             .filter_map(|p| Path::new(p).file_name()?.to_str())
             .collect::<Vec<_>>().join(", ").chars().take(120).collect()
@@ -283,14 +300,17 @@ fn should_summarize_tile(room: &Room, tile_id: &str, kind: LinkedTileKind) -> Op
     tiles::local_name(tile_id, kind)
 }
 
-fn pump(root: &Path, room: &Room, live: &mut Live, people: &[Persona]) {
-    if live.active.is_some() {
+fn pump(root: &Path, room: &Room, live: &mut Live) {
+    if !live.active.is_empty() {
         return;
     }
+    // 사람이 직접 부른 멤버는 최대 라운드를 넘겨도 답한다.
     if live.round.stopped {
-        live.pending.retain(|(_, _, why)| matches!(why, WakeReason::TileDone { .. }));
+        live.pending
+            .retain(|(_, _, why)| matches!(why, WakeReason::User { .. } | WakeReason::TileDone { .. }));
     }
-    while let Some((pid, seq, reason)) = live.pending.pop_front() {
+    while live.pending.front().is_some_and(|next| joins(live, next)) {
+        let Some((pid, seq, reason)) = live.pending.pop_front() else { return };
         if let WakeReason::TileDone { tile_id, kind, .. } = &reason {
             if should_summarize_tile(room, tile_id, *kind).is_none() {
                 continue;
@@ -299,25 +319,19 @@ fn pump(root: &Path, room: &Room, live: &mut Live, people: &[Persona]) {
         let Some(m) = room.members.iter().find(|m| m.persona_id == pid) else {
             continue;
         };
-        let roster = names(room, people)
-            .into_iter()
-            .map(|(_, n)| format!("@{n}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let context = format!(
-            "Room: {}\nMembers: {roster}. Mention a member by name or @all to invite replies. \
-             When woken by [aynx-room-turn ...], use read_room for the latest board messages and respond in character.",
-            room.title
-        );
         let policy = perm::effective_room_perm(root, &room.id, room.perm_mode);
-        if side_chat::ensure_room_member(m, &room.id, context, seq, reason.clone(), policy).is_err() {
+        if side_chat::ensure_room_member(m, &room.id, seq, reason.clone(), policy).is_err() {
             live.failed.insert(m.chat_id.clone());
             continue;
         }
         live.failed.remove(&m.chat_id);
         sync_links(room);
         live.summarizing = matches!(reason, WakeReason::TileDone { .. });
-        live.active = Some((m.chat_id.clone(), seq));
+        if live.active.is_empty() {
+            let together = matches!(reason, WakeReason::User { all: true, .. });
+            live.sight = together.then(|| board(root, &room.id).ok()?.last().map(|m| m.seq)).flatten();
+        }
+        live.active.push((m.chat_id.clone(), seq));
         let (id, chat) = (room.id.clone(), m.chat_id.clone());
         std::thread::spawn(move || {
             let wake = room_turn_wake(&id, seq, reason);
@@ -325,8 +339,14 @@ fn pump(root: &Path, room: &Room, live: &mut Live, people: &[Persona]) {
                 on_member_turn_ended(&id, &chat, seq, None);
             }
         });
-        break;
     }
+}
+
+/// 아무도 답하고 있지 않거나, 지금 함께 답하는 `@all` 과 같은 글이면 바로 시작한다.
+fn joins(live: &Live, (_, seq, why): &(String, u64, WakeReason)) -> bool {
+    live.active.first().is_none_or(|(_, now)| {
+        live.sight.is_some() && now == seq && matches!(why, WakeReason::User { all: true, .. })
+    })
 }
 
 // 채팅 · 신호 콜백은 방 잠금을 기다리지 않는다. 한 소비자가 완료 순서대로 장부를 갱신한다.
@@ -378,7 +398,7 @@ pub(crate) fn on_tile_completed(tile_id: String, kind: LinkedTileKind, status: &
             failed: status == "failed",
         };
         live.pending.push_back((room.members[0].persona_id.clone(), msg.seq, reason));
-        pump(&root, room, live, &personas::load_personas().unwrap_or_default());
+        pump(&root, room, live);
         emit(room, live, "message", Some(&msg));
     }
 }
@@ -393,13 +413,19 @@ fn persona_sender(pid: &str, people: &[Persona]) -> MessageSender {
     }
 }
 
+fn keep_member_session(root: &Path, id: &str, chat: &str) {
+    if let Some(s) = side_chat::member_session(chat) {
+        if let Err(e) = keep_session(root, id, s) {
+            super::log::line(format!("side chat {chat} — its conversation was not kept: {e}"));
+        }
+    }
+}
+
 pub(super) fn on_member_turn_ended(id: &str, chat: &str, seq: u64, text: Option<String>) {
     let mut t = table();
     let Some(live) = t.rooms.get_mut(id) else { return };
-    if !live.active.as_ref().is_some_and(|(c, s)| c == chat && *s == seq) {
-        return;
-    }
-    live.active = None;
+    let Some(turn) = live.active.iter().position(|(c, s)| c == chat && *s == seq) else { return };
+    live.active.remove(turn);
     let Ok(root) = root() else {
         return;
     };
@@ -413,15 +439,24 @@ pub(super) fn on_member_turn_ended(id: &str, chat: &str, seq: u64, text: Option<
         return;
     };
     let pid = member.persona_id.clone();
+    keep_member_session(&root, id, chat);
     let people = personas::load_personas().unwrap_or_default();
     let sender = persona_sender(&pid, &people);
     let message = text.and_then(|text| append(&root, &mut rooms, index, sender, Content::Text(text), &people).ok());
     let room = &rooms[index];
     if let Some(msg) = &message {
+        live.misses.remove(chat);
         // 새 사람 글 전에 시작한 턴은 보드에만 남기고 새 라운드를 소비하거나 이어 가지 않는다.
         if !live.summarizing && seq >= live.human_seq {
             let targets = live.round.completed(room, &pid, &msg.mentions);
             for (target, why) in targets {
+                // 함께 답한 사람마다 다음 차례를 부르면 자동 대화가 여러 갈래로 갈라진다. 이름을 부른 쪽이 먼저다.
+                if live.sight.is_some() {
+                    if why == WakeReason::Discuss && live.pending.iter().any(|(_, _, w)| !matches!(w, WakeReason::TileDone { .. })) {
+                        continue;
+                    }
+                    live.pending.retain(|(_, _, w)| *w != WakeReason::Discuss);
+                }
                 if !live.pending.iter().any(|(id, _, _)| *id == target) {
                     live.pending.push_back((target, msg.seq, why));
                 }
@@ -430,8 +465,14 @@ pub(super) fn on_member_turn_ended(id: &str, chat: &str, seq: u64, text: Option<
     } else {
         live.failed.insert(chat.into());
         side_chat::close_room_member(chat);
+        let misses = live.misses.entry(chat.into()).or_default();
+        *misses += 1;
+        if *misses >= MISS_MAX {
+            live.misses.remove(chat);
+            let _ = forget_session(&root, id, &pid);
+        }
     }
-    pump(&root, room, live, &people);
+    pump(&root, room, live);
     emit(
         room,
         live,
@@ -607,6 +648,7 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
                 return Err("invalid room message".into());
             }
             let people = personas::load_personas()?;
+            let all = calls_all(&text, &names(&room, &people));
             let content = Content::Human { text, images: b.images, files: b.files };
             let msg = append(&root, &mut rooms, index, MessageSender::User, content, &people)?;
             room = rooms[index].clone();
@@ -623,26 +665,48 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
             for pid in targets {
                 live.pending
                     .retain(|(prev, _, why)| prev != pid || matches!(why, WakeReason::TileDone { .. }));
-                let reason = WakeReason::User { images: msg.images.clone(), files: msg.files.clone() };
+                let reason = WakeReason::User { images: msg.images.clone(), files: msg.files.clone(), all };
                 live.pending.push_back((pid.clone(), msg.seq, reason));
             }
-            pump(&root, &room, live, &people);
+            pump(&root, &room, live);
             emit(&room, live, "message", Some(&msg));
             return Ok(json!({"message":msg,"round":live.round}));
         }
         "side_chat_room_stop" => {
             live.round.stopped = true;
             live.pending.clear();
-            live.active = None;
+            live.active.clear();
             for m in &room.members {
+                keep_member_session(&root, &id, &m.chat_id);
                 side_chat::interrupt_room_member(&m.chat_id);
             }
             emit(&room, live, "round", None);
         }
+        "side_chat_room_new_talk" => {
+            // 구분선 뒤에 아직 말이 없으면 이미 새 대화다.
+            if board(&root, &id)?.last().is_none_or(is_new_talk) {
+                return Ok(view(&room, live));
+            }
+            let msg = append(&root, &mut rooms, index, MessageSender::System, Content::NewTalk, &[])?;
+            room = rooms[index].clone();
+            live.round = Round::default();
+            live.human_seq = msg.seq;
+            live.pending.clear();
+            live.active.clear();
+            live.failed.clear();
+            live.misses.clear();
+            // 다음 깨움이 멤버를 새 CLI 대화로 띄운다. 옛 토큰으로 늦게 온 전송 제안도 여기서 막힌다.
+            for m in &room.members {
+                side_chat::close_room_member(&m.chat_id);
+                crate::chat_token::forget(&m.chat_id);
+                forget_session(&root, &id, &m.persona_id)?;
+            }
+            emit(&room, live, "message", Some(&msg));
+        }
         "side_chat_room_delete" => {
             live.round.stopped = true;
             live.pending.clear();
-            live.active = None;
+            live.active.clear();
             for m in &room.members {
                 side_chat::close_room_member(&m.chat_id);
                 crate::chat_token::forget(&m.chat_id);
@@ -688,11 +752,11 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
                 }
                 side_chat::close_room_member(&m.chat_id);
                 crate::chat_token::forget(&m.chat_id);
+                let _ = forget_session(&root, &id, &m.persona_id);
                 live.failed.remove(&m.chat_id);
+                live.misses.remove(&m.chat_id);
                 live.pending.retain(|(pid, _, _)| pid != &m.persona_id);
-                if live.active.as_ref().is_some_and(|(c, _)| c == &m.chat_id) {
-                    live.active = None;
-                }
+                live.active.retain(|(c, _)| c != &m.chat_id);
             }
             sync_links(&room);
             if !room.auto_discuss.enabled {
@@ -701,7 +765,7 @@ fn run(op: &str, b: Request, conn: u64) -> Result<Value, String> {
             if live.round.active_round >= room.auto_discuss.max_rounds {
                 live.round.stopped = true;
             }
-            pump(&root, &room, live, &people);
+            pump(&root, &room, live);
             emit(&room, live, "updated", None);
         }
         "side_chat_room_mark_read" => {

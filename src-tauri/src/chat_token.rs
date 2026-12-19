@@ -439,7 +439,7 @@ pub(crate) fn room_of(chat: &str) -> Option<String> {
 pub(crate) fn read_room(chat: &str, after: Option<u64>, limit: u64) -> Result<serde_json::Value, String> {
     let room = room_of(chat).ok_or("not-in-room")?;
     // 파일 읽기 오류(경로 · TOML 원문 포함 가능)는 모델에 돌려주지 않는다.
-    crate::server::side_chat_room::read_board_for_mcp(&room, after, limit).map_err(|_| "room-unavailable".into())
+    crate::server::side_chat_room::read_board_for_mcp(&room, chat, after, limit).map_err(|_| "room-unavailable".into())
 }
 
 /// 방과 제안자를 도구 인자에서 받지 않는다. 토큰 잠금을 놓은 뒤 방 장부로 들어간다.

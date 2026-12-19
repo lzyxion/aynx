@@ -314,6 +314,8 @@ export function stopActiveRoom() {
   if (activeRoomId) return change(activeRoomId, api.stopRoom(activeRoomId));
 }
 
+export const startNewTalk = (id: string) => change(id, api.startNewTalk(id));
+
 export async function removeRoom(id: string) {
   try {
     await api.deleteRoom(id);

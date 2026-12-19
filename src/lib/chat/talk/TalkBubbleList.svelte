@@ -6,7 +6,7 @@
   import { openWebLink, tileOfTarget } from "$lib/app/web-links.svelte.js";
   import { talk, roomError, loadEarlier, decideMemberPermission } from "$lib/app/side-chat-rooms.svelte.js";
   import { personaById } from "$lib/app/side-chat-personas.svelte.js";
-  import { highlightMentions, type Room } from "$lib/side-chat-room";
+  import { highlightMentions, isNewTalk, type Room } from "$lib/side-chat-room";
   import { sidePermView } from "$lib/chat/side-perm-view";
   import { chatPermKindText } from "$lib/chat-tile/chat-tile-text";
   import { chatTileCardKey } from "$lib/chat-tile/chat-tile-card-keys";
@@ -24,7 +24,7 @@
 
   let { room, phone, onjumped }: { room: Room; phone: boolean; onjumped: () => void } = $props();
   const names = $derived(room.members.map(m => personaById(m.personaId)?.name ?? m.personaId));
-  const marks = $derived(timeMarks(talk.messages.map(m => m.ts)));
+  const marks = $derived(timeMarks(talk.messages.map(m => isNewTalk(m) ? null : m.ts)));
   let viewport = $state<HTMLDivElement>(null!);
   let content: HTMLDivElement;
   let away = $state(false);
@@ -49,7 +49,7 @@
     if (action?.act === "pick") void answer(card, action.index);
   }
 
-  function bottom() {
+  export function bottom() {
     away = false;
     viewport.scrollTop = viewport.scrollHeight;
   }
@@ -70,14 +70,14 @@
     away = off;
   }
 
-  // 새 내용 = 남의 새 말 · 새 권한 카드. 앞쪽 기록을 더 불러온 것과 내가 보낸 말은 아니다
+  // 새 내용 = 남의 새 말 · 새 권한 카드. 앞쪽 기록을 더 불러온 것과 내가 보낸 말 · 새 대화 구분선은 아니다
   let lastSeq = 0;
   let lastCards = 0;
   $effect(() => {
     const last = talk.messages.at(-1);
     const seq = last?.seq ?? 0;
     const cards = requests.length;
-    const fresh = (seq > lastSeq && last?.sender.kind !== "user") || cards > lastCards;
+    const fresh = (seq > lastSeq && !!last && last.sender.kind !== "user" && !isNewTalk(last)) || cards > lastCards;
     lastSeq = seq;
     lastCards = cards;
     if (fresh && untrack(() => away)) unseen = true;
@@ -124,48 +124,52 @@
         {#if mark !== null && mark !== undefined}
           <time class="when muted" datetime={new Date(mark).toISOString()}>{timeMarkText(mark, Date.now(), locale())}</time>
         {/if}
-        {@const user = sender.kind === "user"}
-        {@const profile = sender.kind === "persona" ? personaById(sender.personaId) ?? sender : null}
-        <article class:user>
-          {#if profile}
-            <ArtistAvatar {profile} cli={"cli" in profile ? profile.cli : null} size={30} />
-          {/if}
-          <div class="body" class:card={message.dispatch || message.tileRef}>
+        {#if isNewTalk(message)}
+          <div class="new-talk" role="separator" aria-label={t("app.talk.newTalkMark")}><span>{t("app.talk.newTalkMark")}</span></div>
+        {:else}
+          {@const user = sender.kind === "user"}
+          {@const profile = sender.kind === "persona" ? personaById(sender.personaId) ?? sender : null}
+          <article class:user>
             {#if profile}
-              <div class="line who">
-                <strong class="cut">{profile.name}</strong>
-                {#if profile.roleTag}<span class="slist-pill cut">{profile.roleTag}</span>{/if}
-              </div>
+              <ArtistAvatar {profile} cli={"cli" in profile ? profile.cli : null} size={30} />
             {/if}
-            {#if message.dispatch}
-              <DispatchCard roomId={room.id} proposal={message.dispatch} />
-            {:else if message.tileRef}
-              <TileSummaryCard tile={message.tileRef} />
-            {:else if user}
-              {#if message.images?.length || message.files?.length}
-                <div class="attachments" aria-label={t("pane.flip.composer.attachments")} role="group">
-                  {#each message.images ?? [] as path, i (i)}
-                    <RoomImage {path} />
-                  {/each}
-                  {#each message.files ?? [] as path, i (i)}
-                    <span class="file line" title={baseName(path)}>
-                      <UiIcon name="file" size={16} /><span class="cut">{baseName(path)}</span>
-                    </span>
-                  {/each}
+            <div class="body" class:card={message.dispatch || message.tileRef}>
+              {#if profile}
+                <div class="line who">
+                  <strong class="cut">{profile.name}</strong>
+                  {#if profile.roleTag}<span class="slist-pill cut">{profile.roleTag}</span>{/if}
                 </div>
               {/if}
-              {#if message.text.trim()}<div class="bubble">{@render prose(message.text)}</div>{/if}
-            {:else if profile}
-              <div class="bubble">
-                <MarkdownBlocks blocks={parseMarkdown(message.text)} compact {prose} linkClick="plain" linkStyle="chip"
-                  codeActions={{ onterm: insertCode }}
-                  onlink={(href, how) => openWebLink(href, { reverse: how?.reverse === true, near: tileOfTarget(how?.from ?? null) })} />
-              </div>
-            {:else}
-              <span class="muted">{message.text}</span>
-            {/if}
-          </div>
-        </article>
+              {#if message.dispatch}
+                <DispatchCard roomId={room.id} proposal={message.dispatch} />
+              {:else if message.tileRef}
+                <TileSummaryCard tile={message.tileRef} />
+              {:else if user}
+                {#if message.images?.length || message.files?.length}
+                  <div class="attachments" aria-label={t("pane.flip.composer.attachments")} role="group">
+                    {#each message.images ?? [] as path, i (i)}
+                      <RoomImage {path} />
+                    {/each}
+                    {#each message.files ?? [] as path, i (i)}
+                      <span class="file line" title={baseName(path)}>
+                        <UiIcon name="file" size={16} /><span class="cut">{baseName(path)}</span>
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
+                {#if message.text.trim()}<div class="bubble">{@render prose(message.text)}</div>{/if}
+              {:else if profile}
+                <div class="bubble">
+                  <MarkdownBlocks blocks={parseMarkdown(message.text)} compact {prose} linkClick="plain" linkStyle="chip"
+                    codeActions={{ onterm: insertCode }}
+                    onlink={(href, how) => openWebLink(href, { reverse: how?.reverse === true, near: tileOfTarget(how?.from ?? null) })} />
+                </div>
+              {:else}
+                <span class="muted">{message.text}</span>
+              {/if}
+            </div>
+          </article>
+        {/if}
       {/each}
       {#each room.members as m, i (m.chatId)}
         {@const status = talk.memberStatuses[m.personaId]?.status}
@@ -219,6 +223,9 @@
   /* 멘션 칩은 tertiary — 내 말풍선(primary-container)과 색상이 달라야 보인다 · 입력 칸 칩(`ChatComposer` 의 `.backdrop mark`)과 같은 색 */
   mark { background: var(--m3-tertiary-container); color: var(--m3-on-tertiary-container); border-radius: 4px; padding: 0 3px; margin: 0 1px; }
   .when { justify-self: center; font-size: var(--t-xs); }
+  .new-talk { display: flex; align-items: center; gap: 10px; font-size: var(--t-xs); color: var(--fg-2); }
+  .new-talk::before, .new-talk::after { content: ""; flex: 1 1 0; min-width: 12px; height: 1px; background: var(--line); }
+  .new-talk span { padding: 3px 11px; border-radius: 999px; background: var(--control-tile-bg); }
   .typing { display: flex; align-items: center; gap: 4px; height: 36px; box-sizing: border-box; color: var(--fg-2); }
   i { display: block; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
   @media (prefers-reduced-motion: no-preference) {

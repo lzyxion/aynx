@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tabDropTarget, tabReorderTarget, tabDropPreview, tabDragOffset, tabDragCollapse, tabOverlapTarget, type TabDropSnapshotItem, type TabDropDrag } from "$lib/tab-drop-preview";
+import { tabDropTarget, tabReorderTarget, tabDropPreview, tabDragOffset, tabDragCollapse, tabDragPush, tabOverlapTarget, type TabDropSnapshotItem, type TabDropDrag } from "$lib/tab-drop-preview";
 
 const item = (id: string, left: number, width = 200): TabDropSnapshotItem => ({
   id, rect: { left, right: left + width, top: 20, width, height: 28 },
@@ -332,6 +332,31 @@ describe("tabDragCollapse — 원래 배치에서 빠진 자리를 닫는다", (
     Object.freeze(scrolled);
     expect(collapse({ snapshot: scrolled })).toEqual(collapse());
     expect(JSON.stringify(snapshot)).toBe(original);
+  });
+});
+
+describe("tabDragPush — 끝을 넘은 탭이 뒤의 단추를 민다", () => {
+  const push = (draggedTabId: string | null, offset: number | null, items = snapshot) =>
+    tabDragPush({ snapshot: items, draggedTabId, offset });
+
+  it("마지막 탭은 움직인 만큼 바로 민다", () => {
+    expect(push("d", 0)).toBe(0);
+    expect(push("d", 30)).toBe(30);
+    expect(push("d", -30)).toBe(0);
+  });
+
+  it("앞의 탭은 마지막 탭의 끝을 넘은 만큼만 민다", () => {
+    expect(push("a", 612)).toBe(0);
+    expect(push("a", 650)).toBe(38);
+    expect(push("b", 408)).toBe(0);
+    expect(push("b", 450)).toBe(42);
+  });
+
+  it("따라오지 않는 드래그는 밀지 않는다", () => {
+    expect(push(null, 900)).toBe(0);
+    expect(push("foreign", 900)).toBe(0);
+    expect(push("a", null)).toBe(0);
+    expect(push("a", 900, [])).toBe(0);
   });
 });
 

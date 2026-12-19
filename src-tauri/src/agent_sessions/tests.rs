@@ -727,6 +727,32 @@ fn scan_compares_paths_without_case_or_separator_noise_on_windows_shapes() {
 }
 
 #[test]
+fn room_member_conversations_stay_out_of_the_list() {
+    let d = temp_dir("rooms");
+    let side = d.join("aynx").join("sidechat");
+    let room = side.join("rm-11111111-2222-4333-8444-555555555555-p-0a1b2c3d");
+    let single = side.join("11111111-2222-4333-8444-555555555555");
+    let (claude_root, codex_root) = (d.join("claude"), d.join("codex"));
+    let put = |dir: PathBuf, name: String, text: String| {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), text).unwrap();
+    };
+    put(claude_root.join("a"), format!("{U1}.jsonl"), lines(&claude_file(&room.to_string_lossy())));
+    put(claude_root.join("b"), format!("{U2}.jsonl"), lines(&claude_file(&single.to_string_lossy())));
+    let src = [(claude(), vec![claude_root]), (codex(), vec![codex_root])];
+    // 1 — 잘린 수(`hidden`)에도 들지 않는다
+    let list = scan(&src, &[side.to_string_lossy().into_owned()], 1);
+    let ids: Vec<&str> = list.groups[0].sessions.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [U2], "1:1 사이드 채팅은 남는다");
+    assert!(!list.groups[0].more && list.hidden.is_empty() && list.others.is_empty());
+
+    assert!(room_member_cwd(r"C:\Users\u\AppData\Roaming\aynx-dev\sidechat\rm-5302c7f1-c4ca-41ae-be84-7ce1bfa53965-p-9b30eb36"));
+    assert!(!room_member_cwd(r"C:\w\sidechat\rm-notes"), "이름만 비슷한 폴더");
+    assert!(!room_member_cwd(r"C:\w\rm-5302c7f1-c4ca-41ae-be84-7ce1bfa53965-p-9b30eb36"), "사이드 채팅 폴더 밖");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn scan_limit_cuts_and_reports_more() {
     let f = fixture("limit");
     let proj = f.dir.join("proj").to_string_lossy().into_owned();

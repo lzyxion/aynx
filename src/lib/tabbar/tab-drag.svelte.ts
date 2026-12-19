@@ -3,7 +3,7 @@
 // 이벤트는 스트립 한 곳에서 위임으로 받는다 — 마크업에 직접 달면 `<div>` 가 정적 요소 상호작용으로 잡힌다.
 import { tick } from "svelte";
 import { dragTabHoverAction, type TabHoverDrag } from "$lib/tab-hover";
-import { tabDropTarget, tabReorderTarget, tabDropPreview, tabDragOffset, tabDragCollapse, tabOverlapTarget, type TabDropSnapshotItem } from "$lib/tab-drop-preview";
+import { tabDropTarget, tabReorderTarget, tabDropPreview, tabDragOffset, tabDragCollapse, tabDragPush, tabOverlapTarget, type TabDropSnapshotItem } from "$lib/tab-drop-preview";
 import {
   draggingTab,
   setDraggingPane,
@@ -66,6 +66,9 @@ export function createTabDrag(h: TabDragHost) {
     draggedTabId: dragOutside ? previewDraggedTab : null,
     gap: dropSnapshot?.gap,
   }));
+  const tailPush = $derived(dragOutside ? 0 : tabDragPush({
+    snapshot: dropSnapshot?.items ?? [], draggedTabId: previewDraggedTab, offset: followOffset,
+  }));
   const preview = $derived(tabDropPreview({
     snapshot: dropSnapshot?.items ?? [],
     target: dropBefore !== null ? { kind: "insert", beforeId: dropBefore }
@@ -79,13 +82,19 @@ export function createTabDrag(h: TabDragHost) {
   function captureDropSnapshot(el: HTMLDivElement) {
     const rect = el.getBoundingClientRect();
     const css = getComputedStyle(el);
+    const items = Array.from(el.querySelectorAll<HTMLElement>("[data-tab]"), (tab) => ({
+      id: tab.dataset.tab!, rect: snapshotRect(tab),
+    }));
+    const left = rect.left + el.clientLeft;
+    const right = left + el.clientWidth;
+    // 탭 뒤의 단추가 밀려도 잘리지 않게 그 자리를 남긴다
+    const last = items.at(-1)?.rect.right ?? left;
+    const tail = Math.max(last, ...Array.from(el.querySelectorAll<HTMLElement>("[data-tabs-tail]"), (b) => snapshotRect(b).right));
     dropSnapshot = {
-      items: Array.from(el.querySelectorAll<HTMLElement>("[data-tab]"), (tab) => ({
-        id: tab.dataset.tab!, rect: snapshotRect(tab),
-      })),
+      items,
       left: rect.left + el.clientLeft - el.scrollLeft,
       top: rect.top + el.clientTop - el.scrollTop,
-      bounds: { left: rect.left + el.clientLeft, right: rect.left + el.clientLeft + el.clientWidth },
+      bounds: { left, right: Math.max(last, right - (tail - last)) },
       scrollLeft: el.scrollLeft,
       gap: parseFloat(css.columnGap) || 0,
       width: parseFloat(css.getPropertyValue("--tab-width")) || 200,
@@ -437,6 +446,9 @@ export function createTabDrag(h: TabDragHost) {
     },
     get collapsed() {
       return collapsed;
+    },
+    get tailPush() {
+      return tailPush;
     },
     get preview() {
       return preview;

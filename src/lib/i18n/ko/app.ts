@@ -9,6 +9,8 @@ export const app = {
   "talk.earlier": "이전 메시지 보기",
   "talk.openFailed": "방을 열지 못했습니다. 방을 확인하고 다시 시도해 주세요.",
   "talk.new": "새 방",
+  "talk.newTalk": "새 대화 시작",
+  "talk.newTalkMark": "여기부터 새 대화",
   "talk.create": "만들기",
   "talk.find": "대화방 찾기",
   "talk.direct": "1:1 대화",

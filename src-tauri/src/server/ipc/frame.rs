@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 67;
+pub(crate) const PROTOCOL_MAX: u32 = 68;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -198,6 +198,8 @@ pub(crate) const CHAT_TILE_FORK_AT_PROTOCOL: u32 = 66;
 /// 판 67 — 채팅 타일 자동 압축 기준 op `chat_tile_set_compact_at` · 마지막 고르기 줄의 `compactAt`. 옛 서버는 그 op 를 모른다 —
 /// 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
 pub(crate) const CHAT_TILE_COMPACT_AT_PROTOCOL: u32 = 67;
+/// 판 68 — 방의 [새 대화 시작] op `side_chat_room_new_talk`. 옛 서버는 그 op 를 모른다 — 낮으면 GUI 프록시가 `[server-outdated]` 로 답한다.
+pub(crate) const SIDE_CHAT_ROOM_NEW_TALK_PROTOCOL: u32 = 68;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -412,7 +414,7 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "side_chat_room_list" | "side_chat_room_get" | "side_chat_default_perm_get" => Some(Grade::Read),
         "side_chat_default_perm_set" | "side_chat_room_set_perm_mode" | "side_chat_room_forget_allow" => Some(Grade::Write),
         "side_chat_room_create" | "side_chat_room_update" | "side_chat_room_delete" | "side_chat_room_send"
-        | "side_chat_room_stop" | "side_chat_room_mark_read" | "side_chat_room_link_tiles" | "side_chat_room_set_tile_summary"
+        | "side_chat_room_stop" | "side_chat_room_new_talk" | "side_chat_room_mark_read" | "side_chat_room_link_tiles" | "side_chat_room_set_tile_summary"
         | "side_chat_room_set_tile_delegation" | "side_chat_room_dispatch_decide" => Some(Grade::Write),
         "side_chat_attach" | "side_chat_list" => Some(Grade::Read),
         "side_chat_open" | "side_chat_send" | "side_chat_interrupt" | "side_chat_set_model" | "side_chat_set_effort"

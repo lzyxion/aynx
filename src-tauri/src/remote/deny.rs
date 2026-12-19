@@ -277,7 +277,7 @@ pub(crate) const ALLOW: &[&str] = &[
     "side_chat_room_list", "side_chat_room_get", "side_chat_room_create",
     "side_chat_default_perm_get", "side_chat_room_forget_allow",
     "side_chat_room_update", "side_chat_room_delete", "side_chat_room_send",
-    "side_chat_room_stop", "side_chat_room_mark_read", "side_chat_room_listen",
+    "side_chat_room_stop", "side_chat_room_new_talk", "side_chat_room_mark_read", "side_chat_room_listen",
     "side_chat_room_link_tiles", "side_chat_room_set_tile_summary",
     "side_chat_open", "side_chat_send", "side_chat_interrupt", "side_chat_set_model", "side_chat_set_effort", "side_chat_decide",
     "side_chat_close", "side_chat_attach", "side_chat_list", "side_chat_subscribe", "side_chat_link",

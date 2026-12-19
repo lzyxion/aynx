@@ -241,6 +241,8 @@
     },
   });
 
+  const newTabShift = $derived(drag.tailPush || drag.collapsed.newTabOffset);
+
   // 펼침은 이어지는 목록에 덧붙은 탭만 — 처음 그릴 때와 워크스페이스 전환에 줄 전체가 한꺼번에 펼쳐지지 않게.
   // 탭 목록과 워크스페이스 id 는 한 갱신에 함께 바뀐다.
   let knownTabIds: Set<string> | null = null;
@@ -816,8 +818,9 @@
     <button
       type="button"
       class="new"
-      style:transform={drag.collapsed.newTabOffset ? `translateX(${drag.collapsed.newTabOffset}px)` : undefined}
-      style:transition={drag.dropCommitting ? "none" : undefined}
+      data-tabs-tail
+      style:transform={newTabShift ? `translateX(${newTabShift}px)` : undefined}
+      style:transition={drag.dropCommitting || drag.tailPush > 0 ? "none" : undefined}
       title={newTabTip}
       aria-label={newTabTip}
       onclick={() => onnewtab()}><UiIcon name="plus" size={14} /></button
@@ -830,6 +833,9 @@
         class="more"
         class:attention={elidedAttention}
         data-tabs-more
+        data-tabs-tail
+        style:transform={drag.tailPush > 0 ? `translateX(${drag.tailPush}px)` : undefined}
+        style:transition={drag.dropCommitting || drag.tailPush > 0 ? "none" : undefined}
         bind:this={moreButton}
         aria-haspopup="menu"
         aria-expanded={moreMenu !== null}
@@ -1193,7 +1199,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .tabs[data-tab-style] .strip.strip .tab.tab.tab,
-    .tabs .strip .new {
+    .tabs .strip :is(.new, .more) {
       transition: none;
     }
 
@@ -1357,6 +1363,7 @@
     border: none;
     border-radius: var(--radius-sm);
     cursor: pointer;
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
   }
 
   .more:hover,

@@ -1071,6 +1071,13 @@ fn admitted(
     Some(Arc::new(q))
 }
 
+/// 대화방 캐릭터의 CLI 대화인가 — 본문은 방에 있으니 목록에 세우지 않는다. 지운 방 · 개발 앱의 방도 걸리게 폴더 이름 꼴로만 본다.
+fn room_member_cwd(cwd: &str) -> bool {
+    let c = crate::worktree::comparable(cwd);
+    let mut parts = c.split('/').skip_while(|p| *p != "sidechat").skip(1);
+    parts.next().is_some_and(crate::side_chat::room::member_id_reserved)
+}
+
 /// `keys` 는 [`crate::worktree::comparable`] 로 편 것.
 fn owner_of(keys: &[String], cwd: &str) -> Option<usize> {
     let c = crate::worktree::comparable(cwd);
@@ -1106,7 +1113,7 @@ fn scan(
         for root in roots {
             if matches!(layout, Layout::BrainDir) {
                 for (f, p) in agy::scan_root(root, |f| parsed_of(t, f)) {
-                    if !seen.insert((t.id, p.id.clone())) {
+                    if room_member_cwd(&p.cwd) || !seen.insert((t.id, p.id.clone())) {
                         continue;
                     }
                     let key = crate::worktree::comparable(&p.cwd);
@@ -1130,7 +1137,7 @@ fn scan(
             for (f, p) in files {
                 // 거르기가 먼저 — 받지 않은 최근 파일이 같은 id 의 옛 대화 파일을 가리지 않게
                 let Some(p) = admitted(p, &rows, true) else { continue };
-                if !seen.insert((t.id, p.id.clone())) {
+                if room_member_cwd(&p.cwd) || !seen.insert((t.id, p.id.clone())) {
                     continue;
                 }
                 let key = crate::worktree::comparable(&p.cwd);

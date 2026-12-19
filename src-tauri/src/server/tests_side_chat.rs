@@ -127,7 +127,7 @@ fn side_chat_stdin_only_human() {
     let write = wake.find(".encode_user(&text, &images, None)").unwrap();
     for check in ["wake.starts_with(\"[aynx-room-turn \")", "wake.starts_with(\"[aynx-tile-done \")",
                   "wake != room::room_turn_wake(room_id, seq, reason.clone())", "st.room_turn != Some((seq, reason))",
-                  "room::WakeReason::User { images, files } = &reason", "chat_images(images, bytes)?",
+                  "room::WakeReason::User { images, files, .. } = &reason", "chat_images(images, bytes)?",
                   "chat_files(chat_id, files)?", "let text = with_file_refs(wake, &attached);"] {
         assert!(wake.find(check).unwrap() < write);
     }
@@ -145,6 +145,7 @@ fn side_chat_stdin_only_human() {
                     "side_chat_room_delete",
                     "side_chat_room_send",
                     "side_chat_room_stop",
+                    "side_chat_room_new_talk",
                     "side_chat_room_mark_read",
                     "side_chat_room_link_tiles",
                     "side_chat_room_set_tile_summary",
@@ -473,7 +474,7 @@ fn side_chat_ops_have_grades() {
     use super::ipc::{frame, Grade};
     for op in [
         "side_chat_room_list", "side_chat_room_get", "side_chat_room_create", "side_chat_room_update",
-        "side_chat_room_delete", "side_chat_room_send", "side_chat_room_stop", "side_chat_room_mark_read",
+        "side_chat_room_delete", "side_chat_room_send", "side_chat_room_stop", "side_chat_room_new_talk", "side_chat_room_mark_read",
         "side_chat_room_link_tiles", "side_chat_room_set_tile_summary", "side_chat_room_set_tile_delegation", "side_chat_room_dispatch_decide",
         "side_chat_default_perm_get", "side_chat_default_perm_set", "side_chat_room_set_perm_mode", "side_chat_room_forget_allow",
     ] {
@@ -522,6 +523,10 @@ pub(super) const CWD_LOG_ENV: &str = "AYNX_TEST_SIDE_CHAT_CWD";
 const PERM_READ_ENV: &str = "AYNX_TEST_SIDE_CHAT_PERM_READ";
 /// 이 환경(Claude 기록 루트)이 있으면 가짜 CLI 가 대화 되감기 답 뒤에 `proj-dir/*.jsonl` 에 되감기 표지를 덧붙인다.
 pub(super) const REWIND_MARK_ENV: &str = "AYNX_TEST_CHAT_TILE_REWIND_MARK";
+/// 이 파일이 있으면 가짜 CLI 가 준비 전에 끝 코드 1 로 끝난다 — 내용이 `resume` 이면 이어받을 때만, `all` 이면 늘.
+const FAULT_ENV: &str = "AYNX_TEST_SIDE_CHAT_FAULT";
+/// 이 폴더에 캐릭터 id 이름의 파일이 있는 동안 그 멤버는 답하지 않는다.
+const HOLD_ENV: &str = "AYNX_TEST_SIDE_CHAT_HOLD";
 /// 다시 띄울 때 고르는 시험 이름(libtest `--exact`).
 pub(super) const FAKE_TEST: &str = "server::tests_side_chat::fake_cli";
 const CLAUDE_FIX: &str = include_str!("../side_chat/fixtures/claude-2.1.309.jsonl");
@@ -567,6 +572,11 @@ fn run_fake() -> i32 {
     if let (Some(p), Ok(cwd)) = (std::env::var_os(CWD_LOG_ENV), std::env::current_dir()) {
         let _ = std::fs::write(p, cwd.to_string_lossy().as_bytes());
     }
+    if let Some(fault) = std::env::var_os(FAULT_ENV).and_then(|p| std::fs::read_to_string(p).ok()) {
+        if fault == "all" || std::env::var_os(super::side_chat::FAKE_RESUMED_ENV).is_some() {
+            return 1;
+        }
+    }
     let mut turn = 0;
     while let Some(v) = next(&mut input) {
         match (v["type"].as_str(), v["request"]["subtype"].as_str()) {
@@ -601,6 +611,13 @@ fn run_fake() -> i32 {
             }
             (Some("user"), _) => {
                 turn += 1;
+                if let (Some(dir), Ok(cwd)) = (std::env::var_os(HOLD_ENV), std::env::current_dir()) {
+                    let cwd = cwd.to_string_lossy().into_owned();
+                    let held = || std::fs::read_dir(&dir).into_iter().flatten().flatten().any(|e| cwd.contains(&*e.file_name().to_string_lossy()));
+                    while held() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
                 match turn {
                     1 => emit(&fix[1..=11]),
                     2 => {
@@ -1446,6 +1463,106 @@ mod live {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// 캐릭터마다 CLI 대화 하나를 방에 저장해 서버가 다시 떠도 잇는다 — 새로 여는 때는 캐릭터 글이 바뀜 · 잇지 못함 · 잇단 실패 · [새 대화 시작]뿐.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn side_chat_room_keeps_member_sessions() {
+        use super::super::{hub, side_chat_room};
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("room-sessions");
+        let (events, _rx) = tokio::sync::broadcast::channel(64);
+        hub::install(events, Some(53813), std::sync::Arc::new(crate::vault::Vault::new(Some(root.join("vault")))), None);
+        side_chat::conn_opened(99);
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        let people = root.join("personas.toml");
+        let cast = |ann: &str, model: &str| std::fs::write(&people, format!("[[persona]]\nid = \"p-00000001\"\nname = \"Ann\"\nicon = \"claude\"\ncli = \"claude\"\nmodel = \"{model}\"\npersona = \"{ann}\"\n\
+            [[persona]]\nid = \"p-00000002\"\nname = \"Bob\"\nicon = \"claude\"\ncli = \"claude\"\n")).unwrap();
+        cast("first", "");
+        *crate::side_chat::personas::TEST_FILE.lock().unwrap() = Some(people.clone());
+        let fault = root.join("fault");
+        side_chat::set_fake_for_test(Some(FakeCli {
+            exe: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            args: [FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+            env: vec![(FAKE_ENV.into(), "1".into()), (super::FAULT_ENV.into(), fault.to_string_lossy().into_owned())],
+            root: root.clone(), mcp_port: Some(53813), conv_roots: Vec::new(),
+        }));
+        side_chat::set_fake_servers_for_test(Some(vec![]));
+        let id = op("side_chat_room_create", json!({"personaIds":["p-00000001"],"title":"One"}))["room"]["id"].as_str().unwrap().to_owned();
+        let chat = format!("{id}-p-00000001");
+        let file = root.join("rooms").join(&id).join("sessions.json");
+        let kept = || -> Value { std::fs::read(&file).map_or(json!([]), |b| serde_json::from_slice(&b).unwrap()) };
+        let get = || op("side_chat_room_get", json!({"roomId":id,"window":"main","limit":100}));
+        // 답이 올라오거나 실패할 때까지 — 끝 상태를 돌려준다
+        let say = async || {
+            let before = op("side_chat_room_send", json!({"roomId":id,"text":"@Ann hi"}))["message"]["seq"].as_u64().unwrap();
+            tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    let room = get();
+                    let s = &room["memberStatuses"]["p-00000001"];
+                    let replied = room["messages"].as_array().unwrap().last().unwrap()["seq"].as_u64().unwrap() > before;
+                    if (replied && s["status"] == "idle") || s["status"] == "error" || s["status"] == "permission" { break s.clone(); }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }).await.unwrap()
+        };
+        let resumed = || side_chat::fake_argv_for_test().iter().position(|a| a == "--resume").map(|i| side_chat::fake_argv_for_test()[i + 1].clone());
+
+        let first = say().await;
+        assert_eq!(resumed(), None);
+        let conv = kept()[0]["conversation"].as_str().unwrap().to_owned();
+        assert_eq!((&kept()[0]["personaId"], &kept()[0]["cli"]), (&json!("p-00000001"), &json!("claude")));
+        assert!(!get().to_string().contains(&conv) && !op("side_chat_room_list", json!({})).to_string().contains(&conv), "방 정보에 싣지 않는다");
+        let settings = root.join(".run").join(format!("{chat}-{}", first["epoch"])).join("settings.json");
+        let settings: Value = serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+        assert_eq!(settings, json!({"disableAllHooks":true,"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"100000"}}));
+
+        // 이름 · 멤버를 바꿔도 도는 프로세스 그대로 — 둘째 글은 권한 카드에서 멈춘다
+        op("side_chat_room_update", json!({"roomId":id,"title":"Two","personaIds":["p-00000001","p-00000002"]}));
+        let card = say().await;
+        assert_eq!((&card["status"], &card["epoch"]), (&json!("permission"), &first["epoch"]));
+        // 중지해도 같은 대화를 잇는다
+        op("side_chat_room_stop", json!({"roomId":id}));
+        assert_eq!(say().await["status"], "idle");
+        assert_eq!(resumed().as_deref(), Some(conv.as_str()));
+        // 서버가 다시 떠도, 모델만 바꿔도 잇는다
+        side_chat::close_all();
+        side_chat::conn_opened(99);
+        cast("first", "haiku");
+        assert_eq!(say().await["status"], "idle");
+        assert_eq!(resumed().as_deref(), Some(conv.as_str()));
+        assert!(side_chat::fake_argv_for_test().iter().any(|a| a == "haiku"));
+        // CLI 가 그 대화를 잃었으면 실패를 보이지 않고 새로 시작한다
+        side_chat::close_all();
+        std::fs::write(&fault, "resume").unwrap();
+        assert_eq!(say().await["status"], "idle");
+        assert_eq!(resumed(), None);
+        std::fs::remove_file(&fault).unwrap();
+        // 캐릭터 글이 바뀌면 새로 시작한다
+        cast("second", "haiku");
+        assert_eq!(say().await["status"], "idle");
+        assert_eq!(resumed(), None);
+        // 한두 번의 실패로는 버리지 않는다
+        side_chat::close_room_member(&chat);
+        std::fs::write(&fault, "all").unwrap();
+        for left in [1, 1, 0] {
+            assert_eq!(say().await["status"], "error");
+            assert_eq!(kept().as_array().unwrap().len(), left);
+        }
+        std::fs::remove_file(&fault).unwrap();
+        assert_eq!(say().await["status"], "idle");
+        assert_eq!(kept().as_array().unwrap().len(), 1);
+        op("side_chat_room_new_talk", json!({"roomId":id}));
+        assert_eq!(kept(), json!([]));
+        assert_eq!(say().await["status"], "idle");
+        assert_eq!(resumed(), None);
+        op("side_chat_room_delete", json!({"roomId":id}));
+        assert!(!file.exists());
+        side_chat::conn_gone(99);
+        side_chat::set_fake_for_test(None);
+        side_chat::set_fake_servers_for_test(None);
+        *crate::side_chat::personas::TEST_FILE.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn side_chat_room_round_and_read_scope() {
         let _g = SESSION_STATE.lock().await;
@@ -1539,7 +1656,7 @@ cli = "claude"
         assert_eq!(snapshot["room"]["unreadCount"], 2);
         assert_eq!(snapshot["messages"][1]["sender"]["name"], "Ann");
         assert_eq!(snapshot["messages"][2]["sender"]["name"], "Bob");
-        assert_eq!(side_chat_room::read_board_for_mcp(id, Some(0), 1).unwrap()["messages"][0], sent["message"]);
+        assert_eq!(side_chat_room::read_board_for_mcp(id, "", Some(0), 1).unwrap()["messages"][0], sent["message"]);
         assert!(snapshot["messages"][1].get("images").is_none());
         let turns: Vec<_> = std::fs::read_to_string(&log).unwrap().lines()
             .filter_map(|s| serde_json::from_str::<Value>(s).ok())
@@ -1565,7 +1682,7 @@ cli = "claude"
         assert!(side_chat::handle("side_chat_send",json!({"chat":chat,"epoch":epoch,"text":"raw"}),99).unwrap_err().message.contains("wrong-chat-kind"));
         let dir = root.join(".run").join(format!("{chat}-{epoch}"));
         let instructions = std::fs::read_to_string(dir.join("instructions.md")).unwrap();
-        assert!(instructions.contains("Check assumptions") && instructions.contains("@Bob") && instructions.contains("read_room"));
+        assert!(instructions.contains("Check assumptions") && instructions.contains("read_room") && !instructions.contains("Bob") && !instructions.contains("Test room"));
         let cfg:Value = serde_json::from_slice(&std::fs::read(dir.join("mcp.json")).unwrap()).unwrap();
         let tok = cfg["mcpServers"][crate::instance::mcp_name(crate::instance::DEV)]["headers"]["Authorization"]
             .as_str().unwrap().strip_prefix("Bearer ").unwrap();
@@ -1579,6 +1696,7 @@ cli = "claude"
         assert_eq!(result["messages"], json!([snapshot["messages"][1]]));
         check_room_tiles(&root, &log, &created["room"], &caller).await;
         check_room_permissions(&root, &created["room"]).await;
+        check_new_talk(&created["room"], &caller).await;
         assert_eq!(op("side_chat_room_mark_read", get.clone())["room"]["unreadCount"],0);
         op("side_chat_room_update", json!({"roomId":id,"personaIds":["p-00000002"]}));
         assert!(crate::chat_token::room_of(chat).is_none());
@@ -1595,6 +1713,130 @@ cli = "claude"
         side_chat::set_fake_servers_for_test(None);
         *crate::side_chat::personas::TEST_FILE.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// `@all` 은 함께 시작하고 서로의 답을 보지 않는다. 최대 라운드가 멤버보다 적어도 모두 답하고, 이어지는 자동 대화는 한 갈래다.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn side_chat_room_all_answers_together() {
+        use super::super::{hub, side_chat_room};
+        let _g = SESSION_STATE.lock().await;
+        let root = scratch("room-all");
+        let (events, _rx) = tokio::sync::broadcast::channel(64);
+        hub::install(events, Some(53814), std::sync::Arc::new(crate::vault::Vault::new(Some(root.join("vault")))), None);
+        side_chat::conn_opened(99);
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        let ids = ["p-00000001", "p-00000002", "p-00000003"];
+        let people = root.join("personas.toml");
+        let cast: String = ids.iter().zip(["Ann", "Bob", "Cat"])
+            .map(|(id, name)| format!("[[persona]]\nid = \"{id}\"\nname = \"{name}\"\nicon = \"claude\"\ncli = \"claude\"\n")).collect();
+        std::fs::write(&people, cast).unwrap();
+        *crate::side_chat::personas::TEST_FILE.lock().unwrap() = Some(people);
+        let hold = root.join("hold");
+        std::fs::create_dir_all(&hold).unwrap();
+        side_chat::set_fake_for_test(Some(FakeCli {
+            exe: std::env::current_exe().unwrap().to_string_lossy().into_owned(),
+            args: [FAKE_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect(),
+            env: vec![(FAKE_ENV.into(), "1".into()), (super::HOLD_ENV.into(), hold.to_string_lossy().into_owned())],
+            root: root.clone(), mcp_port: Some(53814), conv_roots: Vec::new(),
+        }));
+        side_chat::set_fake_servers_for_test(Some(vec![]));
+        let id = op("side_chat_room_create", json!({"personaIds":ids,"title":"All","autoDiscuss":{"enabled":true,"maxRounds":2}}))["room"]["id"]
+            .as_str().unwrap().to_owned();
+        let chat = |i: usize| format!("{id}-{}", ids[i]);
+        let get = || op("side_chat_room_get", json!({"roomId":id,"window":"main","limit":100}));
+        let status = |r: &Value| ids.map(|p| r["memberStatuses"][p]["status"].as_str().unwrap().to_owned());
+        let seen = |i: usize| side_chat_room::read_board_for_mcp(&id, &chat(i), Some(0), 100).unwrap()["messages"].as_array().unwrap().len();
+        let until = async |what: &str, ok: &dyn Fn(&Value) -> bool| {
+            for _ in 0..1000 {
+                let r = get();
+                if ok(&r) {
+                    return r;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("{what}: {}", get())
+        };
+        let count = |r: &Value| r["messages"].as_array().unwrap().len();
+        let pause = |i: usize| std::fs::write(hold.join(ids[i]), "").unwrap();
+        let go = |i: usize| std::fs::remove_file(hold.join(ids[i])).unwrap();
+
+        (0..3).for_each(pause);
+        op("side_chat_room_send", json!({"roomId":id,"text":"@all compare"}));
+        assert_eq!(status(&get()), ["running", "running", "running"]);
+        go(0);
+        let r = until("Ann", &|r| count(r) == 2).await;
+        assert_eq!(status(&r), ["idle", "running", "running"]);
+        assert_eq!([seen(0), seen(1), seen(2)], [2, 1, 1], "답하는 중인 멤버에게는 먼저 끝난 답이 보이지 않는다");
+        go(2);
+        let r = until("Cat", &|r| count(r) == 3).await;
+        assert_eq!((&r["round"]["stopped"], status(&r)[1].as_str()), (&json!(true), "running"));
+        go(1);
+        let r = until("Bob", &|r| count(r) == 4).await;
+        assert_eq!((&r["queued"], status(&r)), (&json!(0), ["idle", "idle", "idle"].map(String::from)));
+        assert_eq!([seen(0), seen(1), seen(2)], [4, 4, 4]);
+
+        // 이름을 하나씩 부르면 차례로 답하고, 최대 라운드를 넘겨도 부른 사람은 모두 답한다.
+        let restart = || (0..3).for_each(|i| side_chat::close_room_member(&chat(i)));
+        restart();
+        op("side_chat_room_update", json!({"roomId":id,"autoDiscuss":{"enabled":true,"maxRounds":1}}));
+        pause(0);
+        op("side_chat_room_send", json!({"roomId":id,"text":"@Ann @Bob one by one"}));
+        let r = get();
+        assert_eq!((&r["queued"], status(&r)), (&json!(1), ["running", "idle", "idle"].map(String::from)));
+        go(0);
+        let r = until("one by one", &|r| count(r) == 7).await;
+        assert_eq!((&r["messages"][5]["sender"]["name"], &r["messages"][6]["sender"]["name"]), (&json!("Ann"), &json!("Bob")));
+
+        // 함께 답한 뒤의 자동 대화 — 가짜 CLI 의 둘째 턴은 권한 카드에서 멈춘다.
+        restart();
+        op("side_chat_room_update", json!({"roomId":id,"autoDiscuss":{"enabled":true,"maxRounds":12}}));
+        op("side_chat_room_send", json!({"roomId":id,"text":"@all then discuss"}));
+        let r = until("discuss", &|r| status(r).contains(&"permission".to_owned())).await;
+        assert_eq!((count(&r), &r["queued"]), (11, &json!(0)));
+        assert_eq!(status(&r).iter().filter(|s| *s == "idle").count(), 2);
+
+        op("side_chat_room_delete", json!({"roomId":id}));
+        side_chat::conn_gone(99);
+        side_chat::set_fake_for_test(None);
+        side_chat::set_fake_servers_for_test(None);
+        *crate::side_chat::personas::TEST_FILE.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// [새 대화 시작] — 보드와 방 설정은 남고, 멤버는 구분선 뒤만 새 CLI 대화로 읽는다.
+    async fn check_new_talk(room: &Value, caller: &crate::orchestration::Caller) {
+        use super::super::side_chat_room;
+        let id = room["id"].as_str().unwrap();
+        let chat = room["members"][0]["chatId"].as_str().unwrap();
+        let op = |op, body| side_chat_room::handle(op, body, 99).unwrap();
+        let get = || op("side_chat_room_get", json!({"roomId":id,"window":"main","limit":100}));
+        op("side_chat_room_set_perm_mode", json!({"roomId":id,"mode":"auto"}));
+        let before = get();
+        let old = before["memberStatuses"]["p-00000001"]["epoch"].as_u64().unwrap();
+        let fresh = op("side_chat_room_new_talk", json!({"roomId":id}));
+        let after = get();
+        let (was, now) = (before["messages"].as_array().unwrap(), after["messages"].as_array().unwrap());
+        assert_eq!(now.len(), was.len() + 1);
+        assert_eq!((&now[was.len()]["kind"], &now[was.len()]["text"]), (&json!("notice"), &json!("new-talk")));
+        for key in ["title", "members", "linkedTiles", "permMode", "autoDiscuss", "lastPreview", "unreadCount"] {
+            assert_eq!(fresh["room"][key], before["room"][key], "{key}");
+        }
+        assert_eq!(after["memberStatuses"]["p-00000001"], json!({"status":"idle"}));
+        assert!(crate::chat_token::room_of(chat).is_none());
+        assert!(side_chat_room::read_board_for_mcp(id, "", Some(0), 100).unwrap()["messages"].as_array().unwrap().is_empty());
+        // 다시 눌러도 구분선은 하나다.
+        op("side_chat_room_new_talk", json!({"roomId":id}));
+        assert_eq!(get()["messages"].as_array().unwrap().len(), now.len());
+        let sent = op("side_chat_room_send", json!({"roomId":id,"text":"@Ann fresh"}));
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while get()["messages"].as_array().unwrap().last().unwrap()["sender"]["kind"] != "persona" {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }).await.unwrap();
+        assert!(get()["memberStatuses"]["p-00000001"]["epoch"].as_u64().unwrap() > old);
+        let (err, read) = crate::mcp::tests_chat::call(caller, "read_room", json!({"afterSeq":0,"limit":100}));
+        assert!(!err, "{read}");
+        assert_eq!(serde_json::from_str::<Value>(&read).unwrap()["messages"][0], sent["message"]);
     }
 
     async fn check_room_permissions(root: &std::path::Path, room: &Value) {

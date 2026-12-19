@@ -126,6 +126,7 @@ export const deleteRoom = (roomId: string) => invoke<boolean>("side_chat_room_de
 export const sendRoomMessage = (roomId: string, text: string, images: string[] = [], files: string[] = []) =>
   invoke<{ message: RoomMessage; round: RoomRoundState }>("side_chat_room_send", { roomId, text, images, files });
 export const stopRoom = (roomId: string) => invoke<RoomSummary>("side_chat_room_stop", { roomId });
+export const startNewTalk = (roomId: string) => invoke<RoomSummary>("side_chat_room_new_talk", { roomId });
 export const markRoomRead = (roomId: string) => invoke<RoomSummary>("side_chat_room_mark_read", { roomId });
 export const linkRoomTiles = (roomId: string, tiles: RoomTile[]) =>
   invoke<RoomSummary>("side_chat_room_link_tiles", { roomId, tiles: tiles.map(({ tileId, kind, name }) => ({ tileId, kind, name })) });
@@ -141,6 +142,9 @@ export function listenRoomEvents(handler: (event: RoomEvent) => void): Promise<v
   channel.onmessage = handler;
   return invoke("side_chat_room_listen", { channel });
 }
+
+/** [새 대화 시작]의 구분선 — 글은 side_chat/room.rs 의 `NEW_TALK` 과 같다 */
+export const isNewTalk = (m: RoomMessage) => m.kind === "notice" && m.text === "new-talk";
 
 export function roomServerOutdated(error: unknown): boolean {
   return hasReason(String(error), "server-outdated");

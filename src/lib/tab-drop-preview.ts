@@ -200,3 +200,16 @@ export function tabDragOffset({
   const left = Math.max(bounds.left, Math.min(clientX - grab, bounds.right - source.rect.width));
   return left - source.rect.left;
 }
+
+/** 따라오는 탭이 마지막 탭의 끝을 넘은 만큼 — 탭 뒤의 단추(`+` · 숨은 탭)를 이만큼 민다 */
+export function tabDragPush({
+  snapshot, draggedTabId, offset,
+}: {
+  snapshot: readonly TabDropSnapshotItem[];
+  draggedTabId: string | null;
+  offset: number | null;
+}): number {
+  const source = snapshot.find((tab) => tab.id === draggedTabId);
+  if (!source || offset === null) return 0;
+  return Math.max(0, source.rect.left + offset + source.rect.width - snapshot.at(-1)!.rect.right);
+}

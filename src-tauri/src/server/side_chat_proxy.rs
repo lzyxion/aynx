@@ -20,7 +20,7 @@ use super::ai_proxy::wire_message;
 use super::client;
 use super::ipc::frame::{
     SIDE_CHAT_AGY_PROTOCOL, SIDE_CHAT_FILES_PROTOCOL, SIDE_CHAT_LINKS_PROTOCOL, SIDE_CHAT_METERS_PROTOCOL, SIDE_CHAT_PERM_PROTOCOL,
-    SIDE_CHAT_ROOM_ATTACH_PROTOCOL, SIDE_CHAT_ROOM_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
+    SIDE_CHAT_ROOM_ATTACH_PROTOCOL, SIDE_CHAT_ROOM_NEW_TALK_PROTOCOL, SIDE_CHAT_ROOM_PERM_PROTOCOL, SIDE_CHAT_SEEN_PROTOCOL, SIDE_CHAT_VIEWERS_PROTOCOL,
 };
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
@@ -515,6 +515,23 @@ pub async fn side_chat_room_stop(webview: tauri::Webview, room_id: String) -> Re
     call(Grade::Write, "side_chat_room_stop", json!({ "roomId": room_id })).await
 }
 
+fn check_new_talk(protocol: Option<u32>) -> Result<(), String> {
+    if protocol.is_some_and(|p| p < SIDE_CHAT_ROOM_NEW_TALK_PROTOCOL) {
+        return Err(with_reason(SERVER_OUTDATED, tr!(
+            ko: "대화방에서 새 대화를 시작하려면 설정에서 세션 서버를 다시 시작하세요. 열린 셸 세션이 닫힙니다.",
+            en: "Restart the session server in Settings to start a new conversation in a room. Open shell sessions will close."
+        )));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn side_chat_room_new_talk(webview: tauri::Webview, room_id: String) -> Result<Value, String> {
+    room_caller(&webview)?;
+    check_new_talk(client::negotiated_protocol())?;
+    call(Grade::Write, "side_chat_room_new_talk", json!({ "roomId": room_id })).await
+}
+
 #[tauri::command]
 pub async fn side_chat_room_link_tiles(
     webview: tauri::Webview, room_id: String, tiles: Vec<Value>,
@@ -634,6 +651,12 @@ mod tests {
         assert!(body(64, vec!["a.png".into()], vec![]).unwrap_err().contains(SERVER_OUTDATED));
         assert!(body(64, vec![], vec!["b.txt".into()]).unwrap_err().contains(SERVER_OUTDATED));
         assert_eq!(body(65, vec![], vec!["b.txt".into()]).unwrap()["files"], json!(["b.txt"]));
+    }
+
+    #[test]
+    fn new_talk_needs_protocol_68() {
+        assert!(check_new_talk(Some(67)).unwrap_err().contains(SERVER_OUTDATED));
+        assert!(check_new_talk(Some(68)).is_ok());
     }
 
     #[test]

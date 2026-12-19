@@ -186,7 +186,7 @@ fn grades_are_checked_per_op() {
             frame::VAULT_VERIFY_PROTOCOL,
             frame::VIEWER_PROTOCOL
         ),
-        (7, 67, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        (7, 68, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
     );
     // 판 20(오케스트레이션 2단계 단계 2 — 프로듀서 채팅) — 새 op `producer_chat_*`, MIN 은 그대로.
     assert_eq!(frame::PRODUCER_PROTOCOL, 20);
@@ -227,7 +227,9 @@ fn grades_are_checked_per_op() {
     assert_eq!(frame::DETACHED_DB_PROTOCOL, 29);
     // 판 30(데이터 탭의 읽기 전용 조회 — 새 op 없음 · `db_query` 의 `readOnly`) — MIN 은 그대로.
     assert_eq!(frame::DB_READ_QUERY_PROTOCOL, 30);
-    assert_eq!(frame::PROTOCOL_MAX, 67);
+    assert_eq!(frame::PROTOCOL_MAX, 68);
+    // 판 68(방의 [새 대화 시작] — 새 op `side_chat_room_new_talk`(쓰기)) — MIN 은 그대로 · 낮은 서버면 GUI 프록시가 `[server-outdated]` 로 답한다.
+    assert_eq!(frame::SIDE_CHAT_ROOM_NEW_TALK_PROTOCOL, 68);
     // 판 67(채팅 타일 자동 압축 기준 — 새 op `chat_tile_set_compact_at`(속도 등급과 같은 쓰기) · 마지막 고르기 줄의 `compactAt`) — MIN 은 그대로 ·
     // 낮은 서버면 GUI 프록시가 `[server-outdated]` 로 답한다.
     assert_eq!(frame::CHAT_TILE_COMPACT_AT_PROTOCOL, 67);
@@ -2502,7 +2504,7 @@ pub(in crate::server) mod live {
         cfg.db_conns = Some(list.clone());
         let server = tokio::spawn(serve::run(cfg));
         let (mut a, _) = connect_retry(&pipe).await;
-        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 67);
+        assert_eq!(ok_body(call(&mut a, 1, Grade::Read, "hello", hello(7, frame::PROTOCOL_MAX)).await)["protocol"], 68);
         let db = super::super::db_ops::DB;
         let draft = |id: &str, path: &str| json!({ "id": id, "name": "초안", "engine": "sqlite", "path": path });
         let body = |stream: &str, conn: Value| json!({ "stream": stream, "conn": conn, "lang": "en" });

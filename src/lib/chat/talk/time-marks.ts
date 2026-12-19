@@ -3,11 +3,14 @@ export const TIME_GAP_MS = 5 * 60_000;
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** 메시지마다 그 앞에 세울 시각(ms) — 세우지 않으면 null */
-export function timeMarks(stamps: readonly number[], gap = TIME_GAP_MS): (number | null)[] {
-  return stamps.map((ts, i) => {
-    if (i === 0) return ts;
-    const prev = stamps[i - 1];
+/** 메시지마다 그 앞에 세울 시각(ms) — 세우지 않으면 null. 말이 아닌 줄(새 대화 구분선)은 null 로 넘기고 건너뛴다 */
+export function timeMarks(stamps: readonly (number | null)[], gap = TIME_GAP_MS): (number | null)[] {
+  let last: number | null = null;
+  return stamps.map((ts) => {
+    if (ts === null) return null;
+    const prev = last;
+    last = ts;
+    if (prev === null) return ts;
     return ts - prev >= gap || !sameDay(new Date(prev), new Date(ts)) ? ts : null;
   });
 }

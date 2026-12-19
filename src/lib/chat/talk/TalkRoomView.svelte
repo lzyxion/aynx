@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { talk, closeActiveRoom, setRoomAutoDiscuss, stopActiveRoom } from "$lib/app/side-chat-rooms.svelte.js";
+  import { talk, closeActiveRoom, setRoomAutoDiscuss, startNewTalk, stopActiveRoom } from "$lib/app/side-chat-rooms.svelte.js";
   import { appEscapeLayerOpen } from "$lib/app/keys.svelte.js";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import { accordion, treeMotion } from "$lib/browser/tree-accordion";
@@ -10,7 +10,7 @@
   import Dropdown from "$lib/Dropdown.svelte";
   import Toggle from "$lib/Toggle.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import type { Room, RoomTile } from "$lib/side-chat-room";
+  import { isNewTalk, type Room, type RoomTile } from "$lib/side-chat-room";
   import RoomSettings from "./RoomSettings.svelte";
   import CharacterStage from "./CharacterStage.svelte";
   import MemberStack from "./MemberStack.svelte";
@@ -63,7 +63,12 @@
   function invite() { editor = "members"; }
   function pick(key: string) {
     runOnMenu(() => room, () => menu = null, r => {
-      if (key === "rename" || key === "members") editor = key;
+      if (key === "new") {
+        // 올려 보던 중이어도 새 구분선과 입력 칸으로 간다
+        list.bottom();
+        focusInput();
+        void startNewTalk(r.id);
+      } else if (key === "rename" || key === "members") editor = key;
       else if (key === "auto") void setRoomAutoDiscuss(r.id, { ...r.autoDiscuss, enabled: !r.autoDiscuss.enabled });
       else if (key === "delete") void confirmRemove(r);
     });
@@ -165,7 +170,8 @@
   {#if menu}
     <ToolbarMenu trigger={menu} label={t("app.chatDock.more")} align="right" touch={phone}
       rows={[
-        { key: "rename", icon: "edit", label: t("app.chatDock.rename") },
+        { key: "new", icon: "plus", label: t("app.talk.newTalk"), disabled: !talk.messages.length || isNewTalk(talk.messages[talk.messages.length - 1]) },
+        { key: "rename", icon: "edit", label: t("app.chatDock.rename"), sep: true },
         { key: "members", icon: "user", label: t("app.talk.members") },
         ...(group ? [{ key: "auto", icon: "chat", label: t("app.talk.auto"), checked: config.enabled }] : []),
         { key: "delete", icon: "erase", label: t("app.chatDock.delete"), sep: true, danger: true },

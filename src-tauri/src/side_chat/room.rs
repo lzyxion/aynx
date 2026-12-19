@@ -1,4 +1,4 @@
-//! 방 목록과 공개 보드만 저장한다. CLI 대화 파일 · 토큰 · 진행 중인 깨움은 저장하지 않는다.
+//! 방 목록 · 공개 보드 · 캐릭터마다 이어 쓸 CLI 대화 id 를 저장한다. CLI 대화 본문 · 토큰 · 진행 중인 깨움은 저장하지 않는다.
 use super::store;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -177,7 +177,8 @@ pub(crate) struct RoomMessage {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum WakeReason {
     // 예약 순번의 사람 메시지에서만 복사한다. 경로는 깨움 안내 문자열에 넣지 않는다.
-    User { images: Vec<String>, files: Vec<String> },
+    // `all` = `@all` 로 부른 글. 같은 순번의 멤버가 함께 답한다.
+    User { images: Vec<String>, files: Vec<String>, all: bool },
     Mention,
     Discuss,
     TileDone { tile_id: String, kind: LinkedTileKind, failed: bool },
@@ -207,12 +208,21 @@ pub(crate) fn room_turn_wake(room_id: &str, seq: u64, reason: WakeReason) -> Str
     format!("[aynx-room-turn room={room_id} seq={seq} reason={reason}] Call the Aynx MCP tool read_room to read the latest messages in this room and respond in character.")
 }
 
-// 이름에 공백이 있을 수 있다. 메일 주소를 건너뛰고 가장 긴 이름 하나만 고른다.
 pub(crate) fn parse_mentions(text: &str, member_names: &[(String, String)]) -> Vec<String> {
+    mentions(text, member_names).0
+}
+
+pub(crate) fn calls_all(text: &str, member_names: &[(String, String)]) -> bool {
+    mentions(text, member_names).1
+}
+
+// 이름에 공백이 있을 수 있다. 메일 주소를 건너뛰고 가장 긴 이름 하나만 고른다.
+fn mentions(text: &str, member_names: &[(String, String)]) -> (Vec<String>, bool) {
     let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
     let text = text.to_lowercase();
     let names: Vec<_> = member_names.iter().map(|(id, n)| (id, n.to_lowercase())).collect();
     let mut ids = Vec::new();
+    let mut all = false;
     let mut end = 0;
     for (pos, _) in text.match_indices('@') {
         if pos < end || text[..pos].chars().next_back().is_some_and(word) {
@@ -227,6 +237,7 @@ pub(crate) fn parse_mentions(text: &str, member_names: &[(String, String)]) -> V
             .max_by_key(|n| n.len());
         if let Some(name) = hit {
             end = pos + 1 + name.len();
+            all |= name == "all";
             for (id, n) in &names {
                 if (name == "all" || name == n) && !ids.contains(*id) {
                     ids.push((*id).clone());
@@ -234,7 +245,7 @@ pub(crate) fn parse_mentions(text: &str, member_names: &[(String, String)]) -> V
             }
         }
     }
-    ids
+    (ids, all)
 }
 
 #[derive(Default, Serialize)]
@@ -313,7 +324,7 @@ fn directory(root: &Path, id: &str) -> Result<PathBuf, String> {
     }
     let parent = root.join("rooms");
     let dir = parent.join(id);
-    for p in [&parent, &dir, &dir.join("board.json")] {
+    for p in [&parent, &dir, &dir.join("board.json"), &dir.join(SESSIONS_FILE)] {
         match p.symlink_metadata() {
             Ok(meta) if store::is_link(&meta) => return Err("room path contains a link".into()),
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
@@ -321,6 +332,53 @@ fn directory(root: &Path, id: &str) -> Result<PathBuf, String> {
         }
     }
     Ok(dir)
+}
+
+const SESSIONS_FILE: &str = "sessions.json";
+
+/// 캐릭터가 이 방에서 이어 쓰는 CLI 대화 — 서버만 읽는다(방 정보 · MCP · 로그에 싣지 않는다).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MemberSession {
+    pub persona_id: String,
+    pub cli: String,
+    pub conversation: String,
+    /// 이 대화를 연 캐릭터 글의 해시 — 이어받은 대화는 처음 지침을 계속 쓰므로 글이 바뀌면 잇지 않는다.
+    pub profile: String,
+}
+
+pub(crate) fn profile_key(p: Option<&super::personas::Persona>) -> String {
+    let text = p.map(|p| [p.name.as_str(), &p.role_tag, &p.persona].join("\0")).unwrap_or_default();
+    crate::orchestration::verify::sha256_hex(text.as_bytes())
+}
+
+// 못 읽는 파일은 빈 것으로 본다 — 새 대화로 시작하면 된다.
+fn sessions(root: &Path, id: &str) -> Vec<MemberSession> {
+    directory(root, id).and_then(|d| load(&d.join(SESSIONS_FILE))).unwrap_or_default()
+}
+
+pub(crate) fn session_of(root: &Path, id: &str, persona_id: &str) -> Option<MemberSession> {
+    sessions(root, id).into_iter().find(|s| s.persona_id == persona_id)
+}
+
+pub(crate) fn keep_session(root: &Path, id: &str, session: MemberSession) -> Result<(), String> {
+    let mut all = sessions(root, id);
+    if all.contains(&session) {
+        return Ok(());
+    }
+    all.retain(|s| s.persona_id != session.persona_id);
+    all.push(session);
+    save(&directory(root, id)?.join(SESSIONS_FILE), &all)
+}
+
+pub(crate) fn forget_session(root: &Path, id: &str, persona_id: &str) -> Result<(), String> {
+    let mut all = sessions(root, id);
+    let n = all.len();
+    all.retain(|s| s.persona_id != persona_id);
+    if all.len() == n {
+        return Ok(());
+    }
+    save(&directory(root, id)?.join(SESSIONS_FILE), &all)
 }
 
 pub(crate) fn remove_room(root: &Path, id: &str) -> Result<(), String> {
@@ -336,6 +394,18 @@ pub(crate) fn save_board(root: &Path, id: &str, messages: &[RoomMessage]) -> Res
         &directory(root, id)?.join("board.json"),
         &messages[messages.len().saturating_sub(500)..],
     )
+}
+
+/// [새 대화 시작]이 보드에 남기는 구분선(`MessageKind::Notice`)의 글. 화면은 이 값을 보고 구분선을 그린다.
+pub(crate) const NEW_TALK: &str = "new-talk";
+
+pub(crate) fn is_new_talk(m: &RoomMessage) -> bool {
+    matches!(m.kind, MessageKind::Notice) && m.text == NEW_TALK
+}
+
+/// 멤버가 읽을 수 있는 범위 — 마지막 구분선 뒤
+pub(crate) fn current_talk(board: &[RoomMessage]) -> &[RoomMessage] {
+    &board[board.iter().rposition(is_new_talk).map_or(0, |i| i + 1)..]
 }
 
 pub(crate) fn page(board: &[RoomMessage], after: Option<u64>, limit: u64) -> &[RoomMessage] {
@@ -377,7 +447,7 @@ mod tests {
             &format!("rm-{}", "a".repeat(62)),
         ] {
             assert!(!room_id_ok(id));
-            assert!(room_turn_wake(id, 42, WakeReason::User { images: vec![], files: vec![] }).is_empty());
+            assert!(room_turn_wake(id, 42, WakeReason::User { images: vec![], files: vec![], all: false }).is_empty());
         }
         assert!(room_id_ok(&format!("rm-{}", "a".repeat(61))));
         let done = |id: &str| WakeReason::TileDone { tile_id: id.into(), kind: LinkedTileKind::Terminal, failed: true };
@@ -398,6 +468,9 @@ mod tests {
             .map(|(i, n)| (i.to_string(), n.to_string()))
             .collect();
         assert_eq!(parse_mentions("x@Ann @Anna @ANN LEE, @리뷰어 @all @Ann", &names), ["b", "c", "a"]);
+        for (text, all) in [("@Ann @ALL!", true), ("@Ann @Ann Lee @리뷰어", false), ("mail@all @alliance", false)] {
+            assert_eq!(calls_all(text, &names), all, "{text}");
+        }
         let mut r: Room = serde_json::from_value(json!({"id":"rm-t","kind":"group","title":"test",
             "members":names.iter().map(|(id,_)|json!({"personaId":id,"chatId":format!("rm-t-{id}")})).collect::<Vec<_>>(),
             "createdAt":0,"updatedAt":0,"unreadCount":0,"lastPreview":""}))
@@ -447,6 +520,16 @@ mod tests {
         assert_eq!(page(&saved, None, 30)[0].seq, 475);
         assert_eq!(page(&saved, Some(34), 200).len(), 100);
         assert_eq!(page(&saved, Some(34), 2)[0].seq, 35);
+        // 멤버는 마지막 구분선 뒤만 읽는다. 앞 순번을 달라고 해도 넘어가지 않는다.
+        let mut talk = saved[..6].to_vec();
+        assert_eq!(current_talk(&talk).len(), 6);
+        for i in [1, 3] {
+            (talk[i].kind, talk[i].text) = (MessageKind::Notice, NEW_TALK.into());
+        }
+        // 사람이 같은 글을 보내도 구분선이 아니다.
+        talk[5].text = NEW_TALK.into();
+        assert_eq!(page(current_talk(&talk), Some(0), 100).iter().map(|m| m.seq).collect::<Vec<_>>(), [9, 10]);
+        assert!(current_talk(&talk[..4]).is_empty());
         assert!(remove_room(&root, "../rm-a").is_err());
         remove_room(&root, "rm-a").unwrap();
         assert!(!root.join("rooms/rm-a").exists());

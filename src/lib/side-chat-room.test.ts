@@ -128,6 +128,7 @@ it("uses the v63 command names and camelCase arguments, keeping permission flags
   await api.setRoomTileDelegation(roomId, "t", "terminal", false, "Shell");
   await api.decideRoomDispatch(roomId, "dp", "send", "edit");
   await api.stopRoom(roomId);
+  await api.startNewTalk(roomId);
   await api.markRoomRead(roomId);
   await api.deleteRoom(roomId);
   expect(vi.mocked(invoke).mock.calls).toEqual([
@@ -141,6 +142,6 @@ it("uses the v63 command names and camelCase arguments, keeping permission flags
     ["side_chat_room_set_tile_summary", { roomId, tileId: "t", kind: "chat", enabled: true, name: "Chat" }],
     ["side_chat_room_set_tile_delegation", { roomId, tileId: "t", kind: "terminal", enabled: false, name: "Shell" }],
     ["side_chat_room_dispatch_decide", { roomId, proposalId: "dp", decision: "send", editedPrompt: "edit" }],
-    ["side_chat_room_stop", { roomId }], ["side_chat_room_mark_read", { roomId }], ["side_chat_room_delete", { roomId }],
+    ["side_chat_room_stop", { roomId }], ["side_chat_room_new_talk", { roomId }], ["side_chat_room_mark_read", { roomId }], ["side_chat_room_delete", { roomId }],
   ]);
 });

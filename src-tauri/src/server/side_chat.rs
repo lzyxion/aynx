@@ -150,8 +150,10 @@ struct Sent {
 struct State {
     persona_id: Option<String>,
     room_id: Option<String>,
-    room_context: String,
-    room_profile: Option<crate::side_chat::personas::Persona>,
+    /// [`room::profile_key`]
+    room_profile: String,
+    /// 저장된 대화를 잇는 첫 띄우기 — 준비되면 내린다.
+    room_resuming: bool,
     room_turn: Option<(u64, room::WakeReason)>,
     room_text: Option<String>,
     cli: Cli,
@@ -205,8 +207,8 @@ impl State {
         Self {
             persona_id: None,
             room_id: None,
-            room_context: String::new(),
-            room_profile: None,
+            room_profile: String::new(),
+            room_resuming: false,
             room_turn: None,
             room_text: None,
             cli,
@@ -329,6 +331,7 @@ impl chat_proc::Host for Chat {
                 if model.is_some() {
                     st.cli_model = model.clone();
                 }
+                st.room_resuming = false;
                 self.cv.notify_all();
             }
             Ev::TurnStarted { .. } => {
@@ -388,6 +391,10 @@ impl chat_proc::Host for Chat {
                 }
             }
             _ => {}
+        }
+        // 저장된 대화를 잇지 못하고 끝났다 — 기다리던 `send_room_wake` 가 새 대화로 다시 띄운다.
+        if st.room_resuming && matches!(ev, Ev::Exited { .. }) {
+            return;
         }
         if let Some(room) = &st.room_id {
             // 코어 콜백은 채팅 잠금 안이다. 방 잠금은 별도 스레드에서만 잡는다.
@@ -595,6 +602,19 @@ fn run_cwd(root: &Path, id: &str, forked: Option<&Path>) -> Result<PathBuf, Wire
     }
 }
 
+/// 방 이름 · 멤버는 싣지 않는다 — 이어받은 대화에서는 낡는다. `read_room` 이 늘 지금 값을 준다.
+const ROOM_GUIDE: &str = "You are in a room with other members. read_room returns the room title, the members and the latest board messages. \
+    Mention a member by name (@name) or @all to invite replies. \
+    When woken by [aynx-room-turn ...], use read_room for the latest board messages and respond in character.";
+
+/// 캐릭터 대화는 버리지 않고 이 크기에서 CLI 가 스스로 압축하게 한다(agy 는 기준 옵션이 없다). 캐시가 식은 뒤 첫 답이 대화 전체를 다시
+/// 읽으므로 모델 창까지 두지 않는다. Claude Code 가 받는 가장 작은 값이기도 하다.
+const ROOM_COMPACT_AT: u32 = 100_000;
+
+fn room_settings() -> String {
+    json!({ "disableAllHooks": true, "env": { "CLAUDE_CODE_AUTO_COMPACT_WINDOW": ROOM_COMPACT_AT.to_string() } }).to_string()
+}
+
 /// 파일을 쓰지만 아무것도 띄우지 않는다.
 fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     let root = sidechat_root().ok_or_else(|| fail("no-data-root", "the app data folder is unknown"))?;
@@ -638,7 +658,7 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             Some(p) => format!("Character: {} ({})\n{}", p.name, p.role_tag, p.persona),
             None => format!("Character: {pid}"),
         };
-        format!("{}{}\n\n{}", instructions(&root), crate::orchestration::spawn::sanitize_text(&role), st.room_context)
+        format!("{}{}\n\n{}", instructions(&root), crate::orchestration::spawn::sanitize_text(&role), ROOM_GUIDE)
     });
     let cwd_s = cwd.to_string_lossy().replace('\\', "/");
     let user_names = if st.cli == Cli::Codex { codex_mcp_names() } else { codex::McpNames::default() };
@@ -649,7 +669,8 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     }
     let (argv, adapter): (Vec<String>, Box<dyn Adapter>) = match st.cli {
         Cli::Claude => {
-            let settings = spot.write("settings.json", claude::SETTINGS_JSON).map_err(|e| fail("temp-file", e))?;
+            let body = if st.room_id.is_some() { room_settings() } else { claude::SETTINGS_JSON.to_string() };
+            let settings = spot.write("settings.json", &body).map_err(|e| fail("temp-file", e))?;
             let body = match &mcp {
                 Some(m) => claude::mcp_config(m.name, &m.url, &m.token),
                 None => claude::MCP_CONFIG_EMPTY.to_string(),
@@ -726,6 +747,9 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
             let launch = crate::codex_launch::codex_launch_env();
             crate::codex_launch::apply_tile_path(&mut add, launch.as_ref());
             argv.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));
+            if st.room_id.is_some() {
+                argv.extend(["-c".into(), format!("model_auto_compact_token_limit={ROOM_COMPACT_AT}")]);
+            }
             // 지침은 이 프로세스가 파일에서 직접 읽는다 — op 몸으로 받지 않는다
             let person = read_capped(&root.join(store::INSTRUCTIONS_FILE));
             let a = match character {
@@ -764,6 +788,10 @@ fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, WireError> {
     let argv = match lock(&FAKE).as_ref() {
         Some(f) => {
             add.extend(f.env.iter().cloned());
+            if argv.iter().any(|a| a == "--resume") {
+                add.push((FAKE_RESUMED_ENV.into(), "1".into()));
+            }
+            *lock(&FAKE_ARGV) = argv;
             std::iter::once(f.exe.clone()).chain(f.args.iter().cloned()).collect()
         }
         None => argv,
@@ -1192,7 +1220,7 @@ fn start_ready<'a>(chat: &'a Arc<Chat>, mut st: MutexGuard<'a, State>) -> Result
 
 /// 방 잠금 안에서 예약만 한다. 프로세스 준비 대기는 방 잠금을 놓은 뒤에 한다.
 pub(crate) fn ensure_room_member(
-    member: &room::RoomMember, room_id: &str, context: String, seq: u64, reason: room::WakeReason, perm: ChatPerm,
+    member: &room::RoomMember, room_id: &str, seq: u64, reason: room::WakeReason, perm: ChatPerm,
 ) -> Result<(), WireError> {
     let id = &member.chat_id;
     let persona = crate::side_chat::personas::find_persona(&member.persona_id);
@@ -1208,12 +1236,13 @@ pub(crate) fn ensure_room_member(
         || !model_ok(&model) || effort.as_deref().is_some_and(|e| !word_ok(e)) {
         return Err(fail("bad-chat", "invalid room member"));
     }
+    let profile = room::profile_key(persona.as_ref());
     if let Ok(c) = find(id) {
         let mut st = lock(&c.st);
         if st.room_id.as_deref() != Some(room_id) {
             return Err(fail("wrong-chat-kind", "not a room member"));
         }
-        if st.cli == cli && st.model == model && st.effort == effort && st.room_context == context && st.room_profile == persona {
+        if st.cli == cli && st.model == model && st.effort == effort && st.room_profile == profile {
             st.perm = perm;
             st.room_turn = Some((seq, reason));
             return Ok(());
@@ -1221,12 +1250,19 @@ pub(crate) fn ensure_room_member(
         drop(st);
         close(id);
     }
+    let kept = sidechat_root()
+        .and_then(|root| room::session_of(&root, room_id, &member.persona_id))
+        .filter(|s| s.cli == cli_name(cli) && s.profile == profile && uuid_ok(&s.conversation));
+    // 채팅 타일이 쥔 대화는 잇지 않는다(`op_open` 과 같은 규칙).
+    let _resume = kept.as_ref().map(|_| lock(&super::chat_tile::RESUME_LOCK));
+    let kept = kept.map(|s| s.conversation).filter(|conv| !super::chat_tile::holds_conversation(cli, conv));
     let mut st = State::new(cli, model, effort);
+    st.room_resuming = kept.is_some();
+    st.conversation = kept;
     st.room_id = Some(room_id.to_owned());
     st.perm = perm;
     st.persona_id = Some(member.persona_id.clone());
-    st.room_profile = persona;
-    st.room_context = context;
+    st.room_profile = profile;
     st.room_turn = Some((seq, reason));
     let c = Arc::new(Chat { id: id.clone(), st: Mutex::new(st), cv: Condvar::new() });
     lock(&TABLE).chats.insert(id.clone(), c);
@@ -1247,7 +1283,7 @@ pub(crate) fn send_room_wake(chat_id: &str, wake: &str) -> Result<(), WireError>
         return Err(invalid());
     }
     // 예약에 묶인 사람 첨부만 다시 확인한다. 파일 복사 중 취소되거나 다른 턴이 서면 보내지 않는다.
-    let (images, attached) = if let room::WakeReason::User { images, files } = &reason {
+    let (images, attached) = if let room::WakeReason::User { images, files, .. } = &reason {
         let bytes = st.cli == Cli::Claude;
         drop(st);
         check_attachment_count(images, files)?;
@@ -1260,7 +1296,16 @@ pub(crate) fn send_room_wake(chat_id: &str, wake: &str) -> Result<(), WireError>
     } else {
         (vec![], vec![])
     };
-    st = start_ready(&chat, st)?;
+    loop {
+        st = start_ready(&chat, st)?;
+        let ours = st.room_turn.as_ref().is_some_and(|(s, r)| *s == seq && r == &reason);
+        if !ours || !st.room_resuming || st.core.has_proc() {
+            break;
+        }
+        log::line(format!("side chat {} — the kept conversation could not be resumed, starting a new one", chat.id));
+        st.room_resuming = false;
+        st.conversation = None;
+    }
     if st.room_turn != Some((seq, reason)) || st.core.live().is_none() {
         return Err(invalid());
     }
@@ -1295,6 +1340,19 @@ pub(crate) fn close_room_member(id: &str) {
             close(id);
         }
     }
+}
+
+/// 턴이 한 번이라도 선 대화만 — 방 장부가 저장한다.
+pub(crate) fn member_session(id: &str) -> Option<room::MemberSession> {
+    let chat = find(id).ok()?;
+    let st = lock(&chat.st);
+    st.room_id.as_ref()?;
+    Some(room::MemberSession {
+        persona_id: st.persona_id.clone()?,
+        cli: cli_name(st.cli).into(),
+        conversation: st.conversation.clone()?,
+        profile: st.room_profile.clone(),
+    })
 }
 
 pub(crate) fn member_live_status(id: &str) -> Value {
@@ -2216,6 +2274,17 @@ pub(crate) struct FakeCli {
 
 #[cfg(test)]
 static FAKE: Mutex<Option<FakeCli>> = Mutex::new(None);
+/// 가짜로 갈아 끼우기 전의 마지막 실행 인자
+#[cfg(test)]
+static FAKE_ARGV: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// 진짜 인자에 `--resume` 이 있었을 때만 가짜 CLI 에 준다.
+#[cfg(test)]
+pub(crate) const FAKE_RESUMED_ENV: &str = "AYNX_TEST_SIDE_CHAT_RESUMED";
+
+#[cfg(test)]
+pub(crate) fn fake_argv_for_test() -> Vec<String> {
+    lock(&FAKE_ARGV).clone()
+}
 
 #[cfg(test)]
 pub(crate) fn set_fake_for_test(f: Option<FakeCli>) {

@@ -644,6 +644,7 @@ pub fn run() {
             server::side_chat_proxy::side_chat_room_delete,
             server::side_chat_proxy::side_chat_room_send,
             server::side_chat_proxy::side_chat_room_stop,
+            server::side_chat_proxy::side_chat_room_new_talk,
             server::side_chat_proxy::side_chat_room_link_tiles,
             server::side_chat_proxy::side_chat_room_set_tile_summary,
             server::side_chat_proxy::side_chat_room_set_tile_delegation,

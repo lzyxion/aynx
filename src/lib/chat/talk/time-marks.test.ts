@@ -12,6 +12,10 @@ describe("timeMarks", () => {
     const a = at(18, 10, 0);
     expect(timeMarks([a, a + TIME_GAP_MS - 1, a + 2 * TIME_GAP_MS - 1])).toEqual([a, null, a + 2 * TIME_GAP_MS - 1]);
   });
+  it("말이 아닌 줄은 건너뛰고 앞 말과 잰다", () => {
+    const a = at(18, 10, 0);
+    expect(timeMarks([null, a, null, a + 1000, null, a + 2 * TIME_GAP_MS])).toEqual([null, a, null, null, null, a + 2 * TIME_GAP_MS]);
+  });
   it("빈 목록", () => expect(timeMarks([])).toEqual([]));
 });
 

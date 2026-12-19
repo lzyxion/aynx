@@ -9,6 +9,8 @@ export const app: Record<keyof typeof koApp, string> = {
   "talk.earlier": "Show earlier messages",
   "talk.openFailed": "Could not open the room. Check the room and try again.",
   "talk.new": "New room",
+  "talk.newTalk": "Start new conversation",
+  "talk.newTalkMark": "New conversation from here",
   "talk.create": "Create",
   "talk.find": "Find rooms",
   "talk.direct": "Direct chats",
