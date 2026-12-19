@@ -3,7 +3,6 @@
  * 대화 제목은 사용자 글자일 수 있어(첫 프롬프트) 화면으로만 넘긴다 — 저장하지 않는다.
  */
 import {
-  conversationCanFork,
   conversationMatches,
   flatConversations,
   localProjects,
@@ -12,7 +11,6 @@ import {
   type AgentConversation,
   type ConversationList,
 } from "$lib/agent-sessions";
-import { chatTileCli, launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
 import { conversationsInFolder } from "$lib/project-start";
 import type { Project, WorktreeInfo } from "$lib/projects";
 
@@ -187,7 +185,7 @@ export function folderBranch(
 
 // ── 키 → 동작 ──
 
-export type PickerAction = "up" | "down" | "resume" | "resumeChat" | "fork" | "forkHere" | "view" | "scope" | "close" | "refresh";
+export type PickerAction = "up" | "down" | "resume" | "resumeOther" | "fork" | "forkHere" | "view" | "scope" | "close" | "refresh";
 
 export interface PickerKeyEvent {
   code: string;
@@ -201,8 +199,8 @@ export interface PickerKeyEvent {
 /** IME 조합 중에는 아무것도 아니다 — 조합을 끝내는 Enter 가 재개가 되지 않게 */
 export function pickerActionForKey(ev: PickerKeyEvent): PickerAction | null {
   if (ev.isComposing) return null;
-  // Alt 조합 중 뜻이 있는 것은 Alt+Enter(채팅으로 열기) 하나뿐
-  if ((ev.code === "Enter" || ev.code === "NumpadEnter") && ev.altKey && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey) return "resumeChat";
+  // Alt 조합 중 뜻이 있는 것은 Alt+Enter(설정과 다른 모양으로 열기) 하나뿐
+  if ((ev.code === "Enter" || ev.code === "NumpadEnter") && ev.altKey && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey) return "resumeOther";
   if (ev.altKey || ev.metaKey) return null;
   if (ev.code === "Escape") return "close";
   if (ev.code === "ArrowUp" || ev.code === "ArrowDown") {
@@ -222,11 +220,6 @@ export function pickerActionForKey(ev: PickerKeyEvent): PickerAction | null {
 /** 기록된 폴더가 지워졌어도 된다(병합 뒤 지운 워크트리의 대화 — CLI 는 id 로 찾는다) */
 export function canForkHere(s: Pick<AgentConversation, "cwd">, base: string | null): boolean {
   return base !== null && s.cwd !== "" && pathKey(s.cwd) !== pathKey(base);
-}
-
-/** "여기로 가져오기" 가 여는 타일 모양 — 채팅 설정이 켜져 있고 기본 모양이 `"chat"` 이며 포크·채팅을 받는 CLI 면 채팅, 아니면 터미널 */
-export function forkHereForm(agent: string, chatOn: boolean, pref: AiLaunchForm): AiLaunchForm {
-  return launchFormFor(chatOn && conversationCanFork(agent) && chatTileCli(agent), pref);
 }
 
 // ── 고른 대화가 서는 자리 ──

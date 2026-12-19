@@ -1489,7 +1489,7 @@ export const settings = {
   "ai.fold_tools.label": "도구 호출 묶기",
   "ai.fold_tools.note": "끝난 도구를 무엇을 했는지 알려 주는 문장 한 줄로 묶습니다. 끄면 도구마다 한 줄씩 보입니다.",
   "ai.launch_form.label": "AI 타일을 누르면 여는 모양",
-  "ai.launch_form.note": "새 타일 메뉴에서 에이전트를 그냥 누르거나 Enter 를 치면 이 모양으로 엽니다. 지난 대화의 '여기로 가져오기'도 이 모양을 따릅니다. 다른 모양은 우클릭 메뉴(고르기 상자는 Alt+Enter)로 엽니다. 채팅 모양이 없는 에이전트는 늘 터미널입니다.",
+  "ai.launch_form.note": "새 타일 메뉴에서 에이전트를 그냥 누르거나 Enter 를 치면 이 모양으로 엽니다. 지난 대화를 열 때와 분기할 때, 여기로 가져올 때도 이 모양을 따릅니다. 다른 모양은 우클릭 메뉴(고르기 상자와 지난 대화는 Alt+Enter)로 엽니다. 채팅 모양이 없는 에이전트와 SSH 대화의 분기는 늘 터미널입니다.",
   "ai.launch_form.terminal": "터미널",
   "ai.launch_form.chat": "채팅",
   "ai.start_dir.note.before": "포커스된 로컬 터미널의 ",

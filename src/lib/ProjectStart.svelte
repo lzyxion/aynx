@@ -21,7 +21,7 @@
     templateSummary,
   } from "$lib/app/tab-templates.svelte.js";
   import { aiLeafTakes, firstAiLeaf, sameAiLeaf, type AiForm, type FirstAiPatch, type TabTemplate } from "$lib/tab-templates";
-  import { chatFormCli, launchFormFor } from "$lib/ai-launch-pick";
+  import { chatFormCli, launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
   import { newChatTileSpec, refreshChatTileLast } from "$lib/app/chat-tile-seen";
   import type { ChatTileSpec } from "$lib/session/spec";
   import { chatTileCliOk } from "$lib/chat-tile/spec";
@@ -52,6 +52,7 @@
     deleteConversation,
     conversationChatState,
     conversationForkable,
+    conversationLaunchForm,
     conversationOpen,
     conversationOpenOtherWindow,
     goToOpenConversation,
@@ -59,7 +60,6 @@
     linkOpenedConversation,
     loadConversations,
     openConversation,
-    openConversationForkInChat,
     openConversationInChat,
     openConversationInChatVia,
     readyWorktrees,
@@ -118,7 +118,6 @@
     canForkHere,
     effectiveScope,
     folderLists,
-    forkHereForm,
     hiddenCounts,
     listForScope,
     nextScope,
@@ -745,6 +744,10 @@
     void focusSelected();
   }
 
+  const enterForm = $derived.by<AiLaunchForm>(() => {
+    const s = selIndex >= 0 ? visible[selIndex] : undefined;
+    return s ? conversationLaunchForm(s, now) : launchFormFor(chatOn, settings.aiLaunchForm);
+  });
   const forkHereSel = $derived.by(() => {
     const s = selIndex >= 0 ? visible[selIndex] : null;
     return remoteAlias === null && s !== null && !isRemoteConversation(s) && conversationCanFork(s.agent) && canForkHere(s, start.folder);
@@ -811,6 +814,18 @@
     void openConversationInChat(s, at);
   }
 
+  /** Enter · 더블클릭 — 설정의 모양 */
+  function openDefault(s: AgentConversation): void {
+    if (conversationLaunchForm(s, now) === "chat") chat(s);
+    else resume(s);
+  }
+
+  /** Alt+Enter — 다른 모양 */
+  function openOther(s: AgentConversation): void {
+    if (conversationLaunchForm(s, now) === "chat") resume(s);
+    else chat(s);
+  }
+
   /** 포커스를 되돌린다 — 확인 단추가 사라지며 포커스를 잃지 않게 */
   function cancelConfirm(): void {
     confirmKey = null;
@@ -839,12 +854,7 @@
     if (remoteAlias !== null || isRemoteConversation(s) || !conversationCanFork(s.agent) || !canForkHere(s, start.folder)) return;
     confirmKey = null;
     const tab = tabOfPane(paneId);
-    const at = tab ? { tabId: tab.id, paneId } : undefined;
-    if (forkHereForm(s.agent, chatOn, settings.aiLaunchForm) === "chat") {
-      void openConversationForkInChat(s, start.folder, at, "replace");
-    } else {
-      void openConversation(s, "fork", at, "replace", start.folder);
-    }
+    void openConversation(s, "fork", tab ? { tabId: tab.id, paneId } : undefined, "replace", start.folder);
   }
 
   /** 시트의 재개 · 분기가 이 타일 자리를 갈아 끼우도록 자리를 함께 넘긴다 */
@@ -914,7 +924,7 @@
       if (!s) return;
       ev.preventDefault();
       ev.stopPropagation();
-      chat(s);
+      openOther(s);
       return;
     }
     if (!ev.altKey && !ev.ctrlKey && !ev.metaKey) {
@@ -948,7 +958,7 @@
         if (!s) return;
         ev.preventDefault();
         if (ev.shiftKey) fork(s);
-        else resume(s);
+        else openDefault(s);
         return;
       }
     }
@@ -1309,7 +1319,7 @@
                 if (confirmKey !== null && confirmKey !== key) confirmKey = null;
               }}
               onclick={() => (sel = runCount + i)}
-              ondblclick={() => resume(s)}
+              ondblclick={() => openDefault(s)}
             >
               <span class="logo" title={aiDisplayName(s.agent) ?? s.agent}><AiGlyph name={s.agent} size={16} /></span>
               <span class="main">
@@ -1375,6 +1385,7 @@
                       onprimary={() => resume(s)}
                       onchat={chatOf(s) === "hidden" ? undefined : () => chat(s)}
                       chatBlocked={chatBlockedOf(s)}
+                      enterForm={conversationLaunchForm(s, now)}
                       onmenu={(open) => (menuOpen = open)}
                       onclosefocus={() => void focusSelected()}
                     />
@@ -1417,8 +1428,8 @@
       {:else if convos.length > 0}
         <span><Keys combo="↑↓" /> {t("app.projectStart.keys.move")}</span>
         <!-- 두 길이 함께 보일 때는 모양 이름(터미널 · 채팅), 하나뿐이면 "재개" -->
-        <span><Keys combo="Enter" /> {t(chatOn ? "board.convo.openTerminal" : "board.convo.resume")}</span>
-        {#if chatOn}<span data-start-chat-key><Keys combo="Alt+Enter" /> {t("board.convo.openChat")}</span>{/if}
+        <span><Keys combo="Enter" /> {t(!chatOn ? "board.convo.resume" : enterForm === "chat" ? "board.convo.openChat" : "board.convo.openTerminal")}</span>
+        {#if chatOn}<span data-start-chat-key><Keys combo="Alt+Enter" /> {t(enterForm === "chat" ? "board.convo.openTerminal" : "board.convo.openChat")}</span>{/if}
         <span><Keys combo="Shift+Enter" /> {t("board.convo.fork")}</span>
         {#if forkHereSel}<span class="here"><Keys combo="Ctrl+Shift+Enter" /> {t("app.folderConvos.forkHere")}</span>{/if}
         <span><Keys combo="V" /> {t("app.projectStart.keys.view")}</span>

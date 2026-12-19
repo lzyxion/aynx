@@ -12,7 +12,7 @@
 // Ubuntu · 명령 프롬프트) · 즐겨찾기 하나(web-01).
 // aynx 은 첫 탭에 AI 타일로 열어 두고 안 보는 탭에서 턴이 끝난 **완료** 점으로 만든다(가짜 훅 신호 start → stop — agent-signal-fake.mjs).
 //
-// 보는 것 (2026-10-28 위젯 판 — docs/log/2026-10-28-start-widgets.md): ① 처음 배치 = 위 줄 시계(글자를 감싼 264×136 — 크기 모서리 = 글자 크기) + 아래 줄 위젯 셋
+// 보는 것 (2026-10-28 위젯 판 — docs/log/2026-10-28-start-widgets.md): ① 심은 배치(처음 배치는 시계뿐 — ⑦ 의 리셋이 본다) = 위 줄 시계(글자를 감싼 264×136 — 크기 모서리 = 글자 크기) + 아래 줄 위젯 셋
 // (240×208 · 가로 가운데 · 세로 가운데보다 위 — 2026-11-03) · 검색 칸 없음 · 줄의 뒷글자 · 점(완료) 있는 프로젝트가 맨 위 · 포커스가 기본 셸 줄에 · 격자 점 없음
 // ② 화살표(←→ 위젯 사이 · ↓ 위젯 안) + Enter 가 호스트 접속(`open_ssh_session { alias }`) ③ 프로젝트 줄 Enter = 열기 → 시작 화면 단추
 // (`open_local_session { cwd }`) · 최근 워크트리 줄 ④ 셸 줄 클릭 = 로컬 세션(`shell`) · 시작 타일이 교체된다 ⑤ 글자를 치면
@@ -31,6 +31,7 @@
 // `launcher-empty.png` · `launcher-key-left.png` · `palette-default-left.png`.
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
+import { ALL_START_WIDGETS } from "./start-widgets-seed.mjs";
 import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,8 +64,8 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
   // 빈 사용자 판(⑧)은 sessionStorage 표식으로 고른다 — 이력·프로젝트·즐겨찾기가 없다.
   const EMPTY = sessionStorage.getItem('launcher-empty') === '1';
   try {
-    // 위젯 배치는 늘 처음 배치에서 시작한다(문서마다)
-    localStorage.removeItem('aynx:start-widgets');
+    // 위젯 넷이 모두 놓인 판에서 시작한다(문서마다) · 끝의 빈칸은 앱이 다시 저장하면 사라져 "저장 없음" 을 가린다
+    localStorage.setItem('aynx:start-widgets', ${JSON.stringify(ALL_START_WIDGETS + " ")});
     localStorage.removeItem('aynx:start-clock');
     if (EMPTY) localStorage.removeItem('aynx:favorites');
     else localStorage.setItem('aynx:favorites', JSON.stringify([{ kind: 'host', alias: 'web-01' }]));
@@ -149,6 +150,8 @@ const newStartTab = async () => { await key("KeyT", 10, "T"); await sleep(900); 
 const colNames = (kind) => ev(`[...${L}.querySelectorAll('[data-start-widget="${kind}"] .row .name')].map(e => e.textContent.trim()).join('|')`);
 const colMeta = (kind) => ev(`[...${L}.querySelectorAll('[data-start-widget="${kind}"] .row')].map(e => e.querySelector('.meta')?.textContent.trim() ?? '').join('|')`);
 /** 저장된 배치 — 없으면 null(처음 배치) */
+const untouched = async () => (await ev(`localStorage.getItem('aynx:start-widgets')`)) === ALL_START_WIDGETS + " ";
+const placeAll = async () => { await ev(`(async () => { const m = await ${importApp("start-widgets.svelte.ts")}; const s = await ${importApp("src/lib/start-widgets.ts")}; m.setStartWidgets(s.startWidgetLayout(s.START_WIDGET_KINDS)); })()`); await sleep(300); };
 const stored = async () => JSON.parse((await ev(`localStorage.getItem('aynx:start-widgets')`)) ?? "null");
 /** 화면의 위젯 사각형 */
 const rectOf = (kind) => ev(`(() => { const r = ${L}?.querySelector('[data-start-widget="${kind}"]')?.getBoundingClientRect(); return r ? { left: r.left, top: r.top, w: r.width, h: r.height } : null; })()`);
@@ -218,8 +221,8 @@ check((await ev(`!!${L}`)) === true, "새 탭 = launcher");
 check((await ev(`!!${L}.querySelector('img.logo, .brand')`)) === false, "큰 로고·브랜드 글자가 없다");
 check((await ev(`!!document.querySelector('[data-launcher-search]')`)) === false, "검색 칸 모양 단추가 없다(2026-10-28)");
 const kinds = await ev(`[...${L}.querySelectorAll('[data-start-widget]')].map(e => e.getAttribute('data-start-widget')).join('|')`);
-check(kinds === "clock|hosts|projects|shells", `처음 배치 = 시계 + 위젯 셋 (${kinds})`);
-check((await stored()) === null, "저장된 배치 없음 = 처음 배치");
+check(kinds === "clock|hosts|projects|shells", `심은 배치 = 시계 + 위젯 셋 (${kinds})`);
+check((await untouched()) === true, "여는 것만으로는 배치를 다시 저장하지 않는다");
 const heads = await ev(`[...${L}.querySelectorAll('[data-start-widget] h3')].map(e => e.textContent.trim()).join('|')`);
 check(heads === "최근 호스트|프로젝트|셸", `위젯 제목 셋 — 시계는 머리 줄이 없다 (${heads})`);
 // 시계는 카드가 아니다 — 칠 · 그림자 없이 글자만, 따로 있는 끌 손잡이도 없다(목록 위젯은 머리 줄 · 시계는 몸이 끄는 자리)
@@ -447,7 +450,7 @@ for (let i = 1; i <= 6; i++) { await mouse("mouseMoved", hc[0] + i * 20, hc[1] +
 check((await ev(`!!${L}.querySelector('[data-widget-landing]')`)) === false, "잠김 — 끌어도 끌기가 서지 않는다");
 await mouse("mouseReleased", hc[0] + 120, hc[1] + 60, "left", 0); await sleep(250);
 const lockedAfter = await rectOf("shells");
-check(Math.round(lockedAfter.left) === Math.round(lockedShells.left) && Math.round(lockedAfter.top) === Math.round(lockedShells.top) && (await stored()) === null, "잠김 — 자리 그대로 · 저장 없음");
+check(Math.round(lockedAfter.left) === Math.round(lockedShells.left) && Math.round(lockedAfter.top) === Math.round(lockedShells.top) && (await untouched()) === true, "잠김 — 자리 그대로 · 저장 없음");
 // 편집 모드 들어가기 — 판 우클릭 [배치 편집]
 const enterEdit = async () => { await rightClickEmpty(); await ev(`document.querySelector('[data-board-menu="edit"]').click()`); await sleep(300); };
 await enterEdit();
@@ -469,7 +472,7 @@ let mid = await dragBy('[data-start-widget="shells"][data-widget-grip]', -3, 3, 
 check(mid?.landing === true && mid.guides > 0 && mid.dragging, `끄는 동안 = 놓일 자리 점선 · 맞춤 안내선 · 들린 위젯 (${JSON.stringify(mid)})`);
 check((await ev(`!!${L}.querySelector('[data-widget-landing]')`)) === false, "놓으면 윤곽이 걷힌다");
 // 그대로 놓였다(격자 · 이웃 맞춤이 3·2px 를 삼킨다) — 바뀐 것이 없으면 저장도 없다
-check((await stored()) === null, `제자리에 놓으면 저장하지 않는다 (${JSON.stringify(await stored())})`);
+check((await untouched()) === true, `제자리에 놓으면 저장하지 않는다 (${JSON.stringify(await stored())})`);
 // 다른 위젯(호스트) 위로 끌어 놓기 → 가장 가까운 빈자리에, 겹치지 않게 · 저장
 const hostsR = await rectOf("hosts");
 await dragBy('[data-start-widget="shells"][data-widget-grip]', hostsR.left - shells0.left + 30, 40);
@@ -489,6 +492,10 @@ const errBefore = errors.length;
 await ev(`document.querySelector('[data-board-menu="reset"]').click()`); await sleep(400);
 check((await stored()) === null && !(await ev(`!!document.querySelector('[data-start-board-menu]')`)) && errors.length === errBefore, "리셋 = 저장을 지우고 메뉴가 닫힌다(콘솔 예외 없음)");
 check((await ev(`!!document.activeElement?.hasAttribute('data-ime-proxy')`)) === true, "메뉴를 닫으면 포커스가 주인으로");
+const resetKinds = await ev(`[...${L}.querySelectorAll('[data-start-widget]')].map(e => e.dataset.startWidget).join('|')`);
+check(resetKinds === "clock", `리셋 = 처음 배치(시계뿐) (${resetKinds})`);
+console.log("capture:", await shot("launcher-default.png"));
+await placeAll();
 // 크기 — 호스트 위젯 모서리를 아래로 64 → 높이 272 · 말풍선 "7줄" · 옆으로는 이웃(프로젝트) 앞에서 멈춘다
 mid = await dragBy('[data-start-widget="hosts"] [data-widget-resize]', 200, 64, () => ev(`${L}.querySelector('[data-widget-size-tip]')?.textContent.trim() ?? null`));
 check(mid === "7줄", `크기를 바꾸는 동안 = 보이는 줄 수 말풍선 (${mid})`);
@@ -525,6 +532,7 @@ check(pr && overlapFree(rs) && Math.abs(pr.top + pr.h / 2 - clickAt[1]) < 260 &&
 // 키보드 — 아래로 놓인 위젯으로 ↓ 가 이어진다: 셸을 호스트 바로 아래로 옮겨 본다
 // 리셋은 편집 단추 줄로 — 방금 더한 프로젝트가 누른 자리(판 왼쪽 위)에 놓여 rightClickEmpty 가 그 위젯을 짚는다(편집 중 위젯 우클릭 = 메뉴 없음)
 await ev(`${L}.querySelector('[data-start-edit-reset]').click()`); await sleep(400);
+await placeAll();
 const h0 = await rectOf("hosts"); const s0 = await rectOf("shells");
 // 2026-11-21 — 처음 배치가 위 줄 시계 + 아래 줄 셋(2026-11-03)이 된 뒤로 1100×800 판에는 호스트 **아래**에 208px 위젯이 들어갈 자리가
 // 없어(가장 가까운 빈자리 = 호스트 위로 옮겨졌다) 셸을 호스트 바로 **위**(시계 왼쪽 빈자리)에 놓고 같은 이어짐을 거꾸로 본다
@@ -573,9 +581,8 @@ await ev(`document.querySelector('[data-start-board-flyout] [data-board-add="she
 const addedEmpty = await ev(`[...${L}.querySelectorAll('[data-start-widget]')].map(e => e.dataset.startWidget).join('|')`);
 check(addedEmpty === "shells", `빈 판에서 셸 위젯을 더했다 (${addedEmpty})`);
 await ev(`${L}.querySelector('[data-start-edit-reset]').click()`); await sleep(400);
-// 작은 창 — 최소 창(720×480)에서 처음 배치(반폭 376 · 위로 232)는 통째로 줄인다(배율 0.5 ~ 1) · 줄어든 판에서 끌기는 배율로 나눈다
-// (처음 배치로는 저장 글자가 지워진다 — 끌기 전후를 저장 글자로 비교하려고 같은 배치를 한 번 저장해 둔다)
-await ev(`(async () => { const m = await ${importApp("start-widgets.svelte.ts")}; const s = await ${importApp("src/lib/start-widgets.ts")}; m.setStartWidgets(s.defaultStartWidgets()); })()`); await sleep(300);
+// 작은 창 — 최소 창(720×480)에서 위젯 넷(반폭 376 · 위로 232)는 통째로 줄인다(배율 0.5 ~ 1) · 줄어든 판에서 끌기는 배율로 나눈다
+await placeAll();
 await send("Emulation.setDeviceMetricsOverride", { width: 720, height: 480, deviceScaleFactor: 1, mobile: false }); await sleep(700);
 const smallScale = await ev(`Number(${L}.querySelector('[data-start-scale]').getAttribute('data-start-scale'))`);
 rs = await Promise.all(["hosts", "projects", "shells"].map(rectOf));
@@ -589,7 +596,7 @@ const after = (await stored()).widgets.find((w) => w.kind === "hosts");
 check(Math.abs(after.y - before.y - 80) <= 8 && after.x === before.x, `줄어든 판에서 화면 ${Math.round(80 * smallScale)}px 끌기 = 판 좌표 80px (${before.y} → ${after.y})`);
 console.log("capture:", await shot("launcher-small.png"));
 // 더 넓은 배치(반폭 776)는 폭 720 에 넣으려면 약 0.44 — 0.5 아래로 줄여야 들어간다 → 좁은 판: 한 줄로 쌓고 세로로만 굴린다 · 손잡이 없음 · 저장된 배치는 그대로
-await ev(`(async () => { const m = await ${importApp("start-widgets.svelte.ts")}; const s = await ${importApp("src/lib/start-widgets.ts")}; m.setStartWidgets(s.withWidgetBox(s.defaultStartWidgets(), 'projects', { x: -120, y: -72, w: 640, h: 208 }).map(w => w.kind === 'shells' ? { ...w, x: 536 } : w)); })()`); await sleep(500);
+await ev(`(async () => { const m = await ${importApp("start-widgets.svelte.ts")}; const s = await ${importApp("src/lib/start-widgets.ts")}; m.setStartWidgets(s.withWidgetBox(s.startWidgetLayout(s.START_WIDGET_KINDS), 'projects', { x: -120, y: -72, w: 640, h: 208 }).map(w => w.kind === 'shells' ? { ...w, x: 536 } : w)); })()`); await sleep(500);
 const wideSaved = JSON.stringify(await stored());
 rs = await Promise.all(["hosts", "projects", "shells"].map(rectOf));
 const narrowOk = await ev(`${L}.hasAttribute('data-start-narrow') && ${L}.querySelector('[data-start-scale]').getAttribute('data-start-scale') === '1' && !${L}.querySelector('[data-widget-grip], [data-widget-resize]')`);
@@ -600,7 +607,7 @@ console.log("capture:", await shot("launcher-narrow.png"));
 await send("Emulation.setDeviceMetricsOverride", { width: 1800, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(700);
 check((await ev(`${L}.hasAttribute('data-start-narrow')`)) === false && JSON.stringify(await stored()) === wideSaved, "넓어지면 저장된 배치 그대로");
 await send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 800, deviceScaleFactor: 1, mobile: false }); await sleep(500);
-await ev(`(async () => (await ${importApp("start-widgets.svelte.ts")}).resetStartWidgets())()`); await sleep(300);
+await placeAll();
 
 // 편집 모드 나오기 — Esc · [완료] (각각 다시 들어가서) · 빈 자리 누르기로는 나오지 않는다
 const editingNow = () => ev(`${L}.hasAttribute('data-start-editing')`);

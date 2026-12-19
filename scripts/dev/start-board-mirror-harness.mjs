@@ -7,6 +7,7 @@
 import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { ALL_START_WIDGETS } from "./start-widgets-seed.mjs";
 
 const [outdir = "out", port = process.env.CDP_PORT ?? "9277"] = process.argv.slice(2);
 const PAGE_PORT = process.env.PAGE_PORT ?? "1444";
@@ -264,7 +265,7 @@ await sleep(600);
 check("⑦ 줄을 누르면 여는 길로 간다", await ev(`window.__calls.some(([c]) => c === 'mirror_request')`), true);
 
 // ── ⑧ 메인 PC 주 창 — 올리기 · 같은 값은 안 보냄 · 편집은 그대로 ──────────────
-await ev(`(() => { sessionStorage.setItem('h.home', '1'); localStorage.removeItem('aynx:start-widgets'); localStorage.removeItem('aynx:start-clock'); })()`);
+await ev(`(() => { sessionStorage.setItem('h.home', '1'); localStorage.setItem('aynx:start-widgets', ${JSON.stringify(ALL_START_WIDGETS)}); localStorage.removeItem('aynx:start-clock'); })()`);
 check("⑧ 메인 PC 창이 선다", await boot(1280, 860, false), true);
 const publishes = () => ev(`JSON.stringify(window.__calls.filter(([c]) => c === 'mirror_publish').map(([, a]) => a.snapshot.startBoard ?? null))`).then(JSON.parse);
 check("⑧ 올리기에 한 벌이 실림", await waitFor(`window.__calls.some(([c, a]) => c === 'mirror_publish' && !!a.snapshot.startBoard)`), true);

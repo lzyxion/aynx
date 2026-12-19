@@ -27,7 +27,7 @@ describe("shellColumn — 셸 단의 줄", () => {
 });
 
 describe("launcherMove — 화살표 (위젯 판)", () => {
-  // 위젯 셋이 나란히(처음 배치): 호스트 3줄 · 프로젝트 0줄 · 셸 2줄 — 한 단에 5줄
+  // 위젯 셋이 나란히: 호스트 3줄 · 프로젝트 0줄 · 셸 2줄 — 한 단에 5줄
   const box = (x: number, y = -152, w = 240, h = 208) => ({ x, y, w, h });
   const area = (size: number, rect: LauncherArea["rect"], rows = 5, cols = 1): LauncherArea => ({ size, rect, rows, cols });
   const row3: LauncherArea[] = [area(3, box(-376)), area(0, box(-120)), area(2, box(136))];
@@ -84,7 +84,7 @@ describe("launcherMove — 화살표 (위젯 판)", () => {
     expect(launcherMove(short, { area: 0, index: 2 }, "right")).toEqual({ area: 0, index: 3 });
   });
 
-  it("시계(줄 없는 위젯)는 건너뛴다 — 처음 배치: 위 줄 시계 · 아래 줄 목록 셋", () => {
+  it("시계(줄 없는 위젯)는 건너뛴다 — 위 줄 시계 · 아래 줄 목록 셋", () => {
     const clock = area(0, box(-376, -232, 752, 144), 3);
     const lists = [area(3, box(-376, -72)), area(0, box(-120, -72)), area(2, box(136, -72))];
     const board = [clock, ...lists];

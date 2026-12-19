@@ -327,6 +327,19 @@ check((await selLabel()) === "Beta terminal plan" && k2 !== null && !k2.includes
 await key("Enter", ALT, "Enter"); await sleep(1000);
 const l2 = JSON.parse(await ev(`JSON.stringify(window.__launch)`));
 check(l2.length === 1 && l2[0].id === cid(2) && l2[0].mode === "resume" && JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`)).length === 1, `C2 Alt+Enter = 재개(터미널) (${JSON.stringify(l2)})`);
+// C3 설정의 모양 = 채팅 → Enter = 채팅 · 힌트의 Alt+↵ 는 터미널 · Shift+Enter 분기도 채팅
+await setChat(true);
+await ev(`(async () => { const s = await ${setMod}; s.setAiLaunchForm('chat'); const w = await ${tabsMod}; const n = await ${importApp("lib/session.ts")}; const old = [...w.currentWorkspaceTabs()]; w.openTab(n.newTab()); for (const t of old) w.closeTab(t.id); })()`); await sleep(600);
+await openPalette(); await ev(`${P}.querySelector('input').focus()`); await type("대화 Beta"); await sleep(600);
+const k3 = await convKeys();
+check(k3?.includes("Alt+↵터미널") === true, `C3 기본 채팅 → 힌트 Alt+↵ 터미널 (${k3})`);
+await key("Enter", SHIFT, "Enter"); await sleep(1000);
+await ev(`document.activeElement?.blur()`); await sleep(200);
+await openPalette(); await ev(`${P}.querySelector('input').focus()`); await type("대화 Beta"); await sleep(600);
+await key("Enter", 0, "Enter"); await sleep(1000);
+const o3 = JSON.parse(await ev(`JSON.stringify(window.__ctOpen)`)).slice(1).map((x) => x.mode);
+check(JSON.stringify(o3) === JSON.stringify([{ kind: "fork", from: cid(2), cwd: null }, { kind: "resume", conv: cid(2) }]) && (await ev(`window.__launch.length`)) === 1, `C3 Shift+Enter 분기 · Enter 재개 = 채팅 (${JSON.stringify(o3)})`);
+await ev(`(async () => { const s = await ${setMod}; s.setAiLaunchForm('terminal'); })()`);
 // D 남은 스웜 작업 폴더 정리 — 명령 팔레트 항목(남은 것이 없으면 토스트만 · 창 없음)
 await ev(`document.activeElement?.blur()`); await sleep(200);
 await openPalette(); await ev(`${P}.querySelector('input').focus()`); await type("남은 스웜"); await sleep(400);

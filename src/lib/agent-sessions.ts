@@ -1,6 +1,7 @@
 /** 지난 대화 목록의 순수 층 — 제목은 사용자 글자일 수 있어 화면에만 쓴다 · 로그·설정·MCP 로 보내지 않는다 */
 import type { Key } from "$lib/i18n/keys";
 import type { Project, WorktreeInfo } from "$lib/projects";
+import { launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
 import { sideChatEffortOk, sideChatModelOk } from "$lib/chat/model-choices";
 
 /** Rust `TitleSource` (소문자) */
@@ -527,18 +528,20 @@ export function conversationPick(s: Pick<AgentConversation, "model" | "effort">)
   return { model, effort };
 }
 
-/** CLI 포크 명령으로 분기하는 에이전트(터미널 · "여기로 가져오기") — Antigravity CLI 에는 포크 옵션이 없다 */
+/** CLI 포크 명령이 있는 에이전트("여기로 가져오기" 는 이들만) — Antigravity CLI 에는 포크 옵션이 없다 */
 export function conversationCanFork(agent: string): boolean {
   return agent === "claude" || agent === "codex";
 }
 
 /**
- * 지난 대화의 [분기]가 여는 모양 — 없으면 `null`(단추를 그리지 않는다).
+ * 지난 대화의 [분기] · "여기로 가져오기" 가 여는 모양 — 없으면 `null`(단추를 그리지 않는다). `pref` = `[ai] launch_form`.
+ * 원격 대화는 늘 터미널이다(서버가 원격 대화의 채팅 분기를 거절한다).
  * agy 는 채팅 타일(ACP `session/fork`)로만 · 대화 끝에서만 · 이 PC 대화만 갈라 온다.
  */
-export function conversationForkForm(agent: string, o: { chatTile: boolean; remote: boolean }): "terminal" | "chat" | null {
-  if (conversationCanFork(agent)) return "terminal";
-  return agent === "agy" && o.chatTile && !o.remote ? "chat" : null;
+export function conversationForkForm(agent: string, o: { chatTile: boolean; remote: boolean; pref: AiLaunchForm }): AiLaunchForm | null {
+  const chat = o.chatTile && !o.remote;
+  if (conversationCanFork(agent)) return launchFormFor(chat, o.pref);
+  return agent === "agy" && chat ? "chat" : null;
 }
 
 /** 이름 바꾸기를 지원하는 에이전트 — Antigravity 는 CLI 이름 바꾸기가 없다 */

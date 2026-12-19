@@ -842,6 +842,16 @@ await key("KeyX", 0, "x"); await sleep(800);
 L = await leaves();
 check(L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.cli === "codex", `T1 기본 = 채팅 → 글자 키 X = Codex 채팅 타일 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.cli]))})`);
 
+// T1b 기본 = 채팅 → 지난 대화 줄도 — 강조색 · 바닥 줄 · Shift+Enter 분기 = 그 자리 채팅 타일
+await freshStart("P4");
+await selectStart(id(42));
+const t1bKeys = await ev(`${PS}.querySelector('[data-start-keys]').textContent.replace(/\\s+/g, ' ').trim()`);
+check((await startActs()) === "more:btn.btn-ghost.btn-sm.more|resume:btn.btn-secondary.btn-sm.open|resume-chat:btn.btn-primary.btn-sm.open" && t1bKeys.includes("Enter 채팅 Alt+Enter 터미널"), `T1b 기본 = 채팅 → [채팅] 강조색 · 바닥 줄 (${await startActs()} · ${t1bKeys})`);
+const t1bLaunch = await ev(`window.__launch.length`);
+await key("Enter", SHIFT); await sleep(1200);
+L = await leaves();
+check(L.panes.length === 1 && L.panes[0].kind === "chat" && L.panes[0].chat?.forkFrom === id(42) && (await ev(`window.__launch.length`)) === t1bLaunch, `T1b Shift+Enter 분기 = 그 자리 채팅 타일 (${JSON.stringify(L.panes.map((p) => [p.kind, p.chat?.forkFrom]))})`);
+
 // T2 우클릭 = 독과 같은 모양 메뉴(두 줄 · 기본 표시) · 항목이 실제로 연다
 await freshStart("P4");
 await rightClick('[data-start-action="claude"]');

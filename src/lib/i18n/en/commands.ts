@@ -67,6 +67,7 @@ export const commands: Record<keyof typeof koCommands, string> = {
   "palette.conversation.hint.shiftEnter": "branch",
   "palette.conversation.hint.ctrlEnter": "view transcript",
   "palette.conversation.hint.altEnter": "chat",
+  "palette.conversation.hint.altEnterTerminal": "terminal",
   "palette.conversation.missing": "path missing",
   "palette.conversation.elsewhere": "Open elsewhere",
   "palette.conversation.open": "open",

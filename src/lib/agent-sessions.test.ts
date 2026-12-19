@@ -572,11 +572,18 @@ describe("채팅으로 열기 — chatOpenState · chatOpenBlockKey", () => {
     expect(chatOpenState(s("agy"), ok)).toBe("ok");
     expect([conversationCanFork("claude"), conversationCanFork("codex"), conversationCanFork("agy")]).toEqual([true, true, false]);
     // agy 는 CLI 포크 명령이 없어 채팅 타일로만 · 이 PC 대화만
-    const local = { chatTile: true, remote: false };
+    const local = { chatTile: true, remote: false, pref: "terminal" as const };
     expect(["claude", "codex", "agy", "gemini"].map((a) => conversationForkForm(a, local))).toEqual(["terminal", "terminal", "chat", null]);
     expect(conversationForkForm("agy", { ...local, chatTile: false })).toBeNull();
     expect(conversationForkForm("agy", { ...local, remote: true })).toBeNull();
-    expect(conversationForkForm("claude", { chatTile: false, remote: true })).toBe("terminal");
+    expect(conversationForkForm("claude", { ...local, chatTile: false, remote: true })).toBe("terminal");
+  });
+
+  it("분기 · 여기로 가져오기는 설정의 모양을 따른다 — 채팅 설정 끔 · 원격 대화는 늘 터미널", () => {
+    const chat = { chatTile: true, remote: false, pref: "chat" as const };
+    expect(["claude", "codex", "agy", "gemini"].map((a) => conversationForkForm(a, chat))).toEqual(["chat", "chat", "chat", null]);
+    expect(conversationForkForm("claude", { ...chat, chatTile: false })).toBe("terminal");
+    expect(conversationForkForm("codex", { ...chat, remote: true })).toBe("terminal");
   });
 
   it("다시 열 때의 모델 · 강도 — 그 대화가 쓰던 값 · 모르면 CLI 기본 · 강도는 모델과 함께만", () => {

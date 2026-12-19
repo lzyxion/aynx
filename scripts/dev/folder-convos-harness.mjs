@@ -581,6 +581,33 @@ await ev(`document.querySelector('[data-viewer-acts] [data-act="resume-chat"]').
 o = await opens();
 cp = await chatPanes();
 check(o.length === 4 && JSON.stringify(o[3].args.mode) === JSON.stringify({ kind: "resume", conv: id(22) }) && cp.length === 3 && !(await ev(`!!document.querySelector('[data-convo-viewer]')`)), `A9 시트의 채팅 → 같은 호출 · 시트 닫힘 · 잎 (${o.length} · ${cp.length})`);
+// A10 설정의 모양 = 채팅 → Enter · 더블클릭 · 분기가 채팅으로, Alt+Enter 가 터미널로
+const setForm = async (form) => { await ev(`(async () => { const s = await ${setMod}; s.setAiLaunchForm('${form}'); })()`); await sleep(200); };
+await setForm("chat");
+await openPicker(shellC);
+await selectRow(id(24));
+a = await acts(id(24));
+pk = await picker();
+check(a?.[1].cls === "btn btn-secondary btn-sm open" && a[2].cls === "btn btn-primary btn-sm open" && a[1].aria === "터미널 (Alt+Enter)" && a[2].aria === "채팅 (Enter)" && pk.keys.includes("Alt+Enter터미널"), `A10 기본 채팅 → 강조색 · 키 이름이 채팅 쪽으로 (${JSON.stringify(a?.map((b) => b.aria + ":" + b.cls))} · ${pk.keys})`);
+console.log("capture:", await shot("fconv-form-chat.png"));
+const launches10 = await ev(`window.__launch.length`);
+await key("Enter", SHIFT); await sleep(1200);
+o = await opens();
+cp = await chatPanes();
+check(o.length === 5 && JSON.stringify(o[4].args.mode) === JSON.stringify({ kind: "fork", from: id(24), cwd: null }) && cp.some((p) => p.chat.forkFrom === id(24)) && (await ev(`window.__launch.length`)) === launches10, `A10 Shift+Enter 분기 → 채팅 타일 · 터미널 명세 없음 (${JSON.stringify(o[4]?.args.mode)})`);
+await openPicker(shellC);
+await selectRow(id(24));
+await key("Enter", ALT); await sleep(1200);
+check((await opens()).length === 5 && JSON.stringify(await ev(`window.__launch.at(-1)`)) === JSON.stringify({ agent: "claude", id: id(24), mode: "resume" }), `A10 Alt+Enter → 터미널 재개 (${JSON.stringify(await ev(`window.__launch.at(-1)`))})`);
+await ev(`(() => { const L = window.__convo[${JSON.stringify(FEAT.toLowerCase())}]; const b = L.find(x => x.id === '${id(24)}'); L.push({ ...b, id: '${id(25)}', title: 'Enter convo', updatedAt: b.updatedAt - 60_000 }); })()`);
+await openPicker(shellC);
+await selectRow(id(25));
+await key("Enter"); await sleep(1200);
+o = await opens();
+check(o.length === 6 && JSON.stringify(o[5].args.mode) === JSON.stringify({ kind: "resume", conv: id(25) }) && (await chatPanes()).some((p) => p.chat.conv === id(25)), `A10 Enter → 채팅으로 재개 (${JSON.stringify(o[5]?.args.mode)})`);
+await setForm("terminal");
+// 아래 Ⓑ 는 목록 줄 수를 센다 — 장면용 대화를 걷는다
+await ev(`(() => { const L = window.__convo[${JSON.stringify(FEAT.toLowerCase())}]; L.splice(L.findIndex(x => x.id === '${id(25)}'), 1); })()`);
 // ── Ⓑ 이전 대화 더 보기 — 칩은 불러온 수 · 끝 줄 · 찾기 결과가 0 이면 단추 없이 큰 상한으로 이어 읽기 ──
 await ev(`window.__older = [40, 41].map((i) => window.__S(i, ${JSON.stringify(FEAT)}, (200 + i) * 3600_000, { branch: 'feat-y', title: 'Old thread ' + i }))`);
 const olderRow = async () => JSON.parse((await ev(`(() => { const o = ${PICK}?.querySelector('[data-fc-older]'); return JSON.stringify(o ? { n: o.dataset.fcOlder, sel: o.dataset.sel, text: o.textContent.replace(/\\s+/g, ' ').trim() } : null); })()`)) ?? "null");

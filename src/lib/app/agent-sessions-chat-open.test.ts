@@ -5,7 +5,7 @@ import type { PaneSpec } from "$lib/session";
 const h = vi.hoisted(() => {
   const id = <T>(value: T) => value;
   vi.stubGlobal("$state", Object.assign(id, { raw: id }));
-  return { remote: false, settings: { chatTile: true }, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
+  return { remote: false, settings: { chatTile: true, aiLaunchForm: "terminal" as "terminal" | "chat" }, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
 });
 vi.mock("$lib/ipc", async (orig) => ({ ...await orig<typeof import("$lib/ipc")>(), get isRemote() { return h.remote; } }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn(async () => "C:/Users/u") }));
@@ -49,7 +49,7 @@ vi.mock("$lib/remote-conversations", () => ({ isRemoteConversation: () => false 
 import { chatTileLast, chatTileOpen } from "$lib/chat-tile/chat-tile-api";
 import { agentSessionLaunchSpec } from "$lib/context";
 import { focusTile, openInNewTab, openPaneBeside } from "$lib/app/tabs.svelte.js";
-import { conversationForkable, linkedTile, openChatTileBranch, openConversation, openConversationInChat, seedChatTileLink } from "./agent-sessions.svelte.js";
+import { conversationForkable, conversationLaunchForm, linkedTile, openChatTileBranch, openConversation, openConversationInChat, seedChatTileLink } from "./agent-sessions.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
 
 const CONV = "1B4E28BA-2FA1-11D2-883F-0016D3CCA427";
@@ -90,6 +90,7 @@ beforeEach(() => {
   h.tabs.length = 0;
   h.remote = false;
   h.settings.chatTile = true;
+  h.settings.aiLaunchForm = "terminal";
   vi.mocked(chatTileOpen).mockReset();
   vi.mocked(agentSessionLaunchSpec).mockReset();
   vi.mocked(chatTileLast).mockClear();
@@ -227,7 +228,7 @@ describe("지난 대화의 [분기] — 여는 길", () => {
     expect(vi.mocked(chatTileLast)).not.toHaveBeenCalled();
   });
 
-  it("채팅 설정이 꺼지면 agy 의 [분기]는 없다 · Claude · Codex 는 늘 터미널 포크 명령", async () => {
+  it("채팅 설정이 꺼지면 agy 의 [분기]는 없다 · 설정이 터미널이면 Claude · Codex 는 포크 명령", async () => {
     h.settings.chatTile = false;
     expect(conversationForkable(convo({ agent: "agy", id: AGY }))).toBe(false);
     expect(conversationForkable(convo())).toBe(true);
@@ -236,5 +237,32 @@ describe("지난 대화의 [분기] — 여는 길", () => {
     await openConversation(convo(), "fork");
     expect(agentSessionLaunchSpec).toHaveBeenCalledWith("claude", CONV, "fork", undefined);
     expect(chatTileOpen).not.toHaveBeenCalled();
+  });
+
+  it("설정이 채팅이면 [분기] · 여기로 가져오기가 채팅 타일로 — 채팅 모양을 끄면 터미널", async () => {
+    h.settings.aiLaunchForm = "chat";
+    vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
+    await openConversation(convo(), "fork");
+    await openConversation(convo(), "fork", undefined, "beside", "C:/src/other");
+    expect(vi.mocked(chatTileOpen).mock.calls.map((c) => c[0].mode)).toEqual([
+      { kind: "fork", from: CONV, cwd: null },
+      { kind: "fork", from: CONV, cwd: "C:/src/other" },
+    ]);
+    expect(agentSessionLaunchSpec).not.toHaveBeenCalled();
+    h.settings.chatTile = false;
+    vi.mocked(agentSessionLaunchSpec).mockResolvedValue({ command: "claude --resume x --fork-session", cwd: "C:/src/proj" } as never);
+    await openConversation(convo(), "fork");
+    expect(agentSessionLaunchSpec).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("모양을 고르지 않은 열기 — 설정의 모양", () => {
+  it("채팅으로 열 수 있을 때만 채팅 — 폴더가 없거나 채팅 모양이 꺼지면 터미널", () => {
+    expect(conversationLaunchForm(convo(), Date.now())).toBe("terminal");
+    h.settings.aiLaunchForm = "chat";
+    expect(conversationLaunchForm(convo(), Date.now())).toBe("chat");
+    expect(conversationLaunchForm(convo({ cwdExists: false }), Date.now())).toBe("terminal");
+    h.settings.chatTile = false;
+    expect(conversationLaunchForm(convo(), Date.now())).toBe("terminal");
   });
 });

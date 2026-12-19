@@ -296,8 +296,13 @@ function packRows(list: readonly StartWidget[]): StartWidget[] {
   return out;
 }
 
+/** 저장된 배치가 없을 때와 [레이아웃 리셋]의 배치 — 목록 위젯은 사람이 [위젯 추가]로 더한다 */
 export function defaultStartWidgets(): StartWidget[] {
-  return packRows(START_WIDGET_KINDS.map((kind) => ({ kind, x: 0, y: 0, ...widgetDefaultSize(kind) })));
+  return startWidgetLayout(["clock"]);
+}
+
+export function startWidgetLayout(kinds: readonly StartWidgetKind[]): StartWidget[] {
+  return packRows(kinds.map((kind) => ({ kind, x: 0, y: 0, ...widgetDefaultSize(kind) })));
 }
 
 export function withNewWidget(

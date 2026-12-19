@@ -20,6 +20,7 @@ import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import { waitBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { ALL_START_WIDGETS } from "./start-widgets-seed.mjs";
 const outDir = process.argv[2] ?? ".";
 fs.mkdirSync(outDir, { recursive: true });
 const port = process.argv[3] ?? process.env.CDP_PORT ?? "9397";
@@ -90,6 +91,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__emit = (event, payload) => (window.__listeners[event] ?? []).forEach((h) => cbs.get(h)?.({ event, id: h, payload }));
   try {
     localStorage.removeItem('aynx:dock');
+    localStorage.setItem('aynx:start-widgets', ${JSON.stringify(ALL_START_WIDGETS)});
     localStorage.removeItem('aynx:projects:expanded');
     localStorage.removeItem('aynx:hosts:expanded');
   } catch {}

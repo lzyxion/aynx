@@ -3,11 +3,9 @@ import {
   conversationList,
   ensureConversations,
   openConversation,
-  openConversationForkInChat,
   openConversationInChat,
   readyWorktrees,
 } from "$lib/app/agent-sessions.svelte.js";
-import { settings } from "$lib/settings.svelte.js";
 import { viewConversation } from "$lib/app/conversation-viewer.svelte.js";
 import { chatTileIdleAt, swapChatTileConversation } from "$lib/app/chat-tile-live.svelte.js";
 import {
@@ -25,7 +23,6 @@ import { activeTab, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
 import type { AgentConversation } from "$lib/agent-sessions";
 import {
   folderLists,
-  forkHereForm,
   pickerPlace,
   resolveFolderContext,
   scopeChips,
@@ -190,8 +187,8 @@ export function openAlbumFromPicker(s: AgentConversation, row: AlbumRow): void {
 }
 
 /** 목록 바닥 줄의 Enter 이름 — 지금 누르면 그 자리에 서는가 */
-export function pickerResumesInPlace(): boolean {
-  return placeOf("resume", anchor, inNewTab, false) === "inPlace";
+export function pickerResumesInPlace(mode: "resume" | "chat"): boolean {
+  return placeOf(mode, anchor, inNewTab, false) === "inPlace";
 }
 
 /**
@@ -222,9 +219,7 @@ function openPicked(
   const how = place === "tab" ? "tab" : "beside";
   if (mode === "chat") void openConversationInChat(s, where, how);
   else if (isRemoteConversation(s)) void openRemoteConversation(s, mode, where, how);
-  else if (mode === "fork" && into !== undefined && forkHereForm(s.agent, settings.chatTile, settings.aiLaunchForm) === "chat") {
-    void openConversationForkInChat(s, into, where, how);
-  } else void openConversation(s, mode, where, how, into);
+  else void openConversation(s, mode, where, how, into);
 }
 
 export function viewFromPicker(s: AgentConversation): void {

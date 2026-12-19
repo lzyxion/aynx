@@ -735,7 +735,8 @@
     conversations={paletteConversations()}
     conversationsLoading={conversationsLoading()}
     onopenconversation={(agent, id, fork) => openConversationById(agent, id, fork, viewConversationById)}
-    onopenconversationchat={settings.chatTile ? (agent, id) => openConversationById(agent, id, false, viewConversationById, true) : undefined}
+    conversationForm={settings.aiLaunchForm}
+    onopenconversationother={settings.chatTile ? (agent, id) => openConversationById(agent, id, false, viewConversationById, true) : undefined}
     onviewconversation={viewConversationById}
     noAgents={allAgentsDisabled(settings.disabledAgents)}
     usage={usagePaletteEntries(enabledAgentLimits(), usageClock(), t, (a) => aiDisplayName(a) ?? a)}

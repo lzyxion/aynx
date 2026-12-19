@@ -23,6 +23,7 @@
   import {
     conversationChatState,
     conversationForkable,
+    conversationLaunchForm,
     conversationHome,
     conversationList,
     conversationOpenElsewhere,
@@ -151,6 +152,8 @@
 
   /** 끄면 머리 단추가 오늘 그대로. Run 작업자에는 채팅 모양이 없다 · 원격 대화는 그 호스트의 채팅 타일로 */
   const chatState = $derived(conv && !worker ? conversationChatState(conv, now) : "hidden");
+  /** 줄 단추와 같은 강조 — 설정의 모양(`[ai] launch_form`) */
+  const chatFirst = $derived(conv !== null && chatState !== "hidden" && conversationLaunchForm(conv, now) === "chat");
   const chatBlocked = $derived.by(() => {
     const k = chatOpenBlockKey(chatState);
     return k ? t(k) : null;
@@ -330,7 +333,7 @@
               <!-- 지난 대화 줄(`ConvoRowActions`)과 같은 단추 — 이 시트에는 Enter 가 없어 이름에 키를 붙이지 않는다 -->
               <ConvoOpenButton
                 kind="terminal"
-                primary
+                primary={!chatFirst}
                 text={t("board.convo.openTerminal")}
                 data-act="resume"
                 aria-label={t("board.convo.openTerminal")}
@@ -340,6 +343,7 @@
               />
               <ConvoOpenButton
                 kind="chat"
+                primary={chatFirst}
                 text={t("board.convo.openChat")}
                 data-act="resume-chat"
                 aria-label={t("board.convo.openChat")}

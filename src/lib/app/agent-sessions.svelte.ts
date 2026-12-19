@@ -54,6 +54,7 @@ import { aiDisplayName } from "$lib/pane-icons";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { hasReason, stripReason } from "$lib/error-reason";
 import { settings } from "$lib/settings.svelte.js";
+import { launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
 import { conversationTarget, type ConversationTarget } from "$lib/project-start";
 import { listPanes, newAiPane, newChatTilePane, type ChatTileHost, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
@@ -532,7 +533,7 @@ export async function openConversation(
   stillIdle?: () => boolean,
 ): Promise<void> {
   if (mode === "resume" && goToOpenConversation(s)) return;
-  // CLI 에 포크 명령이 없는 agy 는 채팅 타일로 갈라 온다
+  // 설정이 채팅이거나, CLI 에 포크 명령이 없는 agy
   if (mode === "fork" && forkFormOf(s) === "chat") {
     await openConversationForkInChat(s, into, at, how);
     return;
@@ -552,8 +553,8 @@ export async function openConversation(
   placeOpened(pane, spec.cwd, label, at, how === "replace" && stillIdle && !stillIdle() ? "beside" : how);
 }
 
-function forkFormOf(s: AgentConversation): "terminal" | "chat" | null {
-  return conversationForkForm(s.agent, { chatTile: settings.chatTile, remote: isRemoteConversation(s) });
+function forkFormOf(s: AgentConversation): AiLaunchForm | null {
+  return conversationForkForm(s.agent, { chatTile: settings.chatTile, remote: isRemoteConversation(s), pref: settings.aiLaunchForm });
 }
 
 /** 지난 대화의 [분기]를 그릴지 — 줄 · 시트 · 시작 화면이 같은 판정을 쓴다 */
@@ -569,6 +570,14 @@ export function conversationChatState(s: AgentConversation, now: number): ChatOp
     open: conversationOpen(s),
     elsewhere: conversationOpenElsewhere(s, now),
   });
+}
+
+/**
+ * 모양을 고르지 않고 열 때(Enter · 더블클릭)의 모양 — `[ai] launch_form`.
+ * 채팅으로 못 여는 대화(열림 · 경로 없음 · 밖에서 열림)는 터미널 길로 — 타일로 가기 · 한 번 묻기를 그 길이 맡는다.
+ */
+export function conversationLaunchForm(s: AgentConversation, now: number): AiLaunchForm {
+  return launchFormFor(conversationChatState(s, now) === "ok", settings.aiLaunchForm);
 }
 
 /** 대화(`conversationLinkKey`)마다 진행 중인 채팅으로 열기 */
@@ -859,6 +868,7 @@ export function paletteConversations(): ConversationPaletteEntry[] {
 }
 
 /**
+ * 재개의 모양은 설정(`conversationLaunchForm`) · `other` 면 그 반대 모양.
  * 밖에서 열린 대화의 재개는 곧장 띄우지 않고 `elsewhere` 로 넘긴다 — 포크는 원본을 건드리지 않아 그대로 연다.
  * 기록 시트를 여기서 직접 부르지 않는다 — `conversation-viewer` 가 이 모듈을 읽어 순환이 된다.
  */
@@ -867,11 +877,11 @@ export function openConversationById(
   id: string,
   fork: boolean,
   elsewhere: (agent: string, id: string) => void,
-  chat = false,
+  other = false,
 ): void {
   const s = flatConversations(list).find((c) => c.agent === agent && c.id === id);
   if (!s) return;
-  if (chat) {
+  if (!fork && (conversationLaunchForm(s, Date.now()) === "chat") !== other) {
     void openConversationInChat(s);
     return;
   }

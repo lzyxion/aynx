@@ -75,6 +75,7 @@ export const commands = {
   "palette.conversation.hint.shiftEnter": "분기",
   "palette.conversation.hint.ctrlEnter": "기록 보기",
   "palette.conversation.hint.altEnter": "채팅",
+  "palette.conversation.hint.altEnterTerminal": "터미널",
   "palette.conversation.missing": "경로 없음",
   "palette.conversation.elsewhere": "밖에서 열림",
   "palette.conversation.open": "열림",

@@ -22,6 +22,7 @@
     conversationQuery,
     type ConversationPaletteEntry,
   } from "$lib/agent-sessions";
+  import type { AiLaunchForm } from "$lib/ai-launch-pick";
   import type { UsagePaletteEntry } from "$lib/agent-usage";
   import {
     ACTIONS,
@@ -91,7 +92,8 @@
     conversations = [],
     conversationsLoading = false,
     onopenconversation,
-    onopenconversationchat,
+    onopenconversationother,
+    conversationForm = "terminal",
     onviewconversation,
     usage = [],
     noAgents = false,
@@ -132,8 +134,10 @@
     conversationsLoading?: boolean;
     onopenconversation?: (agent: string, id: string, fork: boolean) => void;
     onviewconversation?: (agent: string, id: string) => void;
-    /** 넘기면 대화 줄의 Alt+Enter = 채팅으로 열기 — 켬은 prop 유무로만 안다 */
-    onopenconversationchat?: (agent: string, id: string) => void;
+    /** 넘기면 대화 줄의 Alt+Enter = 다른 모양으로 열기 — 채팅 모양 켬은 prop 유무로만 안다 */
+    onopenconversationother?: (agent: string, id: string) => void;
+    /** 대화 줄의 Enter 가 여는 모양(`[ai] launch_form`) */
+    conversationForm?: AiLaunchForm;
     usage?: readonly UsagePaletteEntry[];
     noAgents?: boolean;
     onopenusage?: () => void;
@@ -619,19 +623,19 @@
     return true;
   }
 
-  function chatOffered(item: PaletteItem): boolean {
-    if (item.kind !== "conversation" || item.entry === null || onopenconversationchat === undefined) return false;
+  function twoForms(item: PaletteItem): boolean {
+    if (item.kind !== "conversation" || item.entry === null || onopenconversationother === undefined) return false;
     return item.entry.state === "ok" && (item.entry.agent === "claude" || item.entry.agent === "codex" || item.entry.agent === "agy");
   }
 
-  /** 대화 줄의 `Alt` = 채팅으로 열기 — 다른 줄 · 다른 상태의 Alt+Enter 는 그냥 Enter */
-  function chatIfAsked(item: PaletteItem, ev: { altKey: boolean; ctrlKey: boolean; shiftKey: boolean }): boolean {
-    if (item.kind !== "conversation" || item.entry === null || !ev.altKey || ev.ctrlKey || ev.shiftKey || !chatOffered(item)) {
+  /** 대화 줄의 `Alt` = 설정과 다른 모양으로 열기 — 다른 줄 · 다른 상태의 Alt+Enter 는 그냥 Enter */
+  function otherIfAsked(item: PaletteItem, ev: { altKey: boolean; ctrlKey: boolean; shiftKey: boolean }): boolean {
+    if (item.kind !== "conversation" || item.entry === null || !ev.altKey || ev.ctrlKey || ev.shiftKey || !twoForms(item)) {
       return false;
     }
     const { agent, id } = item.entry;
     onclose();
-    onopenconversationchat?.(agent, id);
+    onopenconversationother?.(agent, id);
     return true;
   }
 
@@ -712,9 +716,9 @@
     if (item.kind === "host" || item.kind === "recent") {
       return { mod: "Ctrl", label: t("commands.palette.hint.newTab") };
     }
-    // 팔레트의 대화는 이 PC 것뿐 · 채팅 설정이 꺼지면 `onopenconversationchat` 이 없다
+    // 팔레트의 대화는 이 PC 것뿐 · 채팅 설정이 꺼지면 `onopenconversationother` 가 없다
     const forkable = item.kind === "conversation" && item.entry !== null &&
-      conversationForkForm(item.entry.agent, { chatTile: onopenconversationchat !== undefined, remote: false }) !== null;
+      conversationForkForm(item.entry.agent, { chatTile: onopenconversationother !== undefined, remote: false, pref: conversationForm }) !== null;
     if (forkable && (item.entry?.state === "ok" || item.entry?.state === "elsewhere")) {
       return { mod: "Shift", label: t("commands.palette.conversation.hint.shiftEnter") };
     }
@@ -747,7 +751,7 @@
     } else if (ev.key === "Enter") {
       ev.preventDefault();
       const item = items[sel];
-      if (item && !chatIfAsked(item, ev) && !viewIfAsked(item, ev)) run(item, isVariant(item, ev));
+      if (item && !otherIfAsked(item, ev) && !viewIfAsked(item, ev)) run(item, isVariant(item, ev));
     }
   }
 
@@ -916,7 +920,7 @@
                   >
                 {/if}
                 <!-- 힌트가 하나 늘면 560px 줄이 넘친다 — 고른 줄에서만 자리 · 시각을 걷는다 -->
-                {#if !(i === sel && chatOffered(item))}<span class="tail">{item.tail}</span>{/if}
+                {#if !(i === sel && twoForms(item))}<span class="tail">{item.tail}</span>{/if}
               {:else}
                 <span class="lead"><UiIcon name="reset" size={14} /></span>
                 <span class="label muted">{item.empty}</span>
@@ -943,8 +947,8 @@
                 {#if item.kind === "conversation" && item.entry && onviewconversation}
                   <Keys combo="Ctrl+↵" /><span class="kl">{t("commands.palette.conversation.hint.ctrlEnter")}</span>
                 {/if}
-                {#if chatOffered(item)}
-                  <Keys combo="Alt+↵" /><span class="kl">{t("commands.palette.conversation.hint.altEnter")}</span>
+                {#if twoForms(item)}
+                  <Keys combo="Alt+↵" /><span class="kl">{t(conversationForm === "chat" ? "commands.palette.conversation.hint.altEnterTerminal" : "commands.palette.conversation.hint.altEnter")}</span>
                 {/if}
                 {#if v}
                   <Keys combo="{v.mod}+↵" /><span class="kl">{v.label}</span>

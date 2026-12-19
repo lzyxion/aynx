@@ -25,6 +25,7 @@ import { WORKSPACE_STUB } from "./workspace-stub.mjs";
 import { reloadBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { ALL_START_WIDGETS } from "./start-widgets-seed.mjs";
 const outDir = process.argv[2] ?? ".";
 fs.mkdirSync(outDir, { recursive: true });
 const port = process.argv[3] ?? process.env.CDP_PORT ?? "9231";
@@ -48,7 +49,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `
   const cbs = new Map(); let n = 0; window.__calls = []; let nextSession = 100;
   // 자원 타이밍 버퍼(기본 250)가 넘치면 뒤에 적재된 모듈은 \`importApp\` 이 못 찾는다 — 다른 판과 같이 넉넉히
   performance.setResourceTimingBufferSize(5000);
-  try { localStorage.removeItem('aynx:dock'); localStorage.removeItem('aynx:status-order'); localStorage.removeItem('aynx:hosts:expanded'); } catch {}
+  try { localStorage.setItem('aynx:start-widgets', ${JSON.stringify(ALL_START_WIDGETS)}); localStorage.removeItem('aynx:dock'); localStorage.removeItem('aynx:status-order'); localStorage.removeItem('aynx:hosts:expanded'); } catch {}
   const host = (name, ip, group) => ({ name, host_name: ip, user: 'root', port: 22, identity_file: null, proxy_jump: null, meta: { tags: [], forwards: [], icon: null, color: null, group } });
   const META = { tags: [], forwards: [], color: null, icon: null, group: null, scrollback: null, on_connect: null, log: false, shell_integration: null, tmux: false };
   const hosts = [host('web-01', '10.0.0.1', 'prod'), host('dev-01', '10.0.0.2', null)];

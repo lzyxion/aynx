@@ -18,6 +18,7 @@
   import { comboFromEvent, effectiveCombo, type Overrides } from "$lib/keybindings";
   import { chatOpenBlockKey, conversationCanFork, conversationCanRename, shortenHome, type AgentConversation, type ChatOpenState } from "$lib/agent-sessions";
   import { settings } from "$lib/settings.svelte.js";
+  import { launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
   import { folderNameOf } from "$lib/pane-chips";
   import { formatTokens, usageKey } from "$lib/agent-usage";
   import {
@@ -48,6 +49,7 @@
     deleteConversation,
     conversationChatState,
     conversationForkable,
+    conversationLaunchForm,
     conversationOpen,
     conversationOpenOtherWindow,
     renameBlockedReason,
@@ -228,6 +230,18 @@
     openFromPicker(s, "chat");
   }
 
+  /** Enter · 더블클릭 — 설정의 모양 */
+  function openDefault(s: AgentConversation): void {
+    if (conversationLaunchForm(s, now) === "chat") chat(s);
+    else resume(s);
+  }
+
+  /** Alt+Enter — 다른 모양 */
+  function openOther(s: AgentConversation): void {
+    if (conversationLaunchForm(s, now) === "chat") resume(s);
+    else chat(s);
+  }
+
   function fork(s: AgentConversation): void {
     if (!s.cwdExists || !conversationForkable(s)) return;
     openFromPicker(s, "fork");
@@ -240,6 +254,7 @@
   }
 
   const selRow = $derived(selIndex >= 0 ? (rows[selIndex] ?? null) : null);
+  const enterForm = $derived<AiLaunchForm>(selRow ? conversationLaunchForm(selRow, now) : launchFormFor(chatOn, settings.aiLaunchForm));
   const selCanForkHere = $derived(!remote && selRow !== null && conversationCanFork(selRow.agent) && canForkHere(selRow, baseFolder));
 
   function view(s: AgentConversation): void {
@@ -267,11 +282,11 @@
       return;
     }
     const act = pickerActionForKey(ev);
-    if (act === null || (act === "resumeChat" && !chatOn)) return;
+    if (act === null || (act === "resumeOther" && !chatOn)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const s = selIndex >= 0 ? (rows[selIndex] ?? null) : null;
-    if (olderSel && (act === "resume" || act === "resumeChat")) {
+    if (olderSel && (act === "resume" || act === "resumeOther")) {
       showOlder();
       return;
     }
@@ -289,10 +304,10 @@
         setScope(nextScope(chips, scope));
         return;
       case "resume":
-        if (s) resume(s);
+        if (s) openDefault(s);
         return;
-      case "resumeChat":
-        if (s) chat(s);
+      case "resumeOther":
+        if (s) openOther(s);
         return;
       case "fork":
         if (s) fork(s);
@@ -321,7 +336,7 @@
   /** 수식 키가 붙은 클릭은 이미 제 일을 했다 */
   function onRowDblClick(ev: MouseEvent, s: AgentConversation): void {
     if (ev.ctrlKey || ev.shiftKey) return;
-    resume(s);
+    openDefault(s);
   }
 
   /** 열린 동안은 마우스를 따라 고른 줄을 옮기지 않는다 — 메뉴로 가는 길에 다른 줄을 지난다 */
@@ -514,6 +529,7 @@
                   onprimary={() => resume(s)}
                   onchat={chatOf(s) === "hidden" ? undefined : () => chat(s)}
                   chatBlocked={chatBlockedOf(s)}
+                  enterForm={conversationLaunchForm(s, now)}
                   onmenu={onMenu}
                   onclosefocus={() => inputEl?.focus()}
                 />
@@ -564,8 +580,8 @@
         <span class="warnq" data-fc-confirm>{t("board.convo.elsewhere.confirm")}</span>
         <span class="grp">{t("app.folderConvos.confirm.hint")}</span>
       {:else}
-        <span class="grp primary"><Keys combo="Enter" />{t(pickerResumesInPlace() ? "app.folderConvos.keys.resumeInPlace" : "app.folderConvos.keys.resume")}</span>
-        {#if chatOn}<span class="grp" data-fc-chat><Keys combo="Alt+Enter" />{t("board.convo.openChat")}</span>{/if}
+        <span class="grp primary"><Keys combo="Enter" />{t(pickerResumesInPlace(enterForm === "chat" ? "chat" : "resume") ? "app.folderConvos.keys.resumeInPlace" : "app.folderConvos.keys.resume")}</span>
+        {#if chatOn}<span class="grp" data-fc-chat><Keys combo="Alt+Enter" />{t(enterForm === "chat" ? "board.convo.openTerminal" : "board.convo.openChat")}</span>{/if}
         <span class="grp"><Keys combo="Shift+Enter" />{t("app.folderConvos.keys.fork")}</span>
         {#if selCanForkHere}
           <span class="grp" data-fc-fork-here><Keys combo="Ctrl+Shift+Enter" />{t("app.folderConvos.keys.forkHere")}</span>
