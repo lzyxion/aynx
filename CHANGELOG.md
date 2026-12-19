@@ -12,6 +12,21 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-19
+
+If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for browser tiles, talk rooms and automatic compaction.
+
+### What's new
+
+- **AI can use browser tiles**: AI tiles on this PC can read a browser tile's page, click, type, scroll and open addresses, and a labeled cursor shows where they act. Approval follows each CLI's own MCP permissions. Password values are never sent, and Aynx's own pages stay off limits.
+- **Talk rooms**: **Start new conversation** in the room's **⋯** menu begins fresh while keeping the room and its earlier messages. Characters keep their conversation across restarts and setting changes, and `@all` gets answers from everyone at the same time.
+- **Automatic compaction point**: drag the flag on the gauge above a chat tile's input to choose when Claude Code or Codex compacts the conversation.
+- **Past conversations follow your choice**: opening or branching a past conversation now uses the form set in **Settings › AI** (terminal or chat), and **Alt+Enter** opens the other one. Branches of SSH conversations still open in a terminal.
+- **tmux window**: tmux sessions now open in one window where you can switch, open in a new tile, end or create them.
+- **Dock alerts**: each alert shows where it came from, the time and a count on one line, and groups expand in place.
+- **Simpler start screen**: new setups start with only the clock. Add the other widgets from **Edit layout**; a saved layout stays as it is.
+- **Fixes**: chat tiles reopen normally after an app update, finished swarm folders are cleaned up reliably, and tile header buttons no longer push the title aside.
+
 ## [0.1.23] - 2026-12-19
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for branching and turn usage in chat tiles.

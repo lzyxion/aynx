@@ -1,6 +1,6 @@
 {
   "name": "aynx",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "description": "A Hyprland-style workspace for AI coding agents.",
   "type": "module",
   "scripts": {
