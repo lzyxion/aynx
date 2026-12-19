@@ -209,7 +209,7 @@ fn inline_ops_are_map_only() {
     for op in [
         "open", "open_ssh", "write", "resize", "close", "attach", "adopt", "close_all", "restore_done",
         "close_detached", "close_window", "local_cwd", "ssh_info", "forward_add", "forward_remove", "attach_viewer",
-        "claim_size",
+        "claim_size", "browser_answer",
     ] {
         assert!(!inline_op(op), "{op} 은 기다림이 있어 태스크로 돈다");
     }

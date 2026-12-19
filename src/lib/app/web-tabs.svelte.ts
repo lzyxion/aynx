@@ -9,7 +9,7 @@ import type { WebTabSpec } from "$lib/session/spec";
 
 export interface WebTileHandle {
   /** 새 페이지 탭으로 연다 — 꽉 찼으면 false */
-  openPage(url: string): boolean;
+  openPage(url: string, backgroundId?: string): boolean;
   /** 같은 주소(`sameWebPage`)의 페이지 탭을 고른다 — 없으면 false */
   showPage(url: string): boolean;
   /** 끌어 온 페이지 탭을 `at` 자리에 넣고 고른다 — 꽉 찼으면 false */
@@ -59,10 +59,27 @@ export function reuseCandidates(paneIds: readonly string[]): ReuseCandidate[] {
   return paneIds.filter((id) => handles.has(id)).map((id) => ({ id, used: usedAt.get(id) ?? 0 }));
 }
 
-/** 같은 주소의 페이지 탭이 있으면 그것을 고르고, 없으면 새 페이지 탭. 꽉 찼으면 false(부르는 쪽이 새 타일로) */
-export function openLinkInWebTile(paneId: string, url: string): boolean {
+/** 사람은 같은 주소의 탭을 고른다. MCP 는 주소가 같아도 새 탭을 열고 보던 탭을 유지한다. */
+export function openLinkInWebTile(paneId: string, url: string, backgroundId?: string): boolean {
   if (isRemote || !webUrlAllowed(url)) return false;
   const h = handles.get(paneId);
   if (!h) return false;
+  if (backgroundId) return h.openPage(url, backgroundId);
   return h.showPage(url) || h.openPage(url);
+}
+
+// 첫 페이지 id 는 명세나 거울에 싣지 않는다.
+const reserved = new Map<string, string>();
+
+export function reserveFirstPage(pane: string, id: string): void {
+  reserved.set(pane, id);
+  setTimeout(() => {
+    if (reserved.get(pane) === id) reserved.delete(pane);
+  }, 10000);
+}
+
+export function takeFirstPage(pane: string): string | undefined {
+  const id = reserved.get(pane);
+  reserved.delete(pane);
+  return id;
 }

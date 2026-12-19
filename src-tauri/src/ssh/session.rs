@@ -58,6 +58,7 @@ pub struct SshSession {
     /// 신호 전용 토큰의 열쇠(스트림 · 주인 번호) — 닫을 때 거둔다. 토큰 값은 여기 남기지 않는다.
     pub(crate) signal: Option<(String, u64)>,
     pub(crate) alias: String,
+    pub(crate) is_adhoc: bool,
     /// tmux 이름 장부 — 세션은 앱 전역이라 다른 창에서 같은 호스트에 연 타일도 이 이름을 보고 피한다([`pick_tmux_name`]).
     pub(crate) tmux: Option<String>,
     pub(crate) log_path: Option<String>,

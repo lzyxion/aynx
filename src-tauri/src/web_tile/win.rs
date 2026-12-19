@@ -40,6 +40,9 @@ use super::table::{Hosts, Miss, Table};
 use super::{busy_message, miss_message, radius_px, to_physical, url, window_gone_message, HistoryAction, Phys, Rect, Sink, Theme, What};
 use crate::i18n::tr;
 
+#[path = "inspect.rs"]
+pub(crate) mod inspect;
+
 /// 짓는 동안 호스트를 두는 곳(물리 px) — 아직 칠하지 않은 컨테이너가 화면에 비치지 않게.
 const OFFSCREEN: i32 = -30_000;
 /// Alt+Tab 복귀 뒤 페이지 포커스를 돌려줄 때까지 — wry 의 MoveFocus(앱 페이지)가 먼저 끝나야 한다(그것도 비동기다).
@@ -79,6 +82,7 @@ pub(super) struct Open {
 
 /// 한 페이지 — UI 스레드 전용(`wry::WebView` 는 `!Send`).
 struct Page {
+    document: Rc<inspect::Document>,
     /// 부모는 늘 [`Page::host`] 다 — 그래서 drop 해도 창의 wry 서브클래스가 다치지 않는다(부모 머리말 "닫기").
     wv: ManuallyDrop<wry::WebView>,
     ctl: ICoreWebView2Controller,
@@ -211,7 +215,7 @@ impl HasWindowHandle for Parent {
 unsafe extern "system" fn host_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_SETFOCUS {
         // wry 의 컨테이너가 하는 것처럼 — 포커스는 안쪽 문서로 넘긴다.
-        if let Ok(child) = GetWindow(h, GW_CHILD) {
+        if let Some(child) = super::cursor::page_child(h) {
             let _ = SetFocus(Some(child));
         }
     }
@@ -339,6 +343,8 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
     let look = Rc::new(Cell::new((theme, bg)));
     let local = Rc::new(Cell::new(false));
     let nav_local = local.clone();
+    let document = Rc::new(inspect::Document::default());
+    let events = document.clone();
     let asks = Asks::default();
     let (opener, page_asks) = (Opener { sink: sink.clone(), top, look: look.clone() }, asks.clone());
     let bounds = wry::Rect {
@@ -362,11 +368,20 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
             ok
         })
         .with_document_title_changed_handler(move |t| title.send(What::Title { title: url::clip(&t) }))
-        .with_new_window_req_handler(move |uri, features| popup::request(&opener, &page_asks, uri, features))
+        .with_new_window_req_handler(move |uri, features| {
+            let reply = popup::request(&opener, &page_asks, uri.clone(), features);
+            if matches!(reply, wry::NewWindowResponse::Deny) {
+                if let Some(out) = events.events.borrow_mut().as_mut() {
+                    out["blockedWindow"] = serde_json::json!(crate::mcp::browser::public_url(&uri));
+                }
+            }
+            reply
+        })
         .build_as_child(&Parent(host))
         .map_err(|e| tr!(ko: "브라우저 페이지를 만들지 못했습니다: {e}", en: "Could not create the browser page: {e}"))?;
     // 여기부터는 실패해도 `page` 를 놓으면 안전하게 닫힌다.
     let page = Page {
+        document,
         ctl: wv.controller(),
         core: wv.webview(),
         wv: ManuallyDrop::new(wv),
@@ -389,7 +404,7 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
         if let Ok(s8) = s.cast::<ICoreWebView2Settings8>() {
             s8.SetIsReputationCheckingRequired(true).map_err(com)?;
         }
-        super::hook::install(sink, id, top, &page.ctl, &page.core).map_err(com)?;
+        super::hook::install(sink, id, top, &page.ctl, &page.core, &page.document).map_err(com)?;
         super::hook::watch_new_windows(&page.core, asks, Seat::Page { top, host, id: id.to_string() }).map_err(com)?;
         whiten_on_commit(&page.core, &page.ctl, page.committed.clone()).map_err(com)?;
         set_scheme(&page.core, theme).map_err(com)?;
@@ -536,33 +551,32 @@ pub(super) fn sink(owner: &str, id: &str) -> Result<bool, String> {
 }
 
 pub(super) fn visible(owner: &str, id: &str, visible: bool) -> Result<bool, String> {
-    read(|t| {
+    let (host, core, ctl, doc, had) = read(|t| {
         let p = t.get(id, owner).map_err(miss_message)?;
+        let had = !visible && focused_page(p.top).is_some_and(|f| f == id);
         if visible {
+            p.document.restore_sleep.set(false);
             p.sunk.set(false);
             set_z(p, false);
             // 가라앉은 페이지는 그 밑으로 — 이 페이지의 구멍이 열렸을 때 그 페이지가 비치지 않게
             for (_, q) in t.of_window(owner).filter(|(_, q)| q.sunk.get()) {
                 set_z(q, false);
             }
-            // SAFETY: 우리 호스트를 보이기만 한다(활성화 없음).
-            unsafe {
-                let _ = ShowWindow(hwnd(p.host), SW_SHOWNA);
-            }
-            // 보이면 저절로 깨지만 먼저 깨워 둔다(WebView2 예제의 순서 — Resume 뒤 IsVisible)
-            wake(&p.core);
-            p.wv.set_visible(true).map_err(|e| e.to_string())?;
-            Ok(false)
-        } else {
-            let had = focused_page(p.top).is_some_and(|f| f == id);
-            p.wv.set_visible(false).map_err(|e| e.to_string())?;
-            // SAFETY: 우리 호스트를 숨기기만 한다.
-            unsafe {
-                let _ = ShowWindow(hwnd(p.host), SW_HIDE);
-            }
-            Ok(had)
         }
-    })?
+        p.document.shown.set(visible);
+        Ok::<_, String>((p.host, p.core.clone(), p.ctl.clone(), p.document.clone(), had))
+    })??;
+    // wry 의 set_visible(false)는 안쪽 HWND 도 숨긴다. 호스트만 숨겨야 읽을 때 컨트롤러만 켜도 그릴 수 있다.
+    unsafe {
+        let _ = ShowWindow(hwnd(host), if visible { SW_SHOWNA } else { SW_HIDE });
+        if visible {
+            wake(&core);
+            ctl.SetIsVisible(true).map_err(com)?;
+        } else if !doc.reading.get() {
+            ctl.SetIsVisible(false).map_err(com)?;
+        }
+    }
+    Ok(had)
 }
 
 pub(super) fn navigate(owner: &str, id: &str, url: &str) -> Result<(), String> {
@@ -659,7 +673,10 @@ pub(super) fn theme(owner: &str, theme: Theme, bg: [u8; 3]) -> Result<(), String
 
 pub(super) fn focus(owner: &str, id: &str) -> Result<(), String> {
     // SAFETY: UI 스레드 — 페이지의 컨트롤러.
-    page(owner, id, |p| unsafe { p.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.map_err(com))
+    page(owner, id, |p| {
+        p.document.human_focus();
+        unsafe { p.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.map_err(com)
+    })
 }
 
 /// blocking 일꾼에서 — UI 스레드에서 부르지 않는다. 찍은 뒤 같은 호스트가 표에 아직 있는지 다시 본다 — 그사이 닫혀 그 HWND 값이 다른
@@ -771,6 +788,17 @@ pub(super) fn focus_app(webview: &Webview) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// 페이지가 스스로 가져간 포커스를 앱 페이지로 돌린다.
+/// 경고: 대화 상자가 닫힐 때는 실제 포커스가 앱에 있는데 GotFocus 만 온다. 그대로 두면 다음에 사람이 그 페이지를 눌러도 사건이 오지 않는다.
+/// 페이지에 실제 포커스를 한 번 주고 거둬야 LostFocus 가 온다.
+pub(super) fn return_focus(webview: &Webview, owner: String, id: String) {
+    let _ = webview.with_webview(move |pw| {
+        let _ = page(&owner, &id, |p| unsafe { p.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }.map_err(com));
+        // SAFETY: with_webview 콜백은 UI 스레드에서 돈다 — 그 창의 컨트롤러다.
+        let _ = unsafe { pw.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
+    });
+}
+
 pub(super) fn devtools(owner: &str, id: &str) -> Result<(), String> {
     page(owner, id, |p| {
         p.inspected.set(true);
@@ -800,7 +828,7 @@ fn wake(core: &ICoreWebView2) {
 /// 경고: 보이는 페이지(컨트롤러 `IsVisible`)에는 TrySuspend 가 `ERROR_INVALID_STATE` 로 실패한다 — 가라앉기만 한 페이지도 보이는 채다.
 pub(super) fn suspend(owner: &str, id: &str, tx: tokio::sync::oneshot::Sender<bool>) -> Result<bool, String> {
     page(owner, id, move |p| {
-        if p.inspected.get() {
+        if p.inspected.get() || p.document.reading.get() || p.document.suspending.get() {
             return Ok(false);
         }
         // SAFETY: UI 스레드 — 페이지의 컨트롤러 · 코어.
@@ -822,11 +850,17 @@ pub(super) fn suspend(owner: &str, id: &str, tx: tokio::sync::oneshot::Sender<bo
                     return Ok(false);
                 }
             }
+            let doc = p.document.clone();
             let done = TrySuspendCompletedHandler::create(Box::new(move |r, ok| {
+                doc.suspending.set(false);
                 let _ = tx.send(r.is_ok() && ok);
                 Ok(())
             }));
-            core3.TrySuspend(&done).map_err(com)?;
+            p.document.suspending.set(true);
+            if let Err(e) = core3.TrySuspend(&done) {
+                p.document.suspending.set(false);
+                return Err(com(e));
+            }
         }
         Ok(true)
     })

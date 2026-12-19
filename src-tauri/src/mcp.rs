@@ -21,6 +21,7 @@
 //!   타일 토큰(`crate::tile_token`) · 원격 채팅 타일은 채팅 타일 토큰만 받는다(전문 11).
 
 mod blocks;
+pub(crate) mod browser;
 mod chat_read;
 pub(crate) mod cli;
 pub(crate) mod db;

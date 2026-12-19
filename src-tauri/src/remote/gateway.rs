@@ -175,6 +175,7 @@ pub(crate) async fn run(handle: Handle, cfg: Config, mut stopped: watch::Receive
             return;
         }
     };
+    let _period = crate::mcp::browser::listen(port, None);
     report_funnel(&handle, &first, true);
     static_files::precompress_once(&handle.app, stopped.clone());
     let ctx = Arc::new(Ctx {

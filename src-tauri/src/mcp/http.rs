@@ -206,6 +206,15 @@ pub(crate) fn handle_request(
     }
 
     let reply = dispatch(&caller, orch, store, ops, results, signal, &body, db);
+    // 본문을 받거나 GUI 를 기다리는 사이 같은 스트림이 SSH 에서 로컬로 다시 열릴 수 있다.
+    if let crate::orchestration::Caller::Tile { stream } = &caller {
+        if !matches!(crate::tile_token::authenticate(header_value(&request, "Authorization")),
+            Some(crate::tile_token::Auth::Tile(s)) if &s == stream)
+        {
+            respond(request, 401, &format!("{{\"error\":\"{}\"}}", crate::tile_token::STALE_TILE));
+            return;
+        }
+    }
 
     // "최근 호출"(`insight.rs`)에는 도구 이름 · 시각 · 호출자 종류 · 결과 종류만 남긴다(인자 · 결과 본문 없음).
     let reply_text = match &reply {

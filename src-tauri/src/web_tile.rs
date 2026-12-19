@@ -1,6 +1,6 @@
 //! **브라우저 타일 엔진** — 사람이 보는 웹 페이지를 앱 창 안에 띄운다. 페이지는 Tauri 웹뷰가 아니라 wry 로 **직접** 지은
-//! WebView2(`build_as_child`)이고, 이 모듈이 표 · 수명 · 자리 · 앞뒤 · 포커스를 쥔다. AI 는 페이지를 조작하지 않고 페이지 내용은 AI · MCP 로
-//! 나가지 않는다. 계획 = docs/log/2026-12-05-browser-tile-plan.md("방향 전환 — tauri unstable 대신 wry 직접") · 보안 제약 =
+//! WebView2(`build_as_child`)이고, 이 모듈이 표 · 수명 · 자리 · 앞뒤 · 포커스를 쥔다. 이 PC 의 AI 타일만 웹 페이지와 사람이 연 로컬 html 을 읽고 조작한다.
+//! 포워드는 읽기에 Read, 조작에 Ask 이상이 필요하다. 계획 = docs/log/2026-12-05-browser-tile-plan.md · 보안 제약 =
 //! docs/invariants.md 전문 15.
 //!
 //! 불변(페이지에는 Tauri IPC 가 없다):
@@ -61,6 +61,15 @@ mod url;
 /// 원격 중계(`remote/relay_files.rs`)도 이 판정으로 표를 낸다 — 규칙을 두 벌로 짓지 않는다.
 pub(crate) use url::local_page;
 
+pub(crate) fn browser_url(raw: &str) -> Option<String> {
+    let url = url::navigable(raw)?;
+    let parsed = tauri::Url::parse(&url).ok()?;
+    let host = parsed.host_str()?.trim_end_matches('.');
+    (url::allowed(&url) && !url::APP_HOSTS.contains(&host)).then_some(url)
+}
+
+#[cfg(windows)]
+mod cursor;
 #[cfg(windows)]
 mod hook;
 #[cfg(windows)]
@@ -70,6 +79,12 @@ mod snap;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
+pub(crate) use win::inspect::browser_request;
+#[cfg(not(windows))]
+pub(crate) fn browser_request(_: &tauri::AppHandle, _: &serde_json::Value) {}
+#[cfg(any(windows, test))]
+mod page_text;
+#[cfg(windows)]
 use win as imp;
 
 use std::path::Path;
@@ -78,7 +93,7 @@ use std::thread::ThreadId;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Webview};
+use tauri::{AppHandle, Emitter, Manager, Webview};
 
 use crate::i18n::tr;
 
@@ -268,6 +283,16 @@ impl Sink {
     pub(crate) fn send(&self, what: What) {
         let notice = Notice { window: &self.window, id: &self.id, what };
         let _ = self.app.emit_to(self.window.as_str(), EVENT, notice);
+    }
+
+    /// 페이지가 가져간 키보드를 앱 페이지로 돌린다. 포커스 사건 안에서 부르므로 사건이 끝난 뒤로 미룬다.
+    pub(crate) fn return_focus(&self) {
+        let sink = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(webview) = sink.app.get_webview_window(&sink.window) {
+                imp::return_focus(webview.as_ref(), sink.window, sink.id);
+            }
+        });
     }
 }
 
@@ -680,6 +705,7 @@ mod imp {
     pub(super) fn focus_app(_webview: &Webview) -> Result<(), String> {
         Err(unsupported())
     }
+    pub(super) fn return_focus(_webview: &Webview, _owner: String, _id: String) {}
     pub(super) fn devtools(_owner: &str, _id: &str) -> Result<(), String> {
         Err(unsupported())
     }

@@ -445,6 +445,7 @@ async fn relay_socks(
 /// accept 루프 태스크의 abort 로만 끝난다. 연결마다 별도 태스크를 띄워 [`Relays`] 에 등록한다 — 중지가 그 연결들까지 끊는 유일한 길이다.
 async fn accept_loop(
     listener: TcpListener,
+    _period: crate::mcp::browser::ListenerPeriod,
     handle: SessionHandle,
     dest: Dest,
     conns: Arc<AtomicU64>,
@@ -496,9 +497,11 @@ impl TunnelListener {
     ) -> Result<TunnelListener, String> {
         let (host, port) = validate_target(target_host, target_port)?;
         let listener = bind_local(0).await?;
+        let period = crate::mcp::browser::listen(listener.local_addr().map_err(|e| e.to_string())?.port(), None);
         Self::start(listener, move |listener, relays| {
             tokio::spawn(accept_loop(
                 listener,
+                period,
                 handle,
                 Dest::Fixed { host, port },
                 Arc::new(AtomicU64::new(0)),
@@ -561,7 +564,8 @@ pub(crate) async fn add_forward(
     }
 
     // 세션 핸들을 **먼저** 확인한다 — 죽은 세션에 리스너부터 세우면 곧바로 지워야 한다.
-    let handle = crate::ssh::handle_of(crate::ssh::table(), session_id)
+    let (handle, alias) = crate::ssh::table().0.lock().unwrap().get(&session_id)
+        .map(|s| (Arc::clone(&s.handle), (!s.is_adhoc).then(|| s.alias.clone())))
         .ok_or_else(crate::errors::session_gone_closed)?;
 
     let listener = bind_local(local_port).await?;
@@ -578,6 +582,7 @@ pub(crate) async fn add_forward(
     let relays: Arc<Mutex<Relays>> = Arc::default();
     let task = tokio::spawn(accept_loop(
         listener,
+        crate::mcp::browser::listen(local_port, alias),
         handle,
         dest,
         Arc::clone(&conns),

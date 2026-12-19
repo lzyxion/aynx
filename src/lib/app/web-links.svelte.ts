@@ -9,8 +9,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { isRemote } from "$lib/ipc";
 import { settings } from "$lib/settings.svelte.js";
 import { listPanes, newWebPane } from "$lib/session";
-import { activeTab, focusTile, openPaneBeside, openPaneHere, tabOfPane } from "$lib/app/tabs.svelte.js";
-import { openLinkInWebTile, reuseCandidates } from "$lib/app/web-tabs.svelte.js";
+import { paneStreamOf } from "$lib/chat-tile/spec";
+import { residentWindowTabs, activeTab, focusTile, openPaneBeside, openPaneHere, tabOfPane } from "$lib/app/tabs.svelte.js";
+import { reserveFirstPage, openLinkInWebTile, reuseCandidates } from "$lib/app/web-tabs.svelte.js";
 import { linkMenuTarget, pickReuseTile, webLinkRoute, type WebLinkHow, type WebLinkTarget } from "$lib/web/links";
 import { localPageUrlOf } from "$lib/web/url";
 import { openLocalPageRemote, openLocalServer, relayWanted } from "$lib/app/local-relay.svelte.js";
@@ -64,6 +65,24 @@ function openInOpenTile(url: string, how: OpenWebLinkOpts): boolean {
   // 새 타일을 열 때(`openPaneBeside`)와 같은 결과 — 최대화를 풀고 그 탭 · 그 타일로 포커스
   focusTile(tab.id, id);
   return true;
+}
+
+/** Rust 가 이 창의 빈 페이지를 확인한 뒤 이동한다. 탭 선택과 키보드는 그대로 둔다. */
+export function openBrowserPage(stream: string, id: string): boolean {
+  if (isRemote) return false;
+  for (const tab of residentWindowTabs()) {
+    const panes = listPanes(tab.root);
+    const caller = panes.find((p) => paneStreamOf(p) === stream);
+    if (!caller) continue;
+    const webs = reuseCandidates(panes.filter((p) => p.kind === "web").map((p) => p.id));
+    for (const web of webs.sort((a, b) => b.used - a.used)) {
+      if (openLinkInWebTile(web.id, "about:blank", id)) return true;
+    }
+    const pane = newWebPane("about:blank");
+    reserveFirstPage(pane.id, id);
+    return openPaneBeside(tab.id, caller.id, pane, undefined, false);
+  }
+  return false;
 }
 
 function openTile(url: string, near: string | null): void {

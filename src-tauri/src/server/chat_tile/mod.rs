@@ -2975,6 +2975,18 @@ pub(crate) fn close_window(window: &str, gens: &[u64], held: &HashSet<String>) -
     doomed.iter().filter(|id| close(id).is_some()).count()
 }
 
+pub(crate) fn browser_window(id: &str) -> Option<String> {
+    let tile = find(id).ok()?;
+    let home = lock(&tile.st).home.clone();
+    home
+}
+
+pub(crate) fn browser_cli(id: &str) -> Option<&'static str> {
+    let tile = find(id).ok()?;
+    let cli = lock(&tile.st).cli;
+    Some(cli_name(cli))
+}
+
 /// 창 이관 — 받은 창이 책임 창이 된다.
 pub(crate) fn set_home(ids: &[String], window: &str) {
     let chats: Vec<Arc<ChatTile>> = {

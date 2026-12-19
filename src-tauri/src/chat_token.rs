@@ -82,6 +82,7 @@ pub(crate) const PRODUCER_DB_SCHEMA_TOOLS: [&str; 5] =
 
 /// **`Debug` 를 파생하지 않는다**(토큰).
 struct Entry {
+    local_tile: bool,
     token: String,
     proc: ProcId,
     kind: ChatKind,
@@ -121,7 +122,7 @@ impl ChatTokens {
     }
 
     pub(crate) fn insert_kind(&mut self, chat: &str, token: String, proc: ProcId, kind: ChatKind, repo: Option<String>, plan_tools: bool) {
-        self.tokens.insert(chat.to_string(), Entry { token, proc, kind, repo, album: None, room: None, plan_tools, requests: Default::default() });
+        self.tokens.insert(chat.to_string(), Entry { local_tile: false, token, proc, kind, repo, album: None, room: None, plan_tools, requests: Default::default() });
     }
 
     pub(crate) fn plan_tools(&self, chat: &str, proc: ProcId) -> bool {
@@ -268,6 +269,17 @@ pub(crate) fn issue_tile(chat: &str, proc: ProcId) -> Option<String> {
     let token = crate::token::generate_token()?;
     table().insert_kind(chat, token.clone(), proc, ChatKind::Tile, None, false);
     Some(token)
+}
+
+// 원격도 같은 종류의 토큰을 받는다. 로컬 실행 경로에서만 같은 세대에 표시한다.
+pub(crate) fn mark_local_tile(chat: &str, proc: ProcId) {
+    if let Some(e) = table().tokens.get_mut(chat).filter(|e| e.proc == proc && e.kind == ChatKind::Tile) {
+        e.local_tile = true;
+    }
+}
+
+pub(crate) fn local_tile(chat: &str, proc: ProcId) -> bool {
+    table().tokens.get(chat).is_some_and(|e| e.proc == proc && e.local_tile)
 }
 
 pub(crate) fn plan_tools_listed(chat: &str, proc: ProcId) -> bool {

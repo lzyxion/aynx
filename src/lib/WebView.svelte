@@ -9,7 +9,7 @@
    * - 구멍은 페이지가 그 자리에 보이는 동안에만 연다. 숨길 때는 구멍을 먼저 닫고 두 프레임 뒤 `visible(false)`.
    * - 열기 · 다시 보이기 뒤 페이지는 **뒤**에 있다 — 자리를 보낸 뒤 구멍을 열고 앞으로 올린다(`queueWebZ(true)`).
    * - 슬롯은 아무것도 칠하지 않는다 — 구멍 둘레의 틈만 페이지 바탕색(`.band` 의 그림자)으로 칠한다.
-   * - 페이지는 늦게 열고(타일이 처음 보일 때) 타일이 사라지면 닫는다. 페이지 id 는 마운트마다 새로 — 창을 건너도 겹치지 않는다.
+   * - MCP 가 연 페이지 외에는 처음 보일 때 열고 타일이 사라지면 닫는다. 페이지 id 는 마운트마다 새로 — 창을 건너도 겹치지 않는다.
    * - Rust 쪽 보이기가 바뀌면 `setWebPageShown` 으로 알린다 — 가림막이 이것으로 뒤로 보낼지 · 한도에서 닫을지 정한다.
    * - 키보드: 앱이 이 타일로 포커스를 옮기면(뿌리 `focus`) 페이지로 넘기고, 페이지가 쥔 채 포커스 타일이 바뀌면 앱으로 돌린다.
    *   페이지가 쥔 동안은 `data-page-focus` — `routeTileFocus` 가 뿌리에 포커스를 다시 주지 않는다(`app/web-keys.svelte.ts` 머리말).
@@ -112,6 +112,7 @@
   let {
     pane,
     tab,
+    backgroundId,
     current,
     strip,
     visible,
@@ -128,6 +129,7 @@
     tab: { url: string; title: string };
     /** 고른 페이지 탭이다 */
     current: boolean;
+    backgroundId?: string;
     /** 감싸개가 그리는 탭 줄(인자 = 머리줄 안인가) */
     strip: Snippet<[boolean]>;
     /** 활성 탭에 보이는 타일(최대화에 가려지지 않음) · 고른 페이지 탭 */
@@ -146,6 +148,7 @@
 
   const paneId = $derived(pane.id);
 
+  let reservedId = $state(untrack(() => backgroundId));
   /** 아직 열지 않은 주소 — 페이지가 서면 비운다 */
   let pending = $state(untrack(() => tab.url));
   let page = $state<WebPage | null>(null);
@@ -344,7 +347,7 @@
   const FIRST_OPEN_WAIT_MS = 1000;
 
   $effect(() => {
-    if (page !== null || pending === "" || !canShow || !slotEl || openWait) return;
+    if (page !== null || pending === "" || (!canShow && !reservedId) || !slotEl || openWait) return;
     if (firstOpen && layoutAnimating()) return;
     const url = pending;
     const box = slotEl.closest(".pane-box");
@@ -361,7 +364,9 @@
   });
 
   async function openPage(url: string): Promise<void> {
-    const p = createWebPage(paneId);
+    const initial = reservedId;
+    reservedId = undefined;
+    const p = createWebPage(paneId, initial);
     p.url = url;
     p.title = tab.title;
     p.onblocked = () => onnotice?.(t("pane.web.onlyHttp"));
@@ -371,7 +376,8 @@
     pending = "";
     openError = null;
     measureRadius();
-    const rect = slotRect();
+    // 숨은 탭은 슬롯이 0 × 0 이다. 보일 때 show 에서 실제 자리로 옮긴다.
+    const rect = initial && !canShow ? { x: -4096, y: -4096, w: 1280, h: 800 } : slotRect();
     const zoom = currentZoom();
     if (!rect) {
       page = null;

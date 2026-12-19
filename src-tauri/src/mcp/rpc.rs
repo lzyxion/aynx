@@ -4,12 +4,12 @@
 //! - 원시 `send_command`(AI 문자열 → PTY) 갈래는 없다.
 //! - 승인·거절·취소 갈래는 없다 — 그것은 `crate::operations` 의 Tauri 명령뿐(AI 는 자가 승인 못 한다). 위임을 고치는 갈래도 없다.
 //! - 호출자(역할)에 따라 목록 · 갈래가 다르고, 역할은 서버 표에서만 정한다. 전역은 읽기 · 계획 + DB(조율 도구는 `not-a-tile`),
-//!   타일은 여기에 등록 요청만 더한다(조율 도구는 모르는 도구). 프로듀서 채팅은 읽기 · 계획(작업안 도구는 앨범 구성 칸) + DB + 이어받기 · 조율,
+//!   타일은 등록 요청과 이 PC 에서만 브라우저 읽기와 조작을 더한다. 프로듀서 채팅은 읽기 · 계획(작업안 도구는 앨범 구성 칸) + DB + 이어받기 · 조율,
 //!   작업자 · 검토자는 각 역할 도구를 받는다. 조율 요청은 `orchestration::tile` 이 묶음과 `runId` · `gen` 을 확인한다.
 //!   공용 보드는 조정자 · 작업자 · 검토자만 자기 Run 에서 쓴다.
 //!   사이드 채팅은 세션 읽기 일곱(방은 로컬 전체와 연결한 SSH, 일반은 연결한 타일)과 자기 방의 읽기 셋 · 전송 제안만(`chat_read`).
 //! - 오케스트레이션 도구 · `wait_for_operation` · DB 도구는 컨텍스트 잠금 **앞**에서 갈라진다 — 잠근 채 자지 않게.
-//! - AI 권한(`delegation.toml`)은 `tools/call` 하나에 **한 번**, 잠금 앞에서 읽는다 — 캐시가 없어 권한을 바꾸면 다음 호출부터 반영된다.
+//! - AI 권한(`delegation.toml`)은 잠금 앞에서 호출마다 읽는다. 브라우저 도구는 동작마다, 답을 내기 직전에도 확인한다.
 //! - DB 쓰기 작업안 초안 `create_db_write_plan` 은 저장만 한다 — 실행 · 승인 갈래는 없다.
 //! - 외부 MCP 서버 등록 요청 `request_mcp_server` 도 넣기만 한다 — 받아들이는 갈래는 없다(`crate::mcp_requests`).
 
@@ -126,6 +126,9 @@ pub(crate) fn dispatch_as(
 
     let method = v.get("method").and_then(Value::as_str).unwrap_or("");
     let Some(id) = v.get("id") else {
+        if method == "notifications/cancelled" {
+            browser::cancel(caller, &v["params"]["requestId"]);
+        }
         return RpcReply::Accepted;
     };
     let id = id.clone();
@@ -144,7 +147,11 @@ pub(crate) fn dispatch_as(
                 Caller::Tile { .. } => Instructions::TileHint,
                 Caller::ChatTile { .. } => Instructions::ChatTileHint,
             };
-            RpcReply::Json(ok_response(&id, initialize_result_for(kind)))
+            let mut init = initialize_result_for(kind);
+            if browser::local(caller) {
+                schema::browser_hint(&mut init);
+            }
+            RpcReply::Json(ok_response(&id, init))
         }
         // DB 도구는 DB 뒷면이 있으면 권한과 무관하게 일곱 다 싣는다 — CLI 는 목록을 캐시하고 이 서버는 `list_changed` 를 보내지 않아,
         // 단계로 거르면 사람이 권한을 올려도 재연결 전에는 도구가 없다. 판정은 호출마다(`mcp/db.rs`).
@@ -158,7 +165,7 @@ pub(crate) fn dispatch_as(
             RpcReply::Json(ok_response(&id, tools_list_for(caller, with_db, listed)))
         }
         "tools/call" => {
-            let result = tools_call(caller, orch, store, ops, results, signal, v.get("params"), load_delegation, db);
+            let result = tools_call(caller, &id, orch, store, ops, results, signal, v.get("params"), load_delegation, db);
             if let Some(o) = orch.filter(|_| matches!(caller,
                 Caller::Producer { .. } | Caller::Coordinator { .. } | Caller::Worker { .. } | Caller::Reviewer { .. }
             )) {
@@ -204,6 +211,7 @@ thread_local! {
 #[allow(clippy::too_many_arguments)]
 fn tools_call(
     caller: &Caller,
+    request_id: &Value,
     orch: Option<&Orchestration>,
     store: &Store,
     ops: &OperationStore,
@@ -215,6 +223,13 @@ fn tools_call(
 ) -> Value {
     let name = params.and_then(|p| p.get("name")).and_then(Value::as_str);
     let args = params.and_then(|p| p.get("arguments"));
+
+    if let Some(n) = name.filter(|n| browser::NAMES.contains(n)) {
+        return match browser::call(caller, request_id, n, args) {
+            Ok((value, image)) => browser_result(value, image),
+            Err(e) => tool_error(e),
+        };
+    }
 
     // 사이드 채팅 — 맨 앞에서 따로 간다: 작업안 · DB · 조율 · `wait_for_operation` 갈래에 닿지 않는다.
     if let Caller::SideChat { chat } = caller {
@@ -342,6 +357,21 @@ fn tool_result(outcome: Result<Value, String>) -> Value {
         }),
         Err(msg) => tool_error(&msg),
     }
+}
+
+fn browser_result(value: Value, image: Option<String>) -> Value {
+    let mut result = tool_result(Ok(value));
+    if let (Some(parts), Some(data)) = (result["content"].as_array_mut(), image) {
+        parts.push(json!({"type":"image", "mimeType":"image/jpeg", "data":data}));
+    }
+    result
+}
+
+#[test]
+fn browser_image_is_a_separate_part() {
+    let r = browser_result(json!({"errors":[]}), Some("abc".into()));
+    assert_eq!(r["content"][0]["type"], "text");
+    assert_eq!(r["content"][1], json!({"type":"image","data":"abc","mimeType":"image/jpeg"}));
 }
 
 fn tool_error(msg: &str) -> Value {

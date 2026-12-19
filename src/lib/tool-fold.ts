@@ -79,7 +79,7 @@ export function foldTools(
         continue;
       }
       const server = role === "mcp" ? mcpToolParts(e.tool.name)?.server : undefined;
-      const gk = server !== undefined ? `mcp:${server}` : role === "mcp" || role === "other" ? `${role}:${e.tool.name}` : role;
+      const gk = server !== undefined ? `mcp:${server}` : role === "mcp" || role === "other" || role === "page" ? `${role}:${e.tool.name}` : role;
       if (!fold) {
         fold = { key: run[0].id, ids: [], parts: [] };
         at.set(e.id, fold);

@@ -87,9 +87,9 @@ function newWebPageId(): string {
   return `w${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function createWebPage(paneId: string): WebPage {
+export function createWebPage(paneId: string, id = newWebPageId()): WebPage {
   ensureListener();
-  const page = new WebPage(newWebPageId(), paneId);
+  const page = new WebPage(id, paneId);
   pages.set(page.id, page);
   notifyLayout();
   return page;

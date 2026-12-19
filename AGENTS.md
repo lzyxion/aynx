@@ -111,8 +111,8 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
     잠겨도 받는다 · 글은 이름 · 대화 제목뿐 · 누르면 열 타일의 스트림 · 채팅 id 하나 · 그 밖에는 실행 중 · 권한 대기 · 완료 수 셋뿐). `remote/` → [전문 13](docs/invariants.md#inv-13)
 14. OS 자격증명 저장은 **(닫힘) OS 저장소 대신 자체 볼트**. → [전문 14](docs/invariants.md#inv-14)
 15. **브라우저 타일의 페이지에는 앱으로 가는 길이 없다.** IPC 없음 · 따로 프로필 · 주소는 http · https 와 사람이 연 로컬 html 만 · 권한 거절 · 새 창은 사람 입력
-    뒤에만. 페이지 내용 · 주소는 AI · MCP · 메신저로 나가지 않고 원격 창에는 자리 표시만 간다(예외 — 메인 PC 의 로컬 서버 · 로컬 html 은 사람이 누르면
-    격리된 틀에 중계로 뜬다). 원격 창은 **빈 브라우저 타일만** 연다. `web_tile.rs` · `web_tile/` → [전문 15](docs/invariants.md#inv-15)
+    뒤에만. 페이지는 이 PC 의 AI 타일만 MCP 도구로 **읽고 조작한다**(허락은 CLI 의 권한 방식 · Aynx 자신의 화면은 거절 · 포트 포워딩한 주소는 호스트 AI 권한을 따름 ·
+    스크립트 실행 · 쿠키 읽기 없음). 원격 창에는 자리 표시만 간다(예외 — 메인 PC 의 로컬 서버 · 로컬 html 은 사람이 누르면 격리된 틀에 중계로 뜬다). 원격 창은 **빈 브라우저 타일만** 연다. `web_tile.rs` · `web_tile/` → [전문 15](docs/invariants.md#inv-15)
 
 ## 아키텍처 한눈에
 

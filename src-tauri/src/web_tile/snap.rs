@@ -1,5 +1,6 @@
 //! 페이지 사진 — 자리가 움직이는 동안(탭 슬라이드 · 배치 애니메이션) 앱이 페이지 대신 그릴 JPEG(`web_tile_snap`). 호스트 HWND 를
 //! PrintWindow(PW_RENDERFULLCONTENT)로 찍고 WIC 로 굽는다. 바이트는 메모리로만 오간다.
+//! 브라우저 읽기는 별도로 캡처한 JPEG 을 줄일 때만 같은 WIC 인코더를 쓴다.
 //!
 //! - **UI 스레드에서 부르지 않는다**(blocking 일꾼). PrintWindow 는 호스트(UI 스레드의 창)에 메시지를 보내고 기다리지만, UI 스레드는 일꾼을
 //!   기다리지 않으니 막히지 않는다. 호스트의 보임 · 크기도 이 스레드에서 읽는다(다른 스레드의 창도 읽힌다 — 부모 머리말 함정).
@@ -18,7 +19,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppBGR, IWICBitmapFrameEncode,
-    IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapPaletteTypeCustom,
+    IWICBitmapFrameDecode, IWICBitmapSource, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+    WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::Com::StructuredStorage::{IPropertyBag2, PROPBAG2};
@@ -89,8 +91,58 @@ fn encode(bits: &[u8], w: u32, h: u32) -> windows::core::Result<Vec<u8>> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let src = wic.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGR, w * 4, bits)?;
+        encode_source(&wic, &src, w, h)
+    }
+}
+
+fn capture_size(w: u32, h: u32, dpr: f64) -> Option<(u32, u32)> {
+    if w == 0 || h == 0 || !dpr.is_finite() || dpr <= 0.0 {
+        return None;
+    }
+    let divisor = dpr.max(1.0).max(f64::from(w.max(h)) / 1600.0);
+    let side = |n| (f64::from(n) / divisor).round().max(1.0) as u32;
+    Some((side(w), side(h)))
+}
+
+fn decode(wic: &IWICImagingFactory, bytes: &[u8]) -> Option<(IWICBitmapFrameDecode, u32, u32)> {
+    unsafe {
+        let stream = SHCreateMemStream(Some(bytes))?;
+        let decoder = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad).ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        Some((frame, w, h))
+    }
+}
+
+// 그림 한 픽셀에 해당하는 CSS px. 축소와 확대를 모두 되돌리고 양 축의 반올림 오차도 따로 반영한다.
+fn image_scale(w: u32, h: u32, width: u32, height: u32, dpr: f64) -> (f64, f64) {
+    (w as f64 / width as f64 / dpr, h as f64 / height as f64 / dpr)
+}
+
+pub(super) fn resize_capture(data: String, dpr: f64) -> Option<(String, (f64, f64))> {
+    use data_encoding::BASE64;
+    let bytes = BASE64.decode(data.as_bytes()).ok()?;
+    let _com = Com::init();
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let (frame, w, h) = decode(&wic, &bytes)?;
+        let (width, height) = capture_size(w, h, dpr)?;
+        let scale = image_scale(w,h,width,height,dpr);
+        if (width, height) == (w, h) {
+            return Some((data, scale));
+        }
+        let scaler = wic.CreateBitmapScaler().ok()?;
+        scaler.Initialize(&frame, width, height, WICBitmapInterpolationModeFant).ok()?;
+        let jpeg = encode_source(&wic, &scaler, width, height).ok()?;
+        Some((BASE64.encode(&jpeg), scale))
+    }
+}
+
+fn encode_source(wic: &IWICImagingFactory, src: &IWICBitmapSource, w: u32, h: u32) -> windows::core::Result<Vec<u8>> {
+    unsafe {
         let conv = wic.CreateFormatConverter()?;
-        conv.Initialize(&src, &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, None::<&IWICPalette>, 0.0, WICBitmapPaletteTypeCustom)?;
+        conv.Initialize(src, &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, None::<&IWICPalette>, 0.0, WICBitmapPaletteTypeCustom)?;
         let stream = SHCreateMemStream(None).ok_or_else(windows::core::Error::from_win32)?;
         let enc = wic.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
         enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
@@ -207,7 +259,7 @@ impl Com {
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
-            // SAFETY: 위에서 연 것을 닫는다 — COM 객체는 모두 `encode` 안에서 놓였다.
+            // SAFETY: 위에서 연 것을 닫는다. WIC 객체는 먼저 놓았다.
             unsafe { CoUninitialize() };
         }
     }
@@ -234,7 +286,33 @@ impl Drop for PerMonitorDpi {
 
 #[cfg(test)]
 mod tests {
-    use super::{blank, encode, size_ok, Com};
+    use super::{blank, capture_size, decode, encode, resize_capture, size_ok, Com};
+
+    #[test]
+    fn capture_size_limits_css_pixels_and_long_edge() {
+        assert_eq!(capture_size(1920, 1080, 1.5), Some((1280, 720)));
+        assert_eq!(capture_size(2400, 4800, 2.0), Some((800, 1600)));
+        assert_eq!(capture_size(3200, 1, 1.0), Some((1600, 1)));
+        assert_eq!(capture_size(800, 600, 0.75), Some((800, 600)));
+        assert_eq!(capture_size(100, 0, 1.0), None);
+        assert_eq!(capture_size(100, 50, f64::NAN), None);
+    }
+
+    #[test]
+    fn capture_resizes_real_jpeg_and_keeps_small_original() {
+        use data_encoding::BASE64;
+        use super::{CoCreateInstance, CLSCTX_INPROC_SERVER, CLSID_WICImagingFactory};
+        let _com = Com::init();
+        let data = BASE64.encode(&encode(&[128; 80 * 60 * 4], 80, 60).unwrap());
+        assert_eq!(resize_capture(data.clone(), 1.0).unwrap().0, data);
+        let small = resize_capture(data, 2.0).unwrap().0;
+        assert_eq!(super::image_scale(1920,1080,1024,576,1.5*1.25), (1.0,1.0));
+        assert_eq!(super::image_scale(4800,2400,1600,800,2.0), (1.5,1.5));
+        assert_eq!(super::image_scale(800,600,800,600,0.8), (1.25,1.25));
+        let wic = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.unwrap();
+        let (_, w, h) = decode(&wic, &BASE64.decode(small.as_bytes()).unwrap()).unwrap();
+        assert_eq!((w, h), (40, 30));
+    }
 
     #[test]
     fn encodes_jpeg_from_32bpp() {

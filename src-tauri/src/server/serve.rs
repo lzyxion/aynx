@@ -179,6 +179,7 @@ pub(crate) fn now_ms() -> u64 {
 }
 
 pub(crate) async fn run(cfg: Config) -> Exit {
+    crate::mcp::browser::server_started(now_ms());
     let mut listener = match Listener::bind(&cfg.pipe) {
         Ok(l) => l,
         Err(BindError::Taken) => {
@@ -504,6 +505,9 @@ async fn serve_conn(stream: BoxStream, peer: Peer, shared: Arc<Shared>) {
         };
         let reply = match dispatch(&shared, &mut negotiated, id, kind, &op, body) {
             Routed::Done(reply) => reply,
+            Routed::Session(_) if op == "browser_answer" && negotiated.is_some_and(|p| p < frame::BROWSER_READ_PROTOCOL) => {
+                Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "browser_answer needs protocol 69"))
+            }
             Routed::Session(_) if op == "vault_verify_master" && negotiated.is_some_and(|p| p < frame::VAULT_VERIFY_PROTOCOL) => {
                 Frame::err(id, WireError::new(code::PROTOCOL_MISMATCH, "vault_verify_master needs protocol 16"))
             }

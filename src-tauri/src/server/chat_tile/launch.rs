@@ -68,7 +68,9 @@ struct ChatMcp {
 
 /// `None` 이면 그 프로세스는 Aynx MCP 없이 뜬다.
 fn chat_mcp(id: &str, cli: Cli, proc: ProcId) -> Option<ChatMcp> {
-    chat_mcp_on(id, cli, proc, mcp_port()?)
+    let mcp = chat_mcp_on(id, cli, proc, mcp_port()?)?;
+    crate::chat_token::mark_local_tile(id, proc);
+    Some(mcp)
 }
 
 /// `port` = 그 CLI 가 닿는 세션 서버 포트(원격이면 `-R` 의 원격 포트).

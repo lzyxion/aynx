@@ -35,6 +35,17 @@ describe("cliAgentCall", () => {
 });
 
 describe("toolRole", () => {
+  it("브라우저 도구는 Aynx 서버의 agy 접미사와 Codex 별칭도 같은 역할로 묶는다", () => {
+    for (const tool of ["list_browser_pages", "read_browser_page", "act_browser_page", "navigate_browser_page", "open_browser_page"]) {
+      expect(toolRole(tool)).toBe("page");
+      for (const server of ["aynx-sessions", "aynx-sessions-dev", "aynx-sessions-a1b2", "aynx-sessions-dev-0fa3", "aynx_sessions", "aynx_sessions_dev"]) {
+        expect(toolRole(`mcp__${server}__${tool}`), server).toBe("page");
+      }
+      expect(toolRole(`mcp__other__${tool}`)).toBe("mcp");
+    }
+    expect(toolRole("mcp__aynx_sessions_dev__list_sessions")).toBe("mcp");
+  });
+
   it("CLI 마다 다른 이름을 같은 역할로", () => {
     for (const n of ["Bash", "PowerShell", "command", "shell", "exec_command", "exec", "run_command"]) expect(toolRole(n), n).toBe("command");
     for (const n of ["Read", "view_file"]) expect(toolRole(n), n).toBe("read");

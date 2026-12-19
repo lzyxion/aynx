@@ -19,7 +19,7 @@
   import { settings } from "$lib/settings.svelte.js";
   import { cliAgentCall, commandDescription, ROLE_ICON, roleShowsName, toolRole, type ToolRole } from "$lib/tool-roles";
   import { foldTools, foldUnit, type ToolFold } from "$lib/tool-fold";
-  import { foldPhrases, linePhrase } from "$lib/tool-fold-text";
+  import { foldPhrases, linePhrase, pagePhrase } from "$lib/tool-fold-text";
   import { typingPhase, type TypingHint } from "$lib/typing-phase";
   import { modelEffortLabel } from "$lib/model-order";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
@@ -205,6 +205,10 @@
     const h = toolHeadline(tool);
     // 웹은 묶기를 꺼도 검색어 뒤에 결과 사이트까지 — 요약(검색어)만으로는 어디를 봤는지 모른다
     const role = toolRole(tool.name, tool.summary);
+    if (role === "page") {
+      const summary = pagePhrase([tool], t);
+      return { label: summary, summary, said: true };
+    }
     // AI CLI 를 부른 명령은 하위 에이전트 줄과 같은 글 — 명령 대신 설명(없으면 명령 그대로)
     if (role === "agent" && cliAgentCall(tool.summary)) return { label: toolLabel(h.name), summary: commandDescription(tool.input) ?? h.summary, said: false };
     if (role === "web") {
@@ -752,7 +756,7 @@
         {#if busy}
           <span class="spin" data-tool-running aria-hidden="true"></span>
         {/if}
-        {#if !(phrase && busy)}{@render roleGlyph(role, label, cliCall?.cli)}{/if}
+        {#if !(phrase && busy) && (role !== "page" || busy)}{@render roleGlyph(role, label, cliCall?.cli)}{/if}
         {#if roleShowsName(role)}<span class="tname">{label}</span>{/if}
         {#if task?.model}<span class="tmdl" title={task.model.title} data-tool-task-model={task.model.title}>{task.model.text}</span>
         {:else if cliCall?.model}<span class="tmdl" title={cliCall.model} data-tool-task-model={cliCall.model}>{modelEffortLabel(cliCall.model, null)}</span>{/if}

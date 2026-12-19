@@ -150,7 +150,7 @@ fn coordination_requires_expected_run_and_gen() {
     }
 }
 
-/// 타일 호출자의 MCP 표면 — 타일 = 전역 13개 + 등록 요청(조율 · 타일 도구 없음 — 산 Run 이 있어도), 타일의 조율 호출 = 모르는 도구,
+/// 타일 호출자의 MCP 표면 — 타일 = 전역 13개 + 등록 요청 + 로컬 타일의 브라우저 도구 다섯(조율 · 타일 도구 없음 — 산 Run 이 있어도), 타일의 조율 호출 = 모르는 도구,
 /// 묶인 자리(프로듀서)의 목록 = 13 + 타일 도구 + 조율 도구(작업안 칸 꺼짐이면 작업안 도구 없음). 전역 토큰의 조율 = `not-a-tile`.
 #[test]
 fn tile_list_has_no_coordination_and_global_is_not_a_tile() {
@@ -159,9 +159,10 @@ fn tile_list_has_no_coordination_and_global_is_not_a_tile() {
     let t = FakeTile::open("list");
     let ct = t.caller();
     let mut global = names(&Caller::Global, &h.o);
-    // 타일에는 등록 요청 하나만 더 붙는다(`crate::mcp_requests` — 조율 도구가 아니다).
+    // 로컬 타일에는 등록 요청(`crate::mcp_requests`)과 브라우저 도구(`crate::mcp::browser`)만 더 붙는다 — 조율 도구가 아니다.
     global.push(crate::mcp_requests::TOOL.to_string());
-    assert_eq!(names(&ct, &h.o), global, "타일 = 전역 + 등록 요청");
+    global.extend(crate::mcp::browser::NAMES.map(String::from));
+    assert_eq!(names(&ct, &h.o), global, "타일 = 전역 + 등록 요청 + 브라우저 도구");
     let r = mcp(&ct, &h.o, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "get_run", "arguments": {} } }));
     assert!(r["result"]["content"][0]["text"].as_str().unwrap().starts_with("Unknown tool: get_run"), "{r}");
     let r = mcp(&ct, &h.o, json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "list_sessions", "arguments": {} } }));

@@ -30,6 +30,15 @@ function say(tools: TranscriptTool[], t: T = ko, words: McpWords | null = null):
 }
 
 describe("foldPhrases", () => {
+  it("같은 묶음에서도 페이지 확인과 조작, 열기를 구분한다", () => {
+    const tools = [tool("list_browser_pages", ""), tool("mcp__aynx-sessions__act_browser_page", "", {
+      output: '{"page":"ab12","url":"https://example.org/a?q=secret","structure":"',
+    }), tool("open_browser_page", "", { input: '{"url":"https://example.org/b#fragment"}' })];
+    expect(say(tools)).toBe("페이지 확인 · 페이지 조작 · example.org/a · 페이지 열기 · example.org/b");
+    expect(say(tools, en)).toBe("Checked page · Used page · example.org/a · Opened page · example.org/b");
+    expect(say([tool("navigate_browser_page", "")])).toBe("페이지 열기");
+  });
+
   it("역할마다 한 조각 · 이름 둘까지 · 나머지는 외 N개 · 실패는 그 조각에", () => {
     const tools = [
       tool("Edit", "src/i18n/ko/pane.ts"),

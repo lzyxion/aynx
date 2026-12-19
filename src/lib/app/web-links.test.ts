@@ -14,6 +14,7 @@ const tabs = vi.hoisted(() => ({
   openPaneBeside: vi.fn((_tab: string, _near: string, _pane: unknown) => true),
   openPaneHere: vi.fn((_pane: unknown) => {}),
   tabOfPane: vi.fn((id: string) => (id === "p1" ? layout.t1() : id === "p9" ? layout.t2() : null)),
+  residentWindowTabs: () => [layout.t1(), layout.t2()],
   activeTab: vi.fn(() => layout.t2()),
   focusTile: vi.fn((_tab: string, _pane: string) => {}),
 }));
@@ -35,7 +36,7 @@ vi.mock("$lib/ipc", async (orig) => ({
 }));
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { openLocalPage, openWebLink, tileOfTarget } from "./web-links.svelte.js";
+import { openBrowserPage, openLocalPage, openWebLink, tileOfTarget } from "./web-links.svelte.js";
 import { noteWebTileUse, registerWebTile } from "./web-tabs.svelte.js";
 
 const opened = () => vi.mocked(openUrl).mock.calls.map((c) => c[0]);
@@ -44,10 +45,10 @@ const opened = () => vi.mocked(openUrl).mock.calls.map((c) => c[0]);
 function fakeWebTile(id: string, pages: string[], max = 24) {
   const tile = { pages, picked: -1 };
   const off = registerWebTile(id, {
-    openPage: (url) => {
+    openPage: (url, background) => {
       if (tile.pages.length >= max) return false;
       tile.pages.push(url);
-      tile.picked = tile.pages.length - 1;
+      if (!background) tile.picked = tile.pages.length - 1;
       return true;
     },
     showPage: (url) => {
@@ -83,6 +84,18 @@ describe("openWebLink — 열린 브라우저 타일의 페이지 탭으로", ()
     layout.webs = false;
     prefs.settings.webReuseTile = true;
     prefs.settings.webLinkTarget = "tile";
+  });
+
+  it("MCP는 같은 탭에 새 페이지를 열고 보던 탭과 포커스를 유지한다", () => {
+    const w = mount("w1", ["about:blank"]);
+    expect(openBrowserPage("p1", "ab")).toBe(true);
+    expect(w.pages).toHaveLength(2);
+    expect(w.picked).toBe(-1);
+    expect(tabs.focusTile).not.toHaveBeenCalled();
+    layout.webs = false;
+    expect(openBrowserPage("p1", "cd")).toBe(true);
+    expect(tabs.openPaneBeside).toHaveBeenCalledWith("t1", "p1", expect.anything(), undefined, false);
+    expect(openBrowserPage("missing", "ef")).toBe(false);
   });
 
   it("같은 탭의 가장 최근에 쓴 브라우저 타일에 새 페이지 탭 · 그 타일로 포커스 · 새 타일은 없다", () => {

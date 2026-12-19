@@ -157,6 +157,7 @@ pub(crate) async fn open_delegated(alias: &str) -> Result<u32, SshOpenError> {
             joined: false,
     // 헤드리스 위임은 에이전트를 넘기지 않는다 — 호스트 설정이 켜져 있어도.
             agent_forward: false,
+            is_adhoc: false,
             signal: None,
             alias: alias.to_string(),
             tmux: None,

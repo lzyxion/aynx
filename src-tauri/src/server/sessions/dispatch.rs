@@ -366,6 +366,7 @@ async fn handle_op(op: &str, mut b: Value, ctx: &ConnCtx) -> Result<Value, WireE
             crate::port_forward::remove_forward(i.id).await.map_err(serr)?;
             Ok(Value::Null)
         }
+        "browser_answer" => blocking(move || crate::mcp::browser::answer_op(b)).await,
         "worktree_answer" => {
             let a: WorktreeAnswer = body(b)?;
             crate::remote_worktree::answer_op(&a.ticket, &a.answer, &a.window)

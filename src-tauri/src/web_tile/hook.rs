@@ -22,11 +22,19 @@ use webview2_com::{
 use windows::core::{Interface, BOOL, PWSTR};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use super::popup::{Asks, Seat};
 use super::{keys, url, Sink, What};
+
+/// 사람이 지금 마우스를 누르고 있는가. 앱이 CDP 로 보낸 클릭은 여기 잡히지 않는다.
+fn pressing() -> bool {
+    // SAFETY: 단추 상태를 읽기만 한다.
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| unsafe { GetAsyncKeyState(i32::from(k.0)) } < 0)
+}
 
 /// # Safety
 /// UI 스레드에서만 — 컨트롤러 · 코어는 그 스레드의 살아 있는 COM 객체여야 한다.
@@ -36,21 +44,30 @@ pub(super) unsafe fn install(
     top: isize,
     ctl: &ICoreWebView2Controller,
     core: &ICoreWebView2,
+    document: &Rc<super::win::inspect::Document>,
 ) -> windows::core::Result<()> {
     let mut tok = 0i64;
 
-    let (s, page) = (sink.clone(), id.to_string());
+    let (s, page, doc) = (sink.clone(), id.to_string(), document.clone());
     ctl.add_GotFocus(
         &FocusChangedEventHandler::create(Box::new(move |_, _| {
+            if doc.keeps_app() && !pressing() {
+                if !doc.returning.replace(true) {
+                    s.return_focus();
+                }
+                return Ok(());
+            }
             super::win::set_focused(top, &page, true);
+            doc.human_focus();
             s.send(What::Focus { focused: true });
             Ok(())
         })),
         &mut tok,
     )?;
-    let (s, page) = (sink.clone(), id.to_string());
+    let (s, page, doc) = (sink.clone(), id.to_string(), document.clone());
     ctl.add_LostFocus(
         &FocusChangedEventHandler::create(Box::new(move |_, _| {
+            doc.returning.set(false);
             super::win::set_focused(top, &page, false);
             s.send(What::Focus { focused: false });
             Ok(())
@@ -60,8 +77,10 @@ pub(super) unsafe fn install(
 
     // 탐색 처리기가 못 보는 같은 문서 안 이동(`pushState`)도 여기로 온다.
     let s = sink.clone();
+    let doc = document.clone();
     core.add_SourceChanged(
         &SourceChangedEventHandler::create(Box::new(move |wv, _| {
+            doc.changed();
             if let Some(wv) = wv {
                 send_source(&s, &wv);
             }
@@ -84,18 +103,35 @@ pub(super) unsafe fn install(
     )?;
     let last = Rc::new(LastNav::default());
     let l = last.clone();
+    let doc = document.clone();
     core.add_NavigationStarting(
         &NavigationStartingEventHandler::create(Box::new(move |_, args| {
             if let Some(args) = args {
                 let mut id = 0u64;
                 args.NavigationId(&mut id)?;
                 l.start(id);
+                let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+                let _ = args.cast::<ICoreWebView2NavigationStartingEventArgs3>().and_then(|a| a.NavigationKind(&mut kind));
+                doc.start(id, kind == COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD);
             }
             Ok(())
         })),
         &mut tok,
     )?;
     let s = sink.clone();
+    let doc = document.clone();
+    core.add_ContentLoading(
+        &webview2_com::ContentLoadingEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                let mut id = 0;
+                args.NavigationId(&mut id)?;
+                doc.commit(id);
+            }
+            Ok(())
+        })),
+        &mut tok,
+    )?;
+    let doc = document.clone();
     core.add_NavigationCompleted(
         &NavigationCompletedEventHandler::create(Box::new(move |wv, args| {
             let Some(args) = args else { return Ok(()) };
@@ -104,6 +140,7 @@ pub(super) unsafe fn install(
             args.WebErrorStatus(&mut status)?;
             args.NavigationId(&mut id)?;
             if let (true, Some(wv)) = (last.end(id), wv.as_ref()) {
+                doc.finish(id);
                 send_source(&s, wv);
             }
             s.send(What::LoadEnd { success: ok.as_bool(), error_status: status.0 });
@@ -114,6 +151,7 @@ pub(super) unsafe fn install(
 
     // 다시 읽지 않는다 — 죽은 화면과 [다시 읽기]는 프런트가 그린다.
     let s = sink.clone();
+    let doc = document.clone();
     core.add_ProcessFailed(
         &ProcessFailedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
@@ -126,6 +164,7 @@ pub(super) unsafe fn install(
                 // iframe 렌더러 · GPU · 유틸리티 — WebView2 가 스스로 다시 띄우거나 페이지 일부만 죽는다.
                 _ => return Ok(()),
             };
+            doc.invalidate();
             s.send(What::Crashed { reason });
             Ok(())
         })),

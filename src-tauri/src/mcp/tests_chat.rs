@@ -231,7 +231,7 @@ fn board_schemas_use_the_authenticated_role() {
     }
 }
 
-/// `readOnlyHint` 는 세션 읽기 일곱과 방 읽기 셋에만 — 전송 제안 · 작업안 · DB ·
+/// 로컬임을 확인하지 못한 타일에는 세션 읽기 일곱, 방에는 방 읽기 셋까지. 전송 제안 · 작업안 · DB ·
 /// 조율 도구와 모르는 이름에는 없다(Codex 는 이 힌트가 있으면 Auto 에서 묻지 않는다).
 #[test]
 fn read_only_hint_only_on_session_reads() {

@@ -53,6 +53,15 @@ pub(crate) fn emit(name: &str, body: Value) {
     }
 }
 
+/// 채팅 타일이 있는 창 이름. MCP 는 채팅 타일의 표를 알지 못하고 이 값만 받는다.
+pub(crate) fn chat_window(id: &str) -> Option<String> {
+    super::chat_tile::browser_window(id)
+}
+
+pub(crate) fn chat_cli(id: &str) -> Option<&'static str> {
+    super::chat_tile::browser_cli(id)
+}
+
 /// 이벤트 방송이 꽂혔으면 세션 서버다.
 pub(crate) fn in_server() -> bool {
     read().events.is_some()

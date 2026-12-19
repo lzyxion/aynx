@@ -3,10 +3,10 @@
    * 브라우저 타일(`kind:"web"`) — 타일 안 페이지 탭 목록을 쥐고, 탭마다 `WebView`(페이지 하나의 자리)를 세운다. 목록 규칙은 `web/tabs.ts`.
    *
    * 함정:
-   * - 고른 적 없는 탭은 `WebView` 를 세우지 않는다 — 복원 직후 페이지를 모두 열지 않게. 한 번 고른 탭만 `opened` 에 든다.
+   * - 복원 직후 모두 열지 않도록 고른 탭과 MCP 가 연 탭만 `opened` 에 든다.
    * - 타일 단위 등록(`setPaneTools` · `showPaneFavicon` · 뿌리의 `data-tile-focus` · 글래스 판 높이를 가르는 데이터 속성)은 고른 탭의
    *   `WebView` 만 한다(`current`). 숨은 인스턴스가 하면 머리줄 · 포커스 · `:has()` 가 엉뚱한 페이지를 잡는다.
-   * - `WebView` 는 처음 고른 순서대로 세운다(탭 순서가 아니라) — 끌어서 순서를 바꿔도 페이지 자리의 DOM 이 옮겨 다니지 않게.
+   * - `WebView` 는 처음 연 순서대로 세운다(탭 순서가 아니라) — 끌어서 순서를 바꿔도 페이지 자리의 DOM 이 옮겨 다니지 않게.
    * - 머리줄 안 탭 우클릭은 직접 리스너로 단다(`tabContext`) — Svelte 위임 `oncontextmenu` 는 타일 메뉴(`PaneHost`)에 먼저 먹힌다.
    */
   import { onDestroy, tick, untrack } from "svelte";
@@ -17,7 +17,7 @@
   import { stripReason } from "$lib/error-reason";
   import { PANE_DRAG_TYPE, TAB_DRAG_TYPE, type PaneSpec, type WebTabSpec } from "$lib/session";
   import { noteWebTabs } from "$lib/app/panes.svelte.js";
-  import { noteWebTileUse, registerWebTile } from "$lib/app/web-tabs.svelte.js";
+  import { noteWebTileUse, registerWebTile, takeFirstPage } from "$lib/app/web-tabs.svelte.js";
   import { sameWebPage } from "$lib/web/links";
   import { setWebPageMuted, type WebPage } from "$lib/app/web-tiles.svelte.js";
   import { openWebLink } from "$lib/app/web-links.svelte.js";
@@ -76,14 +76,17 @@
   const paneId = $derived(pane.id);
 
   let keySeq = 0;
+  // MCP 로 연 탭은 GUI 에서 받은 64자리 16진수 id 를 열쇠로 쓴다. 수동 탭은 p 로 시작한다.
   const newKey = (): string => `p${++keySeq}`;
 
   const first = webTabsFromSpec(
     untrack(() => pane.web),
     newKey,
   );
+  const firstId = untrack(() => takeFirstPage(paneId));
+  if (firstId) first.tabs[first.at]!.key = firstId;
   let tabs = $state.raw<WebTabs>(first);
-  /** 한 번이라도 고른 탭의 열쇠 — 처음 고른 순서 */
+  /** 웹뷰를 세운 순서 */
   let opened = $state.raw<string[]>([first.tabs[first.at]!.key]);
   /** 탭 열쇠 → 그 `WebView` 의 페이지(반응형 클래스) — 탭 줄이 제목 · 아이콘 · 소리를 여기서 읽는다 */
   let pages = $state.raw<ReadonlyMap<string, WebPage>>(new Map());
@@ -226,7 +229,14 @@
       return ok;
     };
     return registerWebTile(id, {
-      openPage: (url) => used(newTab(url)),
+      openPage: (url, backgroundId) => {
+        if (!backgroundId) return used(newTab(url));
+        const next = addWebTab(tabs, { key: backgroundId, url, title: "" }, undefined, false);
+        if (!next) return false;
+        apply(next);
+        opened = [...opened, backgroundId];
+        return true;
+      },
       showPage: (url) => used(showPage(url)),
       acceptTab: (url, title, at) => used(acceptTab(url, title, at)),
       acceptTabs: (list, at, pick) => used(acceptTabs(list, at, pick)),
@@ -792,6 +802,7 @@
     <WebView
       {pane}
       {tab}
+      backgroundId={tab.key.startsWith("p") ? undefined : tab.key}
       current={cur}
       visible={visible && cur}
       active={active && cur}

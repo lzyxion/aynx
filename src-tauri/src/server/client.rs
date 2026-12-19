@@ -140,6 +140,7 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
         return;
     };
     match name {
+        crate::mcp::browser::EVENT => crate::web_tile::browser_request(app, body),
         "local-exit" => {
             super::proxy::on_local_exit(app, body);
             crate::remote::tally::poke();

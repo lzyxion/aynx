@@ -5,6 +5,7 @@
 // F6 웹 검색 — 검색어 없이 시작하면 "웹 검색 중" · 끝나면 검색어 뒤에 결과 사이트 둘과 나머지 수(묶기를 꺼도 같은 글)
 // F7 맨 끝 "…하는 중" 줄이 상황 따라 — 생각 · 작업 · 찾아보기 · 답 쓰기 · 압축
 // F8 AI CLI 를 부른 명령(`codex exec`)은 하위 에이전트 줄과 같게 — 제 줄 · 그 CLI 로고 · 설명 · 모델 칩 · 끝나도 묶이지 않음
+// F9 브라우저 도구 · 읽기 — 도는 동안 · 끝난 문장 모두 "페이지 확인" · 문장은 한 줄(블록 아이콘이 끼면 줄이 갈라진다)
 //
 //   node scripts/dev/run-harness.mjs chat-tile-fold-harness.mjs <outdir> --size 1280x860
 import { bootPage, check, clickAt, emit, errors, ev, evj, openCT, rec, seedRecord, setLabel, setSubGen, shot, sleep, tool, waitFor, done, CMODE, L, READY_C, RVC, SET } from "./chat-tile-kit.mjs";
@@ -150,5 +151,23 @@ await emit({ t: "toolStarted", item: "f-z", name: "Bash", summary: "npm test", i
 await emit({ t: "toolFinished", item: "f-z", ok: true, output: "ok" }, CH);
 await sleep(300);
 check("F8 끝나도 묶이지 않고 제 줄", (await cxLine()).folded, false);
+await emit({ t: "textDelta", item: "f-t2", text: "화면을 보겠습니다." }, CH);
+await emit({ t: "toolStarted", item: "f-pg", name: "mcp__aynx-sessions-dev__read_browser_page", summary: "", input: { page: "ab12" } }, CH);
+await waitFor(`[...document.querySelectorAll('${L} [data-item="tool"] .tline')].at(-1)?.textContent.includes('페이지 확인')`, 3000);
+check("F9 페이지를 읽는 동안", (await lone()).at(-1), [true, "페이지 확인"]);
+await emit({ t: "toolFinished", item: "f-pg", ok: true, output: JSON.stringify({ page: "ab12", url: "http://localhost:5173/orders?x=1", title: "주문" }) }, CH);
+await emit({ t: "textDelta", item: "f-t3", text: "주문 화면입니다." }, CH);
+await waitFor(`[...document.querySelectorAll('${L} [data-tool-fold]')].at(-1)?.textContent.includes('페이지 확인')`, 3000);
+await sleep(250);
+check("F9 끝난 문장 — 호스트와 경로", (await sentences()).at(-1), "페이지 확인 · localhost:5173/orders");
+check("F9 문장은 한 줄 — 첫 문장과 같은 높이", await ev(`(() => { const b = [...document.querySelectorAll('${L} [data-tool-fold]')]; return Math.round(b.at(-1).offsetHeight - b[0].offsetHeight); })()`), 0);
+for (const [name, label] of [["act_browser_page", "페이지 조작"], ["open_browser_page", "페이지 열기"]]) {
+  await emit({ t: "toolStarted", item: name, name: "mcp__aynx-sessions-dev__" + name, summary: "", input: {} }, CH);
+  await emit({ t: "toolFinished", item: name, ok: true, output: JSON.stringify({ page: "ab12", url: "https://example.org/orders" }) }, CH);
+  await emit({ t: "textDelta", item: "after-" + name, text: "주문을 확인했습니다." }, CH);
+  await waitFor(`[...document.querySelectorAll('${L} [data-tool-fold]')].at(-1)?.textContent.includes('${label}')`, 3000);
+  check("F9 " + label, (await sentences()).at(-1), label + " · example.org/orders");
+}
+await shot("fold-page.png");
 check("콘솔 오류 · 예외 0", errors, []);
 done();

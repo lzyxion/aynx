@@ -440,6 +440,7 @@ struct Credentials<'a> {
 }
 
 struct HostOptions {
+    is_adhoc: bool,
     use_tmux: bool,
     on_connect: Option<String>,
     logging: bool,
@@ -1235,6 +1236,7 @@ fn resolve_host_options(
     let forward_agent = !is_adhoc
         && crate::agent_forward::effective(ctx.params.forward_agent, resolved.forward_agent);
     HostOptions {
+        is_adhoc,
         use_tmux,
         on_connect,
         logging,
@@ -1731,6 +1733,7 @@ fn register_session(
         shared: Some(ctx.pin.clone()),
         joined: ctx.joined,
         agent_forward: host.forward_agent,
+        is_adhoc: host.is_adhoc,
         signal: signal_key.clone(),
         alias: ctx.alias.to_string(),
         tmux: chosen_tmux.as_ref().map(|(name, _)| name.clone()),

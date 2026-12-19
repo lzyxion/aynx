@@ -33,13 +33,48 @@ function around(text: string, names: string): Pick<FoldPhrase, "pre" | "names" |
   return i < 0 ? { pre: text, names: "", post: "" } : { pre: text.slice(0, i), names, post: text.slice(i + 1) };
 }
 
+export function pagePhrase(tools: TranscriptTool[], t: T): string {
+  const name = mcpToolParts(tools[0].name)?.tool ?? tools[0].name;
+  const label = name === "act_browser_page" ? t("board.viewer.tool.fold.pageAct")
+    : name === "navigate_browser_page" || name === "open_browser_page" ? t("board.viewer.tool.fold.pageOpen")
+    : t("board.viewer.tool.fold.page");
+  for (const tool of tools) {
+    if (!tool.output) continue;
+    try {
+      // 긴 구조 글은 CLI 가 뒤를 자른다. 앞의 page · url 두 칸만으로도 주소를 알 수 있다.
+      const prefix = /^\s*\{\s*"page"\s*:\s*"[a-f0-9]+"\s*,\s*"url"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(tool.output);
+      const result = prefix ? { url: JSON.parse(prefix[1]) } : JSON.parse(tool.output);
+      const data = result?.content?.[0]?.text ? JSON.parse(result.content[0].text) : result;
+      const page = data?.pages?.length === 1 ? data.pages[0] : data;
+      if (typeof page?.url !== "string") continue;
+      const url = new URL(page.url);
+      if (url.protocol === "file:") return `${label} · ${url.pathname}`;
+      if (/^https?:$/.test(url.protocol)) return `${label} · ${url.host}${url.pathname}`;
+    } catch {
+      // CLI 가 잘라 보낸 결과에는 주소가 없을 수 있다.
+    }
+  }
+  for (const tool of tools) {
+    if (!tool.input) continue;
+    try {
+      const url = new URL(JSON.parse(tool.input).url);
+      if (/^https?:$/.test(url.protocol)) return `${label} · ${url.host}${url.pathname}`;
+    } catch {
+      // 이동 기록이나 아직 덜 온 인자에는 주소가 없다.
+    }
+  }
+  return label;
+}
+
 /** `words` 는 그 조각에 사람 말을 쓸 때만(프로듀서 채팅) — MCP 조각이 `서버말 도구말, 도구말` 이 된다 */
 export function foldPhrases(part: FoldPart, t: T, words: McpWords | null = null): FoldPhrase[] {
   const { role, tools } = part;
   const out: Pick<FoldPhrase, "pre" | "names" | "post">[] = [];
   const server = role === "mcp" ? mcpToolParts(part.name)?.server : undefined;
   const kind = known(role);
-  if (server !== undefined && words) {
+  if (role === "page") {
+    out.push(around(pagePhrase(tools, t), ""));
+  } else if (server !== undefined && words) {
     const said = tools.map((x) => {
       const tool = mcpToolParts(x.name)?.tool ?? "";
       return words.tool(server, tool, x.input) ?? tool;

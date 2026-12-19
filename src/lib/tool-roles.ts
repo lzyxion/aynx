@@ -1,4 +1,5 @@
 import { mcpToolParts } from "$lib/transcript";
+import { isAynxServer } from "$lib/orchestration/model/producer";
 
 /**
  * 도구 이름 → 역할(기록 보기의 아이콘 · 묶음 문장). CLI 마다 이름이 달라 표 하나로 모은다.
@@ -7,7 +8,7 @@ import { mcpToolParts } from "$lib/transcript";
  * Antigravity `side_chat/agy.rs` 와 그 시험.
  */
 
-export type ToolRole = "command" | "read" | "search" | "edit" | "web" | "todo" | "mcp" | "agent" | "other";
+export type ToolRole = "command" | "read" | "search" | "edit" | "web" | "page" | "todo" | "mcp" | "agent" | "other";
 
 const ROLES = new Map<string, ToolRole>(Object.entries({
   // Claude
@@ -63,6 +64,9 @@ const ROLES = new Map<string, ToolRole>(Object.entries({
 
 /** 원래 이름(`mcp__서버__도구` 꼴 그대로)으로 본다. 명령이 AI CLI 를 비대화로 부르면(`cliAgentCall`) 하위 에이전트 */
 export function toolRole(name: string, summary = ""): ToolRole {
+  const parts = mcpToolParts(name);
+  const tool = parts?.tool ?? name;
+  if (["list_browser_pages", "read_browser_page", "act_browser_page", "navigate_browser_page", "open_browser_page"].includes(tool) && (!parts || isAynxServer(parts.server))) return "page";
   if (name.startsWith("mcp__")) return "mcp";
   const role = ROLES.get(name) ?? "other";
   return role === "command" && cliAgentCall(summary) ? "agent" : role;
@@ -109,6 +113,7 @@ export const ROLE_ICON: Readonly<Record<Exclude<ToolRole, "agent">, string>> = {
   search: "search",
   edit: "edit",
   web: "globe",
+  page: "ai-read",
   todo: "list-checks",
   mcp: "mcp",
   other: "command",
