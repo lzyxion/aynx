@@ -101,6 +101,7 @@ impl Outbox {
 }
 
 struct Conn {
+    media_peer: Option<std::net::Ipv4Addr>,
     gen: u64,
     out: Outbox,
     listeners: Vec<EventId>,
@@ -153,6 +154,7 @@ pub(crate) fn register(label: &str, gen: u64, out: Outbox, session: [u8; 32]) {
     conns().insert(
         label.to_string(),
         Conn {
+            media_peer: None,
             gen,
             out,
             listeners: Vec::new(),
@@ -167,6 +169,28 @@ pub(crate) fn session_of(label: &str) -> Option<[u8; 32]> {
         return None;
     }
     conns().get(label).map(|c| c.session)
+}
+
+/// 현재 조작 중인 연결의 기기 표시명을 찾을 때만 쓴다. 세션 키는 관문 안에서만 쓴다.
+#[cfg(windows)]
+pub(super) fn browser_session_for(connection: u64) -> Option<[u8; 32]> {
+    conns().values().find(|c| c.gen == connection).map(|c| c.session)
+}
+
+/// 화면 조작은 같은 기기와 세션에서도 재연결하면 다시 시작해야 한다.
+pub(super) fn browser_connection(label: &str) -> Option<(u64, [u8; 32])> {
+    if !is_remote_label(label) {
+        return None;
+    }
+    conns().get(label).map(|c| (c.gen, c.session))
+}
+
+pub(super) fn set_media_peer(label:&str,peer:Option<std::net::Ipv4Addr>){
+    if let Some(conn)=conns().get_mut(label){conn.media_peer=peer;}
+}
+
+pub(super) fn media_peer(label:&str)->Option<std::net::Ipv4Addr>{
+    conns().get(label)?.media_peer
 }
 
 pub(crate) fn unregister<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, label: &str) {

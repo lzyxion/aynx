@@ -16,8 +16,8 @@
 //!   타일의 새 페이지 탭으로), 있으면 작은 OS 창(`popup.rs`).
 //!   팝업도 페이지와 같다: 같은 프로필 · IPC 처리기 · 커스텀 프로토콜 · 초기화 스크립트 없음 · 웹 메시지 끔 · 같은 주소 문 · 권한 거절.
 //!   WebView2 기본 팝업(`NewWindowResponse::Allow`)은 쓰지 않는다 — 그 창에는 이 규칙이 걸리지 않는다.
-//! - 명령은 부른 창(`webview.window()` 라벨)이 **연 페이지에만** 닿는다(`table.rs`). 원격 창은 모두 거절 — `remote/deny.rs` UNSUPPORTED 에
-//!   여기서 한 번 더.
+//! - `web_tile_*` 명령은 부른 창이 연 페이지에만 닿는다. 원격 창은 `remote/deny.rs`와 여기서 모두 거절한다.
+//!   메인 PC가 허용한 원격 사람의 화면 공유와 조작은 `remote/browser_view.rs`에서만 받는다.
 //! - 페이지 사진(`web_tile_snap` · `snap.rs`)은 부른 창의 프런트 메모리로만 간다 — 자리가 움직이는 동안(탭 슬라이드 · 배치 애니메이션)
 //!   페이지 대신 그리는 데만 쓰고 디스크 · AI · MCP · 원격 창으로 보내지 않는다.
 //!   찍기는 UI 스레드를 거치지 않는다 — 호스트는 `Send` 표(`win.rs` `HOSTS`)에서 읽는다(아래 함정).
@@ -79,9 +79,13 @@ mod snap;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub(crate) use win::inspect::browser_request;
+pub(crate) use win::inspect::{browser_request, turn::browser_finished};
+#[cfg(windows)]
+pub(crate) use win::inspect::cast::{remote_page,remote_pages};
 #[cfg(not(windows))]
 pub(crate) fn browser_request(_: &tauri::AppHandle, _: &serde_json::Value) {}
+#[cfg(not(windows))]
+pub(crate) fn browser_finished(_: &tauri::AppHandle, _: &str, _: &serde_json::Value) {}
 #[cfg(any(windows, test))]
 mod page_text;
 #[cfg(windows)]
@@ -384,10 +388,12 @@ fn focus_app_if(had_focus: bool, webview: &Webview) {
 /// 열린 뒤 프런트가 `web_tile_z(front)` 로 올린다(칠하기 전 컨테이너가 바탕 화면을 비추지 않게). 모서리는 `web_tile_bounds` 가 건다.
 /// 새 페이지의 첫 프레임이 섰다고 볼 수 있을 때까지 기다린 뒤 돌아온다(`win.rs` `first_frame` — 머리말 함정).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn web_tile_open(
     app: AppHandle,
     webview: Webview,
     id: String,
+    tile: Option<String>,
     url: String,
     rect: Rect,
     theme: Theme,
@@ -401,7 +407,7 @@ pub async fn web_tile_open(
     let top = imp::top_of(&webview)?;
     let a = app.clone();
     let (o, i) = (owner.clone(), id.clone());
-    on_ui(&app, move || imp::open(&a, imp::Open { owner: o, id: i, url, rect, theme, bg, top })).await??;
+    on_ui(&app, move || imp::open(&a, imp::Open { owner: o, id: i, tile, url, rect, theme, bg, top })).await??;
     imp::first_frame(&owner, &id).await;
     Ok(())
 }
@@ -652,6 +658,7 @@ mod imp {
     use crate::i18n::tr;
 
     pub(super) struct Open {
+        pub tile: Option<String>,
         pub owner: String,
         pub id: String,
         pub url: String,

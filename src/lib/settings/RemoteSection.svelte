@@ -5,7 +5,7 @@
   import WarnChip from "$lib/settings/WarnChip.svelte";
   import { settings, settingsNav, setRemoteEnabled, setRemoteHost, setRemotePort } from "$lib/settings.svelte.js";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { isRemote } from "$lib/ipc";
+  import { invoke, isRemote } from "$lib/ipc";
   import { DEV_INSTANCE } from "$lib/app/instance";
   import Toggle from "$lib/Toggle.svelte";
   import CommandBlock from "$lib/CommandBlock.svelte";
@@ -74,6 +74,43 @@
 
   let accessFresh = $state(false);
   let serveFresh = $state(false);
+  // 메인 PC 전용 명령으로 즉시 저장한다. 저장 전에 시작한 조회가 새 값을 되돌리지 않게 한다.
+  let browserMode = $state(0);
+  let browserBusy = $state(false);
+  let browserError = $state(false);
+  let retryMode = $state<number | null>(null);
+  let browserRevision = 0;
+  async function changeSharing(mode: number) {
+    browserRevision++;
+    browserBusy = true;
+    try {
+      await invoke("remote_browser_share", { mode });
+      browserMode = mode;
+      browserError = false;
+      retryMode = null;
+    } catch {
+      retryMode = mode;
+      browserMode = await invoke<number>("remote_browser_mode").catch(() => 0);
+    }
+    finally { browserBusy = false; }
+  }
+  $effect(() => {
+    if (!active || isRemote) return;
+    let alive = true;
+    const refresh = () => {
+      const revision = browserRevision;
+      void invoke<number>("remote_browser_mode").then((mode) => {
+        if (!alive || browserBusy || revision !== browserRevision) return;
+        browserMode = mode;
+        browserError = false;
+      }).catch(() => {
+        if (alive && !browserBusy && revision === browserRevision) browserError = true;
+      });
+    };
+    refresh();
+    const timer = setInterval(refresh, 3000);
+    return () => { alive = false; clearInterval(timer); };
+  });
 
   $effect(() => {
     if (!active) {
@@ -509,6 +546,46 @@
       </div>
     {/if}
 
+    {#if !isRemote}
+      <div class="srow connect-row">
+        <span class="name">{t("settings.remote.browser.label")}</span>
+        <div class="hint line2" class:warn={browserError || retryMode !== null} role="status">
+          {#if retryMode !== null}
+            {@const pending = retryMode}
+            {t("settings.remote.browser.saveError")}
+            <button type="button" class="btn btn-sm btn-secondary" disabled={browserBusy}
+              onclick={() => void changeSharing(pending)}>{t("settings.remote.connect.retry")}</button>
+          {:else}
+            {t(browserError ? "settings.remote.browser.error" : "settings.remote.browser.note")}
+          {/if}
+        </div>
+        <div class="size-row">
+          <Toggle id="remote-browser" checked={browserMode > 0} disabled={browserBusy}
+            label={t("settings.remote.browser.label")} onchange={(on) => void changeSharing(on ? 1 : 0)} />
+        </div>
+      </div>
+      {#if browserMode > 0}
+        <div class="srow connect-row">
+          <span class="name">{t("settings.remote.browser.control")}</span>
+          <div class="hint line2">{t("settings.remote.browser.controlNote")}</div>
+          <div class="size-row">
+            <Toggle id="remote-browser-control" checked={(browserMode & 3) === 2} disabled={browserBusy}
+              label={t("settings.remote.browser.control")} onchange={(on) => void changeSharing((browserMode & ~3) | (on ? 2 : 1))} />
+          </div>
+        </div>
+        {#each [4,8] as bit}
+          {@const label=t(bit===4 ? "settings.remote.browser.background" : "settings.remote.browser.video")}
+          <div class="srow connect-row">
+            <span class="name">{label}</span>
+            <div class="hint line2">{t(bit===4 ? "settings.remote.browser.backgroundNote" : "settings.remote.browser.videoNote")}</div>
+            <div class="size-row">
+              <Toggle id={"remote-browser-"+bit} checked={!!(browserMode & bit)} disabled={browserBusy}
+                {label} onchange={(on)=>void changeSharing(on ? browserMode|bit : browserMode & ~bit)}/>
+            </div>
+          </div>
+        {/each}
+      {/if}
+    {/if}
     <!-- 로컬 서버 보기 — [연결] 줄과 같은 꼴(둘째 줄이 상태 · 오른쪽이 답의 단추 · 칩 · 스위치) -->
     <div class="srow connect-row" data-remote-relay data-state={relayRow.state}>
       <span class="name">{t("settings.remote.relay.label")}</span>

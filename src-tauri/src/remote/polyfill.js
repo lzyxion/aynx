@@ -172,12 +172,55 @@
     reloading = true;
     for (const p of pending.values()) p.reject(L(CLOSED));
     pending.clear();
-    setTimeout(() => {
+    queue.length = 0;
+    // 끊어진 창은 즉시 가린다. 오프라인에서 바로 새로 읽으면 브라우저 오류 쪽에 갇힌다.
+    function cover() {
+      document.body.inert = true;
+      document.body.style.display = "none";
+      const notice = document.createElement("div");
+      notice.setAttribute("role", "status");
+      notice.textContent = L(["메인 PC에 다시 연결하는 중…", "Reconnecting to the main PC…"]);
+      Object.assign(notice.style, {
+        position: "fixed", inset: "0", display: "grid", placeItems: "center",
+        background: "#1e1f24", color: "#e8e8ea", font: "14px system-ui, sans-serif",
+      });
+      document.documentElement.append(notice);
+    }
+    if (document.body) cover();
+    else document.addEventListener("DOMContentLoaded", cover, { once: true });
+
+    // 공개 정적 파일로 도달 여부만 확인한다. 인증과 1회용 연결 표 발급은 다음 부팅에서 다시 한다.
+    let delay = 1000;
+    let timer = setTimeout(check, ms);
+    let busy = false;
+    function retryNow() {
+      clearTimeout(timer);
+      void check();
+    }
+    window.addEventListener("online", retryNow);
+    async function check() {
+      if (busy) return;
+      busy = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      try {
+        const response = await fetch("/remote/gate.css", {
+          cache: "no-store", credentials: "omit", redirect: "error", signal: controller.signal,
+        });
+        if (response.status !== 200) throw new Error("gateway unavailable");
+      } catch {
+        busy = false;
+        timer = setTimeout(check, delay);
+        delay = Math.min(8000, delay * 2);
+        return;
+      } finally {
+        clearTimeout(timeout);
+      }
       try {
         sessionStorage.setItem(RESUME_KEY, JSON.stringify(resume));
       } catch {}
       location.reload();
-    }, ms);
+    }
   }
 
   function sendNow(frame, request) {
@@ -189,6 +232,7 @@
   }
 
   function send(frame, request) {
+    if (reloading) return;
     if (ready && ws && ws.readyState === 1) sendNow(frame, request);
     else {
       if (request) request.queuedAt = performance.now();
@@ -668,7 +712,13 @@
     }
     const away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
-    if (away < 10000 || reloading || !ready || !ws || ws.readyState !== 1) return;
+    if (away >= 10000) probeConnection(away);
+  });
+  let probing = false;
+  window.addEventListener("online", () => probeConnection(0));
+  function probeConnection(away) {
+    if (probing || reloading || !ready || !ws || ws.readyState !== 1) return;
+    probing = true;
     const sock = ws;
     const probeAt = performance.now();
     const timer = setTimeout(() => {
@@ -680,11 +730,12 @@
       reloadSoon(0, { awayMs: away, probeMs: RESUME_PROBE_TIMEOUT_MS, reloaded: 1 });
     }, RESUME_PROBE_TIMEOUT_MS);
     const answered = () => {
+      probing = false;
       clearTimeout(timer);
       reportTiming("resume", { awayMs: away, probeMs: Math.round(performance.now() - probeAt) });
     };
     remoteInvoke("tray_status", {}).then(answered, answered);
-  });
+  }
 
   // ── 앱 껍데기(Aynx Android) ── 앱이 관문 출처의 주 프레임에만 `AynxAndroid` 를 넣는다. 없으면 이 절은 아무것도 하지 않는다.
   const shell = window.AynxAndroid;

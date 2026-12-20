@@ -15,12 +15,28 @@ use windows::core::{Interface, HSTRING, PWSTR};
 
 #[path = "act.rs"]
 mod act;
+#[path = "cast.rs"]
+pub(crate) mod cast;
+#[path = "turn.rs"]
+pub(crate) mod turn;
 use std::collections::{HashMap,HashSet};
 use futures_util::StreamExt;
 use crate::web_tile::popup;
 type Errors = Arc<Mutex<Vec<Value>>>;
 
 pub(in crate::web_tile) struct Document {
+    pub(super) tile: RefCell<Option<String>>,
+    pub(super) hidden_at: Cell<Option<Instant>>,
+    cast: RefCell<Option<cast::Cast>>,
+    controller: Cell<Option<cast::Controller>>,
+    ai: RefCell<Option<turn::Ai>>,
+    paused_ai: RefCell<Option<turn::Ai>>,
+    handoff: Cell<Option<(u64,Instant)>>,
+    remote_wait: Cell<Option<(u64,Instant)>>,
+    remote_size: Cell<Option<(u32,u32)>>,
+    pressed: Cell<Option<(u64,u32,f64,f64)>>,
+    pub(in crate::web_tile) history: Cell<(bool, bool)>,
+    pub(in crate::web_tile) remote_link: RefCell<Option<tokio::sync::oneshot::Sender<String>>>,
     id: String,
     revision: Cell<u64>,
     document: Cell<u64>,
@@ -45,6 +61,18 @@ pub(in crate::web_tile) struct Document {
 impl Default for Document {
     fn default() -> Self {
         Self {
+            tile: RefCell::default(),
+            hidden_at: Cell::default(),
+            cast: RefCell::default(),
+            controller: Cell::default(),
+            ai: RefCell::default(),
+            paused_ai: RefCell::default(),
+            handoff: Cell::default(),
+            remote_wait: Cell::default(),
+            remote_size: Cell::default(),
+            pressed: Cell::default(),
+            history: Cell::default(),
+            remote_link: RefCell::default(),
             id: crate::token::generate_token().unwrap_or_default(),
             revision: Cell::new(0),
             document: Cell::new(0),
@@ -79,6 +107,9 @@ impl Document {
     }
 
     pub(in crate::web_tile) fn changed(&self) {
+        self.remote_link.take();
+        // 같은 WebView의 이동은 화면만 교체한다. 이전 좌표로 새 문서를 조작할 수 없다.
+        self.invalidate_frame();
         self.revision.set(self.revision.get().wrapping_add(1));
     }
 
@@ -110,6 +141,10 @@ impl Document {
     }
 
     pub(in crate::web_tile) fn invalidate(&self) {
+        self.controller.set(None);
+        self.paused_ai.take();
+        self.ai.take();
+        self.handoff.set(None);
         self.nav.set(0);
         self.changed();
     }
@@ -185,10 +220,11 @@ impl Target {
 
     fn restore(&self) {
         let d = &self.doc;
+        d.remote_link.take();
         self.unlisten();
         d.events.take();
         if d.keep_app.get() != 0 { d.keep_app.set(now_ms() + 1500); }
-        if !d.reading.replace(false) || d.shown.get() { return; }
+        if !d.reading.replace(false) || d.shown.get() || d.casting_hidden() { return; }
         unsafe {
             let _ = self.ctl.SetIsVisible(false);
             if d.restore_sleep.replace(false) && !self.inspected && !d.shown.get() {
@@ -242,6 +278,7 @@ impl Target {
 }
 
 struct Reader<'a> {
+    remote: Option<&'a crate::remote::browser_view::Access>,
     app: &'a AppHandle,
     page: Page,
     expires: u64,
@@ -269,11 +306,18 @@ impl Reader<'_> {
             || (method == "Page.setInterceptFileChooserDialog" && params["enabled"] == false);
         let expires = self.expires;
         let page = self.page.clone();
+        let remote = self.remote.cloned();
         let call = async {
             on_ui(self.app, move || unsafe {
                 if tx.is_closed() || (!disable && now_ms() >= expires) { return None; }
                 let t = targets(&page.page).pop()?;
-                if !t.doc.reading.get() || (!disable && t.doc.revision.get() != page.revision) {
+                let allowed = match &remote {
+                    None => t.doc.reading.get(),
+                    Some(access) => disable || (access.valid() && t.doc.shareable()
+                        && (!access.input || t.doc.controlled_by(access))
+                        && t.snapshot().is_some_and(|p| page.same(&p))),
+                };
+                if !allowed || (!disable && t.doc.revision.get() != page.revision) {
                     return None;
                 }
                 let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |r, s| {
@@ -453,31 +497,113 @@ async fn reply(app: &AppHandle, body: &Value) -> Option<Value> {
         if let Err(e) = act::permit(ticket, vec![url.to_owned()], now_ms()).await { return Some(json!({"denied":e})); }
         if !body["origin"].is_null() { id = act::open(app, body, expires).await?; }
     }
-    let key = id.clone();
-    // UI 큐가 밀려 기다리던 쪽이 사라져도 늦게 켠 컨트롤러를 남기지 않는다.
-    let (tx,rx) = tokio::sync::oneshot::channel();
-    app.run_on_main_thread(move || {
-        if now_ms() >= expires || tx.is_closed() { return; }
-        if let Some(target) = targets(&key).pop() {
-            if let Some(page) = target.begin() {
-                if tx.send(page).is_err() { target.restore(); }
-            }
-        }
-    }).ok()?;
-    let page = tokio::time::timeout(Duration::from_millis(expires.saturating_sub(now_ms())),rx).await.ok()?.ok()?;
+    let write = body["actions"].is_array() || body["navigate"].is_object();
+    let driver = body["driver"].as_str().unwrap_or("legacy").to_owned();
     let who = match body["who"].as_str() {
         Some("claude") => "Claude",
         Some("codex") => "Codex",
         Some("agy") => "Antigravity",
         _ => "AI",
     };
-    let mut reader = Reader { app, page, expires, ticket, who };
+    let wait_read = !write && body["waitForControl"] == true;
+    let mut held = None;
+    let mut last_check = Instant::now();
+    let (page, refresh) = loop {
+        let key = id.clone();
+        let driver = driver.clone();
+        // 제어권 확인과 begin을 같은 UI 작업에서 한다. 대기 중에는 페이지를 빌리지 않는다.
+        let (tx,rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            if now_ms() >= expires || tx.is_closed() { return; }
+            // 타일의 다른 탭에 인계했으면 원래 탭이 닫힌 뒤에도 같은 호출자의 대기를 찾는다.
+            // 사용자 입력으로 별도 페이지 ID를 지정하는 길은 없다.
+            let now = Instant::now();
+            let target = targets("").into_iter()
+                .find(|t| t.doc.follows(&driver, &key, now)
+                    && (write || wait_read || t.doc.ai.borrow().is_some()))
+                .or_else(|| targets(&key).pop());
+            if let Some(mut target) = target {
+                let Some(group) = target.group() else { return; };
+                let resume = group.refresh_for(&driver, now);
+                let refresh = resume.is_some();
+                if let Some(resume) = resume.filter(|_| write || wait_read) {
+                    let Some(current) = targets(&resume.id).pop() else { return; };
+                    target = current;
+                }
+                let revision = target.doc.revision.get();
+                let prior = group.paused_for(&driver);
+                if wait_read && prior != Some(true) && !refresh {
+                    let _ = tx.send(Err(turn::Step::Interrupted));
+                    return;
+                }
+                if write && prior == Some(false) {
+                    // 다른 실행 회차의 쓰기가 원래 AI의 페이지 요청 자리를 점유하지 않게 한다.
+                    let _ = tx.send(Err(turn::Step::Interrupted));
+                    return;
+                }
+                let paused = (write || wait_read) && prior == Some(true);
+                let ready = !write || group.ai_ready(&driver, now);
+                let step = turn::step(held, revision, paused, refresh, ready);
+                if matches!(step, turn::Step::Wait { .. } | turn::Step::Interrupted) {
+                    // 대기 요청은 중간에 취소될 수 있으므로 최근 대기 확인만 표시한다.
+                    if matches!(step, turn::Step::Wait { .. }) {
+                        target.doc.remote_wait.set(Some((revision,now)));
+                    }
+                    let _ = tx.send(Err(step));
+                } else if let Some(page) = target.begin() {
+                    if write && !refresh { group.start(&target.doc, driver, who); }
+                    if tx.send(Ok((page,refresh))).is_err() {
+                        if write && !refresh { target.doc.finish_write(false); }
+                        target.restore();
+                    }
+                }
+            } else if wait_read || held.is_some() {
+                let _ = tx.send(Err(turn::Step::Interrupted));
+            }
+        }).ok()?;
+        let next = tokio::time::timeout(Duration::from_millis(expires.saturating_sub(now_ms())),rx).await.ok()?.ok()?;
+        match next {
+            Ok(page) => break page,
+            Err(turn::Step::Wait { revision, paused }) => {
+                // 원래 요청의 시한을 늘리거나 이동 뒤의 문서에 보류해 둔 동작을 보내지 않는다.
+                if expires.saturating_sub(now_ms()) < 5000 {
+                    return Some(json!({"denied":if paused { "paused" } else { "busy" }}));
+                }
+                held = Some((revision, paused));
+                // 대화 취소나 프로세스 교체 뒤 긴 대기 타이머만 남지 않게 한다.
+                if last_check.elapsed() >= Duration::from_secs(1) {
+                    act::permit(ticket, Vec::new(), 0).await.ok()?;
+                    last_check = Instant::now();
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            Err(_) => return Some(json!({"denied":"interrupted"})),
+        }
+    };
+    let switched = id != page.page;
+    let id = page.page.clone();
+    let mut reader = Reader { app, page, expires, ticket, who, remote: None };
     let mut out = json!({});
-    let result = reader.run(body, &mut out).await;
+    // 새 페이지에서도 권한과 프레임 검사는 그대로 거친다. 보류된 쓰기는 좌표 ·
+    // 입력값 · 이동 목적지를 모두 버리고 현재 구조만 반환한다.
+    let result = if refresh && (write || wait_read || switched) {
+        out["resumed"] = json!(true);
+        reader.run(&json!({"include":["structure"]}), &mut out).await
+    } else {
+        reader.run(body, &mut out).await
+    };
+    let keep = result.is_ok() && out["actions"].as_array().is_none_or(|rows| rows.iter().all(|v| v["ok"] != false));
+    let observed = refresh && keep && (out["structure"].is_string() || out["screenshot"].is_string());
+    let before = reader.page.clone();
     let after = on_ui(app, move || {
         let t = targets(&id).pop()?;
         t.restore();
-        t.snapshot_at(true)
+        if write && !refresh { t.doc.finish_write(keep); }
+        let page = t.snapshot_at(true)?;
+        if observed && before.same(&page) {
+            t.group()?.observed(&driver, &page.page);
+        }
+        Some(page)
     }).await.ok()?;
     if let Err(e) = result { return Some(json!({"denied":e})); }
     let after = after?;

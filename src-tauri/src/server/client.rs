@@ -142,6 +142,7 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
     match name {
         crate::mcp::browser::EVENT => crate::web_tile::browser_request(app, body),
         "local-exit" => {
+            crate::web_tile::browser_finished(app, "terminal", &body["stream"]);
             super::proxy::on_local_exit(app, body);
             crate::remote::tally::poke();
         }
@@ -169,15 +170,21 @@ fn on_event(_seq: u64, name: &str, body: &Value) {
             super::chat_tile_proxy::on_event(app, body);
             crate::remote::tally::poke();
         }
-        // 창에는 중계하지 않는다 — 폰 알림 길의 재료뿐이다.
+        // 창에는 중계하지 않는다. 알림과 진행 상태, 해당 채팅의 브라우저 조작 종료에 쓴다.
         n if n == super::chat_tile::NOTE_EVENT => {
             crate::remote::alerts::on_chat_note(body);
             crate::remote::tally::on_event(n, body);
+            if matches!(body["kind"].as_str(), Some("stop" | "failed")) {
+                crate::web_tile::browser_finished(app, "chat", &body["chat"]);
+            }
         }
         n if RELAYED.contains(&n) => {
             use tauri::Emitter;
             let _ = app.emit(n, body.clone());
             if n == crate::agent_signal::EVENT {
+                if body["completed"] == true || body["event"] == "session-end" {
+                    crate::web_tile::browser_finished(app, "terminal", &body["stream"]);
+                }
                 crate::remote::alerts::on_agent_signal(body);
             }
             if [crate::agent_signal::EVENT, crate::agent_state::SEEN_EVENT, super::chat_tile::SEEN_EVENT].contains(&n) {

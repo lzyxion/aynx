@@ -360,7 +360,7 @@ unsafe fn harden(core: &ICoreWebView2, ctl: &ICoreWebView2Controller, h: isize, 
         s8.SetIsReputationCheckingRequired(true)?;
     }
     super::hook::deny_permissions(core)?;
-    super::hook::watch_new_windows(core, asks.clone(), Seat::Popup(h))?;
+    super::hook::watch_new_windows(core, asks.clone(), Seat::Popup(h), None)?;
     // 팝업도 페이지와 같다 — 앱 바탕은 첫 문서 전에만. `win::theme` 은 팝업을 고치지 않으니 플래그는 처리기만 쥔다.
     whiten_on_commit(core, ctl, Rc::default())?;
     super::hook::close_requests(core, h)

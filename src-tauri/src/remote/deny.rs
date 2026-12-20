@@ -43,6 +43,8 @@ pub(crate) enum Class {
 }
 
 pub(crate) const HOME_ONLY: &[&str] = &[
+    "remote_browser_share",
+    "remote_browser_source",
     // 볼트 마스터 바꾸기·풀기(`new: None`)와 전체 삭제.
     "vault_set_master",
     "vault_delete_all",
@@ -155,6 +157,9 @@ pub(crate) const UNSUPPORTED: &[&str] = &[
 
 /// 명시 목록이다 — 새 명령은 넷 중 하나에 넣어야 시험이 지난다.
 pub(crate) const ALLOW: &[&str] = &[
+    // 메인 PC에서 조작을 별도로 켜야 한다. 연결 · 타일 · 현재 화면은 browser_view가 검사한다.
+    "remote_browser_mode", "remote_browser_frame", "remote_browser_control", "remote_browser_input",
+    "remote_browser_pages", "remote_browser_watch", "remote_browser_ack", "remote_browser_video",
     "orchestration_album_set", "orchestration_rename_album",
     // 앨범 기억 허용 지우기 — 좁히기(다음 턴부터 다시 사람에게 묻는다).
     "orchestration_album_allow_remove",
@@ -361,6 +366,7 @@ pub(crate) fn emit_message(event: &str) -> String {
 /// 거절 문구에 쓰는 사람 말 이름. 표에 없으면 명령 이름 그대로.
 pub(crate) fn command_label(cmd: &str) -> String {
     match cmd {
+        "remote_browser_share" | "remote_browser_source" => tr!(ko: "브라우저 화면 공유 설정", en: "changing browser sharing"),
         "vault_set_master" => tr!(ko: "볼트 마스터 암호 바꾸기·풀기", en: "changing or removing the vault master password"),
         "vault_delete_all" => tr!(ko: "볼트 항목 모두 삭제", en: "deleting every vault item"),
         "remote_pair_respond" => tr!(ko: "원격 기기 페어링 허용·거절", en: "allowing or denying a remote device pairing"),
@@ -853,6 +859,15 @@ mod tests {
         let mut off_host = off.clone();
         off_host.remote.host = None;
         assert!(settings_home_only(&off, &off_host, false).is_some());
+    }
+
+    #[test]
+    fn browser_view_requires_home_opt_in_without_control_reauth() {
+        assert_eq!(class_of("remote_browser_share"), Class::HomeOnly);
+        assert_eq!(class_of("remote_browser_mode"), Class::Allow);
+        assert_eq!(class_of("remote_browser_frame"), Class::Allow);
+        assert_eq!(class_of("remote_browser_control"), Class::Allow);
+        assert_eq!(class_of("remote_browser_input"), Class::Allow);
     }
 
     /// 로컬 서버 보기 — 켜기 · 끄기 · serve 판정은 메인 PC 전용, 여는 표만 원격 허용. 원격 저장으로 켜지 못한다.

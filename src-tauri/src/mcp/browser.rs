@@ -98,6 +98,11 @@ pub(super) fn cancel(caller: &Caller, request: &Value) {
 }
 
 pub(crate) fn answer_op(mut body: Value) -> Value {
+    // 원격 사람의 화면 공유도 서버가 열었던 포트와 포워드를 제외한다. MCP 요청 표와는 독립이다.
+    if let Some(urls) = body["remoteFrames"].as_array() {
+        let nav = body["nav"].as_u64().unwrap_or_default();
+        return json!(!urls.is_empty() && urls.iter().all(|v| check(v.as_str().unwrap_or_default(), nav, |_| false).is_ok()));
+    }
     let Some(id) = body["ticket"].as_str() else { return json!(false) };
     if body["take"] == true {
         return WAITING.lock().ok().and_then(|mut w| {
@@ -120,10 +125,17 @@ pub(crate) fn answer_op(mut body: Value) -> Value {
     json!(ticket.is_some_and(|t| Instant::now() < t.deadline && t.tx.send(body["reply"].take()).is_ok()))
 }
 
+fn timeout(body: &Value, write: bool) -> Duration {
+    // 장시간 대기는 읽기 전용이다. 시한이 짧은 기존 클라이언트에는 짧은 대기를 유지한다.
+    Duration::from_secs(if write { 45 } else if body["waitForControl"] == true {
+        if matches!(body["who"].as_str(), Some("codex" | "claude")) { 305 } else { 50 }
+    } else { 20 })
+}
+
 fn ask(mut body: Value, caller: &Caller, request: &Value, write: bool, epoch: Option<u64>) -> Result<Value, &'static str> {
     let id = crate::token::generate_token().ok_or(OFFLINE)?;
     let (tx, rx) = mpsc::channel();
-    let timeout = Duration::from_secs(if write { 45 } else { 20 });
+    let timeout = timeout(&body, write);
     let expires = crate::server::serve::now_ms() + timeout.as_millis() as u64;
     let deadline = Instant::now() + timeout;
     body["ticket"] = json!(id);
@@ -198,6 +210,12 @@ pub(super) fn call(caller: &Caller, request: &Value, name: &str, args: Option<&V
             .ok_or("Use a page ID from list_browser_pages.")?
     };
     let mut body = json!({"page":id,"include":parts(name,args)?,"list":list});
+    if let Some(wait) = args.get("waitForControl") {
+        if name != "read_browser_page" || !wait.is_boolean() {
+            return Err("Only read_browser_page accepts waitForControl (boolean).");
+        }
+        body["waitForControl"] = wait.clone();
+    }
     if let Some(find) = args.get("find") {
         if name != "read_browser_page" || !find.as_str().is_some_and(|s| !s.trim().is_empty()) {
             return Err("Use nonempty find text with read_browser_page.");
@@ -219,7 +237,15 @@ pub(super) fn call(caller: &Caller, request: &Value, name: &str, args: Option<&V
         }
         _ => {}
     }
-    if write { body["who"] = json!(cli(caller)); }
+    if !list {
+        body["who"] = json!(cli(caller));
+        // 인계 뒤의 새 읽기도 같은 타일의 같은 실행 회차여야 한다. GUI Rust에만 전달한다.
+        body["driver"] = json!(match caller {
+            Caller::Tile { stream } => format!("terminal:{stream}/{}",session.ok_or(GONE)?),
+            Caller::ChatTile { chat, proc } => format!("chat:{chat}/{proc}"),
+            _ => return Err(GONE),
+        });
+    }
     let _slot = Slot::take(if open { "open" } else { id })?;
     let mut reply = ask(body, caller, request, write, session)?;
     if !local(caller) || epoch(caller) != session { return Err(GONE); }
@@ -229,12 +255,27 @@ pub(super) fn call(caller: &Caller, request: &Value, name: &str, args: Option<&V
         return Ok((json!({"pages":visible}), None));
     }
     if reply["denied"] == REFRESH { return Err(REFRESH); }
-    if reply["denied"] == "busy" { return Err("The user is interacting with this page."); }
+    if reply["denied"] == "paused" {
+        return Ok((json!({
+            "page":id, "paused":true, "executed":false,
+            "notice":"The user temporarily took control. Nothing ran. Keep this task active by calling read_browser_page now with this page, waitForControl:true and include:[\"structure\"]. Repeat only while paused. Use the returned page ID after handback and skip completed steps."
+        }), None));
+    }
+    if reply["denied"] == "interrupted" {
+        return Err("Browser handback ended or the tab closed. Nothing ran. Do not retry the pending action. Check list_browser_pages and ask the user if the intended page is unclear.");
+    }
+    if reply["denied"] == "busy" { return Err("This browser tile is being controlled. Try again after it is released."); }
     if reply["denied"] == "navigation" { return Err("Navigation failed."); }
     if reply["denied"] == "history" { return Err("No matching HTTP or HTTPS history entry."); }
     let after: Page = serde_json::from_value(reply["page"].take()).map_err(|_| GONE)?;
-    if !open && after.page != id { return Err(GONE); }
+    if !open && after.page != id && (reply["resumed"] != true || reply["actions"].is_array()) { return Err(GONE); }
     let mut text = after.public(write)?;
+    if reply["resumed"] == true {
+        text["resumed"] = json!(true);
+        text["executed"] = json!(false);
+        text["pageChanged"] = json!(after.page != id);
+        text["notice"] = json!("The user handed control back. No action ran. Continue this task on the returned page ID using fresh references. Skip steps the user completed. If the page is unrelated, ask before acting.");
+    }
     for name in ["actions","dialogs","fileChooser","blockedWindow","documentChanged","structure","changes","scroll","errors","failures","imageScale"] {
         if !reply[name].is_null() { text[name] = reply[name].take(); }
     }
@@ -244,6 +285,16 @@ pub(super) fn call(caller: &Caller, request: &Value, name: &str, args: Option<&V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_explicit_handoff_reads_get_long_waits() {
+        let wait = json!({"waitForControl":true,"who":"codex"});
+        assert_eq!(timeout(&wait, false).as_secs(), 305);
+        assert_eq!(timeout(&json!({"waitForControl":true,"who":"claude"}), false).as_secs(), 305);
+        assert_eq!(timeout(&json!({"waitForControl":true}), false).as_secs(), 50);
+        assert_eq!(timeout(&wait, true).as_secs(), 45);
+        assert_eq!(timeout(&json!({"who":"codex"}), false).as_secs(), 20);
+    }
 
     #[test]
     fn one_answer_before_deadline() {
@@ -315,6 +366,7 @@ mod tests {
                 assert_eq!(tool.is_some(), allowed);
                 if let Some(t) = tool {
                     let read = NAMES[..2].contains(&n);
+                    assert_eq!(t["inputSchema"]["properties"]["waitForControl"].is_object(), n == "read_browser_page");
                     assert_eq!(t["annotations"]["readOnlyHint"], read);
                     if !read {
                         assert_eq!(t["annotations"]["openWorldHint"], true);

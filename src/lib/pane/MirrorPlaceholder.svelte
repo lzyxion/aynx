@@ -1,7 +1,7 @@
 <script lang="ts">
   // 원격 창의 거울에서 함께 볼 수 없는 타일의 자리 — 서버 상태(DB 연결 · 트랜잭션)를 타일 열쇠로 쥔 타일. 쿼리 타일은 [가져오기](같은 열쇠로
   // 메인 PC 의 연결을 넘겨받는다 — 한 번에 한쪽만), 모르는 종류는 [원격에서 따로 열기](새 열쇠)다(`mirror/tile-policy`).
-  // 브라우저 타일은 페이지가 메인 PC 창의 자식 창이라 거울에 없다 — 따로 열기 대신 이 기기의 브라우저로 연다. 메인 PC 의 루프백 http 는
+  // 화면 공유를 켠 메인 PC의 보이는 페이지는 RemoteBrowserTile로 본다. 이 기기에서 따로 여는 경우 루프백 http 는
   // 이 기기에서 그대로 열면 이 기기 자신을 가리키므로 "로컬 서버 보기" 중계로만 연다(새 탭 · 이 타일 안의 틀 — `app/local-relay`).
   // 메인 PC 가 연 로컬 html(`file:///C:/…`)도 같은 단추 둘로 중계해 연다(그 폴더를 읽기만). 시작 화면에서 적은 주소는 루프백 http 뿐이다.
   // 경고: 틀의 `sandbox` 에 `allow-top-navigation*` · `allow-popups-to-escape-sandbox` 를 넣지 않는다 — 중계된 페이지가 원격 창을 다른 곳으로 보낸다.
@@ -10,7 +10,10 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import UiIcon from "$lib/UiIcon.svelte";
-  import { openOwnInstance, takeOverTile } from "$lib/app/mirror.svelte.js";
+  import { homeTileKey, openOwnInstance, takeOverTile } from "$lib/app/mirror.svelte.js";
+  import { invoke } from "$lib/ipc";
+  import { veilVisible } from "$lib/app/veil.svelte.js";
+  import RemoteBrowserTile from "./RemoteBrowserTile.svelte";
   import { openLocalServer, relayTileOf, relayUsable, stopViewingLocalServer, viewLocalServer, watchRelayStatus } from "$lib/app/local-relay.svelte.js";
   import {
     openRelayAddress,
@@ -59,6 +62,21 @@
   const page = $derived(target?.kind === "page");
   const targetLabel = $derived(target === null ? "" : relayKeyLabel(relayViewKey(target)));
   const relay = $derived(local ? relayTileOf(pane.id, relayUrl) : ({ kind: "off" } as const));
+  let mode = $state(0);
+  let device = $state(false);
+  let foreground = $state(!document.hidden);
+  const tile = $derived(web && !blank ? homeTileKey(pane.id) : null);
+  const live = $derived(tile !== null && shown && foreground && !veilVisible());
+  $effect(() => {
+    if (!live) return;
+    let active = true;
+    const refresh = () => void invoke<number>("remote_browser_mode").then((n) => {
+      if (active) mode = n;
+    }).catch(() => { if (active) mode = 0; });
+    refresh();
+    const timer = setInterval(refresh, 3000);
+    return () => { active = false; clearInterval(timer); mode = 0; };
+  });
   let relayError = $state<string | null>(null);
 
   // ── 타일 안에서 보기 ──
@@ -205,7 +223,12 @@
   });
 </script>
 
-{#if viewing && src !== null && target !== null}
+<svelte:document onvisibilitychange={() => (foreground = !document.hidden)} />
+{#if live && tile && mode && !device && !viewing}
+  {#key tile + "/" + mode}
+    <RemoteBrowserTile {tile} url={webUrl} allowInput={(mode & 3) === 2} allowVideo={!!(mode & 8)} leave={() => (device = true)} />
+  {/key}
+{:else if viewing && src !== null && target !== null}
   <div class="relay-view" data-mirror-relay-viewing>
     <div class="relay-bar" role="toolbar" aria-label={t("pane.mirror.relay.bar")} data-mirror-relay-bar>
       <span class="where" title={viewUrl}
@@ -310,6 +333,9 @@
       <button type="button" class="take" onclick={() => takeOverTile(pane.id)} data-mirror-take>{t("pane.mirror.take.open")}</button>
     {:else if web}
       {#if webUrl}<p class="detail url">{webUrl}</p>{/if}
+      {#if mode}
+        <button type="button" class="take" onclick={() => (device = false)}>{t("pane.mirror.cast.title")}</button>
+      {/if}
       {#if relay.kind === "idle" || relay.kind === "viewing"}
         <p class="body">{t(page ? "pane.mirror.relay.pageBody" : "pane.mirror.relay.body")}</p>
         <div class="actions">

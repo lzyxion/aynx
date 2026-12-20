@@ -199,6 +199,20 @@
   function onpageobj(key: string, page: WebPage | null): void {
     const had = pages.get(key);
     if (had === page || (page === null && had === undefined)) return;
+    if (had) had.remoteTab = undefined;
+    if (page) page.remoteTab = (action, url) => {
+      const i = indexOf(key);
+      if (i < 0 || pages.get(key) !== page) return;
+      if (action === "open" && url) {
+        if (!newTab(url)) notifyFull();
+      } else if (action === "select") {
+        select(i);
+      } else if (action === "close") {
+        // 마지막 페이지를 닫아도 작업 공간의 타일 자체는 남긴다.
+        if (tabs.tabs.length === 1) apply({ tabs: [{ key: newKey(), url: "", title: "" }], at: 0 });
+        else closeAt(i);
+      }
+    };
     const m = new Map(pages);
     if (page) m.set(key, page);
     else m.delete(key);

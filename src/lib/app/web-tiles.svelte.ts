@@ -25,6 +25,7 @@ export type WebTheme = WebScheme;
 
 /** 페이지 하나 — 값은 사건이 쓴다(`url` 은 페이지가 스스로 옮겨 간 주소까지) */
 export class WebPage {
+  remoteTab?: (action: "open" | "select" | "close", url: string | null) => void;
   readonly id: string;
   readonly paneId: string;
   url = $state("");
@@ -145,9 +146,29 @@ export function setWebPageHooks(h: WebPageHooks | null): void {
   hooks = h;
 }
 
+let sharing = $state<Record<string, number>>({});
+export function sharingBrowser(tile: string): boolean {
+  return sharing[tile] !== undefined;
+}
+
 function ensureListener(): void {
   if (listening || isRemote) return;
   listening = true;
+  void listen<{id:string;action:"open"|"select"|"close";url:string|null;expires:number}>("browser-tab-action",({payload})=>{
+    const page=pages.get(payload.id);
+    if(page?.opened && !page.crashed && Date.now()<payload.expires) page.remoteTab?.(payload.action,payload.url);
+  }).catch(()=>{});
+  void listen<{id:string;url:string}>("browser-open-link",({payload})=>{
+    const page=pages.get(payload.id);
+    if(page?.opened && !page.crashed) hooks?.newWindow(page,payload.url);
+  }).catch(()=>{});
+  void listen<import("$lib/web/browser-video").Offer>("browser-video",({payload})=>{
+    void import("$lib/web/browser-video").then(m=>m.streamPage(payload)).catch(()=>{});
+  }).catch(()=>{});
+  void listen<{tile: string; stream: number; active: boolean}>("browser-sharing", ({ payload }) => {
+    if (payload.active) sharing[payload.tile] = payload.stream;
+    else if (sharing[payload.tile] === payload.stream) delete sharing[payload.tile];
+  }).catch(() => {});
   void listen(WEB_TILE_EVENT, (e) => {
     const ev = parseWebEvent(e.payload, currentWindowLabel());
     if (ev === null) return;

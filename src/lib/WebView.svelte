@@ -30,10 +30,12 @@
   import { stripReason } from "$lib/error-reason";
   import { currentZoom } from "$lib/ui-scale";
   import type { PaneSpec } from "$lib/session";
+  import { paneKeyOf } from "$lib/mirror/reduce";
   import type { PaneMenuRow } from "$lib/pane/pane-menu";
   import { paneHeadShown, setPaneTools } from "$lib/pane/pane-tools.svelte.js";
   import {
     createWebPage,
+    sharingBrowser,
     dropWebPage,
     nextPaint,
     openThemeArgs,
@@ -387,7 +389,7 @@
     }
     p.settling = true;
     try {
-      await p.run(() => invoke("web_tile_open", { id: p.id, url, rect: toLogical(rect, zoom), ...openThemeArgs() }));
+      await p.run(() => invoke("web_tile_open", { id: p.id, tile: paneKeyOf(pane), url, rect: toLogical(rect, zoom), ...openThemeArgs() }));
     } catch (e) {
       p.settling = false;
       dropWebPage(p);
@@ -1649,6 +1651,9 @@
         onclick={() => navHistory(loading ? "stop" : "reload")}><UiIcon name={loading ? "close" : "refresh"} size={14} /></button
       >
     </div>
+    {#if sharingBrowser(paneKeyOf(pane))}
+      <span class="sharing" role="status">{t("pane.mirror.cast.sharing")}</span>
+    {/if}
     <div class="addr" class:editing={editing || shownUrl === ""} class:invalid bind:this={addrEl}>
       {#if editing || shownUrl === ""}
         <input
@@ -2095,6 +2100,7 @@
 {/if}
 
 <style>
+  .sharing { color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
   .web {
     display: flex;
     flex-direction: column;

@@ -12,6 +12,17 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-20
+
+If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server. Open a new AI tile to use the updated browser tools.
+
+### What's new
+
+- **Remote browser tiles** let you see the browser running on your main PC from a paired device over Tailscale. Turn on **Share browser screens** in **Settings › Remote access**. Sharing includes signed-in pages. Control and sharing hidden pages are separate options, all off by default.
+- **Take over an AI task** to complete a step yourself, then choose **Return control to AI**. The same active task can continue on the tab you hand back, even if you closed the original tab. Aynx discards pending clicks and keystrokes and asks the AI to check the current page first.
+- **Smoother streaming** with optional WebRTC video, adaptive quality and automatic fallback to JPEG frames. Your viewing preferences and sharing settings survive restarts.
+- **Remote controls** support switching tabs, navigating, dragging, typing and pasting. The keyboard opens over the page so the view stays the same size. For local development, **Local server view** still opens the site in your device's own browser.
+
 ## [0.1.24] - 2026-12-19
 
 If you install this version by hand instead of updating from inside the app, use **End all sessions** from the tray once afterwards. The session server changed for browser tiles, talk rooms and automatic compaction.

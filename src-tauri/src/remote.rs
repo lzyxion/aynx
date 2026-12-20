@@ -20,6 +20,7 @@ mod activity;
 pub(crate) mod alerts;
 pub(crate) mod auth;
 mod bridge;
+pub(crate) mod browser_view;
 pub(crate) mod deny;
 mod frames;
 mod funnel;
@@ -164,6 +165,7 @@ pub(crate) fn valid_ts_host(host: &str) -> bool {
 }
 
 pub(crate) fn install(app: &AppHandle) {
+    browser_view::restore_sharing();
     app.manage(Gateway {
         inner: Arc::default(),
         sync_seq: AtomicU64::new(0),

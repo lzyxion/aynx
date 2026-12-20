@@ -522,6 +522,8 @@ const WANTED = [
   ["chart-scatter", "material-symbols:scatter-plot-outline-rounded"],
   /** 원격 접속(원격 웹 클라이언트 — 설정 › 원격 접속 · 상태바 "원격 접속 중" 칩) — 모니터와 폰 */
   ["remote", "material-symbols:devices-outline-rounded"],
+  /** 원격 브라우저 직접 조작하기 */
+  ["pointer", "material-symbols:arrow-selector-tool-rounded"],
 
   // 로컬 자원 모니터(타일 머리줄 자원 칩 · 사용량 화면의 자원 칸 — `src/lib/pane/HeaderChips.svelte` · `console/ResourceBoard.svelte`)
   /** CPU · 메모리 */

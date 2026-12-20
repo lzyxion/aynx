@@ -92,6 +92,7 @@ pub(crate) fn accept_key(key: &str) -> Option<String> {
 }
 
 pub(crate) struct Conn {
+    pub media_peer: Option<std::net::Ipv4Addr>,
     pub app: AppHandle,
     pub auth: Arc<Auth>,
     pub device: String,
@@ -145,6 +146,7 @@ impl FirstSends {
 pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Receiver<bool>) {
     let upgraded_at = Instant::now();
     let Conn {
+        media_peer,
         app,
         auth,
         device,
@@ -171,6 +173,7 @@ pub(crate) async fn serve(conn: Conn, upgraded: Upgraded, mut stop: watch::Recei
     let window_ms = upgraded_at.elapsed().as_millis();
     let (out, mut rx) = Outbox::new();
     bridge::register(&label, gen, out.clone(), session);
+    bridge::set_media_peer(&label, media_peer);
     windows::conn_opened();
     super::activity::conn_opened(&device);
     let name = auth.lock().device_name(&device);

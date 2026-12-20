@@ -602,7 +602,7 @@ fn sessions_json_has_auth_but_launch_arguments_never_have_the_token() {
         let config: Value = serde_json::from_str(&claude_config(&[], sessions).unwrap()).unwrap();
         let name = crate::instance::mcp_name(dev);
         assert_eq!(config["mcpServers"][name], json!({
-            "type": "http", "url": "http://127.0.0.1:53812/mcp",
+            "type": "http", "url": "http://127.0.0.1:53812/mcp", "timeout": 320000,
             "headers": { "Authorization": "Bearer sessions-test-secret" }
         }));
         let combined: Value = serde_json::from_str(&claude_config(&[stdio("play")], sessions).unwrap()).unwrap();
@@ -610,7 +610,8 @@ fn sessions_json_has_auth_but_launch_arguments_never_have_the_token() {
         assert!(combined["mcpServers"].get(name).is_some());
         assert_eq!(codex_tokens(&[], Some(&server)), vec![
             "-c".to_owned(), format!("mcp_servers.{name}.url='http://127.0.0.1:53812/mcp'"),
-            "-c".to_owned(), format!("mcp_servers.{name}.bearer_token_env_var='{}'", crate::instance::mcp_token_env(dev))
+            "-c".to_owned(), format!("mcp_servers.{name}.bearer_token_env_var='{}'", crate::instance::mcp_token_env(dev)),
+            "-c".to_owned(), format!("mcp_servers.{name}.tool_timeout_sec=320")
         ]);
         for shell in ["pwsh", "cmd", "gitbash"] {
             let line = with_servers("claude", Some(shell), &[], Some("/tmp/a.json"), sessions);

@@ -844,6 +844,11 @@ export const UI_ICONS: Readonly<Record<string, UiIcon>> = {
     viewBox: "0 0 24 24",
     body: "<path fill=\"currentColor\" d=\"M11 20H3q-.425 0-.712-.288T2 19t.288-.712T3 18h8q.425 0 .713.288T12 19t-.288.713T11 20m-6-3q-.825 0-1.412-.587T3 15V6q0-.825.588-1.412T5 4h15q.425 0 .713.288T21 5t-.288.713T20 6H5v9h6q.425 0 .713.288T12 16t-.288.713T11 17zm15 1v-8h-4v8zm-4.5 2q-.625 0-1.062-.437T14 18.5v-9q0-.625.438-1.062T15.5 8h5q.625 0 1.063.438T22 9.5v9q0 .625-.437 1.063T20.5 20zm2.5-7.5q.325 0 .538-.225t.212-.525q0-.325-.213-.537T18 11q-.3 0-.525.213t-.225.537q0 .3.225.525T18 12.5m0 1.5\"/>",
   },
+  "pointer": {
+    source: "material-symbols:arrow-selector-tool-rounded",
+    viewBox: "0 0 24 24",
+    body: "<path fill=\"currentColor\" d=\"M15.15 21.375q-.575.275-1.15.063t-.85-.788l-3-6.45l-2.325 3.25q-.425.6-1.125.375t-.7-.95V4.05q0-.625.563-.9t1.062.125l10.1 7.95q.575.425.338 1.1T17.1 13h-4.2l2.975 6.375q.275.575.063 1.15t-.788.85\"/>",
+  },
   "cpu": {
     source: "material-symbols:memory-outline-rounded",
     viewBox: "0 0 24 24",

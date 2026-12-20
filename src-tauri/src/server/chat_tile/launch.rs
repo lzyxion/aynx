@@ -197,7 +197,9 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
     let (argv, adapter): (Vec<String>, Box<dyn Adapter>) = match st.cli {
         Cli::Claude => {
             let body = match &mcp {
-                Some(m) => claude::mcp_config(m.name, &m.url, &m.token),
+                Some(m) => serde_json::json!({"mcpServers": {
+                    (m.name): crate::agent_mcp::tile_claude_entry(&m.url, &m.token)
+                }}).to_string(),
                 None => claude::MCP_CONFIG_EMPTY.to_string(),
             };
             let mcp_file = spot.write("mcp.json", &claude::mcp_config_with(&body, &ext)).map_err(|e| fail("temp-file", e))?;
@@ -249,6 +251,9 @@ pub(super) fn prepare(id: &str, st: &State, proc: ProcId) -> Result<Launch, Wire
                 add.push((crate::tile_env::MCP_TOKEN_ENV.to_string(), m.token.clone()));
             }
             let mut a = codex::tile_argv(&o).map_err(bad)?;
+            if let Some(m) = &mcp {
+                a.extend(["-c".into(), crate::agent_mcp::tile_codex_timeout(m.name)]);
+            }
             let launch = crate::codex_launch::codex_launch_env();
             crate::codex_launch::apply_tile_path(&mut add, launch.as_ref());
             a.extend(crate::codex_launch::codex_extra_args(launch.as_ref()));

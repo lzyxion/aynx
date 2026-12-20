@@ -937,6 +937,20 @@ node scripts/dev/run-harness.mjs start-board-mirror-harness.mjs <outdir> --size 
 # <outdir>/board-phone.png · board-wide.png
 ```
 
+## remote-browser-input-harness.mjs — 원격 브라우저 입력과 AI 인계
+
+`node scripts/dev/run-harness.mjs remote-browser-input-harness.mjs <outdir>`는 임시 Edge에서 입력과 인계 UI를 확인한다.
+실제 MCP · 원격 연결은 아래 순서로 따로 시험한다.
+
+1. 테스트용 앱에서 같은 브라우저 타일에 주소가 다른 두 페이지를 연다. 페이지마다 누를 때마다 1씩 올라가는 버튼을 두고 0에서 시작한다.
+   메인 PC에서 화면 공유 · 숨긴 페이지 공유 · 조작을 켜고 Tailscale을 통해 접속한다. 페어링과 CLI의 요청은 사람이 확인한다.
+2. 새 로컬 AI 타일에서 첫 페이지의 버튼을 두 번 누르되 각각 별도 호출로 요청한다. 첫 클릭 직후 원격에서 **직접 조작하기**를 누른다.
+3. 두 번째 요청이 대기하면 원격에서 두 번째 페이지로 옮겨 **AI에게 맡기기**를 누른다. 응답의 `resumed:true` · `executed:false` ·
+   `pageChanged:true`와 새 페이지 ID를 확인한다. AI가 현재 구조를 확인하고 남은 클릭을 한 번 실행하면 두 페이지가 각각 1이다.
+4. 장시간 대기는 탭을 옮긴 뒤 원래 페이지를 닫고 시험한다. 약 40초 뒤 `paused:true`가 오고 같은 AI가
+   `read_browser_page(waitForControl:true)`로 기다리는지 본다. 읽기 시작 후 60초 넘게 기다렸다가 인계한다. 두 번째 페이지에서만 한 번 클릭해야 한다.
+5. 인계 전에 대상 페이지를 닫거나 AI 작업을 끝내는 경우 다른 페이지로 입력을 보내지 않아야 한다. 시험 뒤 임시 연결과 테스트 페이지를 정리한다.
+
 ## web-bookmarks-harness.mjs — 브라우저 타일 북마크
 
 페이지(WebView2 자식 창) 없이 앱 쪽 화면만 본다 — `web_tile_*` 는 스텁이 받고 페이지 사건(`web-tile`)은 하네스가 흘린다. 북마크 없는 빈 타일 · 주소 칸 단추로 더하기/빼기 · 빈 타일 목록 · 주소 칸 제안(`↓` `↑` · Esc · Enter · 고르지 않은 Enter) · 우클릭 메뉴로 빼기 · 끌어서 순서 바꾸기(목록 · 북마크 바 — CDP 마우스로 끌어 미리보기 순서 · 빈칸 · 한 축 잔상 · 놓기 커밋 · `pointercancel` 되돌림 · 끄는 중 `storage` 로 항목이 사라지면 조용히 끝남) · 다른 창이 쓴 값(`storage`) · 페이지 아이콘(사건 `favicon` 을 흘려 — 더할 때 함께 · 이미 든 북마크에 · 다른 사이트 것은 빼고 · 32px) · 타일 머리줄과 탭의 아이콘(같은 사이트면 잠깐 둠 · 다른 사이트면 바로 걷음). 떠 있는 제안이 실제 페이지 위에 서는지, WebView2 가 실제로 아이콘을 보내는지는 여기서 못 본다(개발 앱 실기).

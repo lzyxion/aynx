@@ -500,6 +500,9 @@ fn ws_upgrade(ctx: &Ctx, mut req: Request<Incoming>, has_origin: bool) -> Respon
         return plain(StatusCode::TOO_MANY_REQUESTS, "");
     };
     let conn = ws::Conn {
+        media_peer: if h.get_all("x-forwarded-for").iter().count() == 1 {
+            h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).and_then(super::browser_view::watch::media_peer)
+        } else { None },
         app: ctx.app.clone(),
         auth: Arc::clone(&ctx.auth),
         device,

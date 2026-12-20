@@ -104,7 +104,7 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 11. **원격 터미널 타일에는 신호 전용 토큰만 준다** — 예외는 원격 AI 터미널의 타일 토큰(서버가 쓴 원격 0600 파일에만 · 헤드리스 · 빠른 접속 없음)과 원격 채팅 타일의 채팅 타일 토큰 — 둘 다 끊기면 먼저 거둔다. `ssh/open.rs` · `remote_signal_file.rs` → [전문 11](docs/invariants.md#inv-11)
 12. 에이전트 포워딩은 **호스트별 옵트인(기본 꺼짐)**, 헤드리스 위임 접속에는 없다. → [전문 12](docs/invariants.md#inv-12)
 13. **원격 웹 클라이언트는 tailnet 안 브라우저 · Aynx Android 앱만** — 관문은 127.0.0.1, 노출은 `tailscale serve`(Funnel 없음), **앱 명령의 문은
-    `remote/deny.rs` 하나.** 원격 진행 칸에서 사람이 공용 보드에 쓰는 `orchestration_board_post` 는 ALLOW · 작업자 승인 결정 `orchestration_worker_approval_decide` 는 REAUTH.
+    `remote/deny.rs` 하나.** 직접 전송 예외는 메인 PC에서 따로 허용한 브라우저 영상뿐이다(전문 13 · 15). 원격 진행 칸에서 사람이 공용 보드에 쓰는 `orchestration_board_post` 는 ALLOW · 작업자 승인 결정 `orchestration_worker_approval_decide` 는 REAUTH.
     사이드 채팅 기본값 조회 · 방 허용 해제 · 타일 연결 · 요약 설정은 ALLOW, 기본값 변경 · 방 권한 변경 · 자동 전송 위임 변경 · 전송 결정은 REAUTH.
     tailnet 밖에서 앱에 닿는 길은 메신저 다리 하나뿐이다(전문 4 의 범위만). 원격 기기가 메인 PC 의 로컬 서버를 여는 길은
     **중계 묶음 하나**(자리 넷 8443–8446 · 메인 PC 스위치 하나로만 켬 · 기본 꺼짐 · 루프백과 사람이 누른 로컬 html 의 폴더 읽기만). Android 앱이 알림을 받는 길은 **`GET /remote/alerts` 하나**(받기만 · 페어링한 기기는
@@ -112,7 +112,7 @@ cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 14. OS 자격증명 저장은 **(닫힘) OS 저장소 대신 자체 볼트**. → [전문 14](docs/invariants.md#inv-14)
 15. **브라우저 타일의 페이지에는 앱으로 가는 길이 없다.** IPC 없음 · 따로 프로필 · 주소는 http · https 와 사람이 연 로컬 html 만 · 권한 거절 · 새 창은 사람 입력
     뒤에만. 페이지는 이 PC 의 AI 타일만 MCP 도구로 **읽고 조작한다**(허락은 CLI 의 권한 방식 · Aynx 자신의 화면은 거절 · 포트 포워딩한 주소는 호스트 AI 권한을 따름 ·
-    스크립트 실행 · 쿠키 읽기 없음). 원격 창에는 자리 표시만 간다(예외 — 메인 PC 의 로컬 서버 · 로컬 html 은 사람이 누르면 격리된 틀에 중계로 뜬다). 원격 창은 **빈 브라우저 타일만** 연다. `web_tile.rs` · `web_tile/` → [전문 15](docs/invariants.md#inv-15)
+    스크립트 실행 · 쿠키 읽기 없음). 원격 사람에게는 메인 PC가 따로 켠 화면 공유 · 조작만 허용한다. 로컬 서버 · 로컬 html은 별도 중계로도 본다. 원격 창은 **빈 브라우저 타일만** 연다. `web_tile.rs` · `web_tile/` · `remote/browser_view.rs` → [전문 15](docs/invariants.md#inv-15)
 
 ## 아키텍처 한눈에
 

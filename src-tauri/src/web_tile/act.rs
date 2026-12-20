@@ -34,7 +34,17 @@ pub(super) async fn open(app: &AppHandle, body: &Value, expires: u64) -> Option<
     let window = origin["window"].as_str()?.to_owned();
     if crate::remote::is_remote_label(&window) || now_ms() >= expires { return None; }
     let key = crate::token::generate_token()?;
-    let payload = json!({"window":window,"tile":origin["tile"],"id":key,"expires":expires});
+    // 조작 중인 타일에 빈 탭부터 끼워 넣지 않는다. 실제 탐색 전에도 reply가 다시 판정한다.
+    let owner = window.clone();
+    let driver = body["driver"].as_str().unwrap_or("legacy").to_owned();
+    let busy = on_ui(app, move || read(|table| {
+        table.of_window(&owner).filter_map(|(_,p)| {
+            let d = &p.document;
+            let held = d.remote_driving() || d.ai.borrow().as_ref().is_some_and(|a| a.blocks(&driver, Instant::now()));
+            if held { d.tile.borrow().clone() } else { None }
+        }).collect::<HashSet<_>>()
+    })).await.ok()?.ok()?;
+    let payload = json!({"window":window,"tile":origin["tile"],"id":key,"expires":expires,"busy":busy});
     app.emit_to(tauri::EventTarget::webview_window(&window), "browser-open", payload).ok()?;
     let until = Instant::now() + Duration::from_secs(10);
     while now_ms() < expires && Instant::now() < until {
@@ -124,7 +134,7 @@ impl Reader<'_> {
         self.cdp(method,params).await.ok_or(FAILED)
     }
 
-    async fn guard(&self) -> Result<Vec<String>, &'static str> {
+    pub(super) async fn guard(&self) -> Result<Vec<String>, &'static str> {
         let mut urls = HashSet::from([self.page.url.clone()]);
         let mut frames = Vec::new();
         let tree = self.send("Page.getFrameTree",json!({})).await?;
@@ -143,7 +153,12 @@ impl Reader<'_> {
             }
             stack.extend(f["childFrames"].as_array().into_iter().flatten().rev().map(|child| (child,depth+1)));
         }
-        permit(self.ticket, urls.into_iter().collect(), self.page.nav).await?;
+        let urls = urls.into_iter().collect();
+        if self.remote.is_some() {
+            super::cast::permit(urls, self.page.nav).await.ok_or(GONE)?;
+        } else {
+            permit(self.ticket, urls, self.page.nav).await?;
+        }
         Ok(frames)
     }
 
@@ -229,7 +244,10 @@ impl Reader<'_> {
         self.send("Page.setInterceptFileChooserDialog",json!({"enabled":true})).await?;
         self.send("Performance.enable",json!({})).await?;
         self.send("Network.enable",json!({})).await?;
-        if body["navigate"].is_object() { return self.navigate(&body["navigate"]).await; }
+        if body["navigate"].is_object() {
+            self.activity("navigate").await;
+            return self.navigate(&body["navigate"]).await;
+        }
         let actions: Vec<Action> = serde_json::from_value(body["actions"].clone()).map_err(|_| GONE)?;
         let mut results = Vec::new();
         let count = actions.len();
@@ -293,7 +311,7 @@ impl Reader<'_> {
         self.with(move |t| t.doc.refs.borrow().contains(&id).then_some(id)).await.ok_or(STALE)
     }
 
-    async fn key(&self, input: &str, clear: bool) -> Result<(), &'static str> {
+    pub(super) async fn key(&self, input: &str, clear: bool) -> Result<(), &'static str> {
         let (mods,key) = key_parts(input).ok_or(FAILED)?;
         self.dispatch(key,mods,clear,false).await
     }
@@ -319,12 +337,19 @@ impl Reader<'_> {
             let popup::Seat::Page{host,..} = t.seat else { return None };
             let Some((x,y)) = at else { cursor::stay(host); return Some(()) };
             let (scale,zoom) = t.scales()?;
-            if t.doc.shown.get() { cursor::go(host,who,scale,(x*scale*zoom,y*scale*zoom),hit); }
+            if t.doc.shown.get() {
+                t.mark_cursor(who,x,y,hit);
+                cursor::go(host,who,scale,(x*scale*zoom,y*scale*zoom),hit);
+            }
             Some(())
         }).await;
     }
 
     async fn perform(&self, action: Action) -> Result<(),String> {
+        self.activity(match &action {
+            Action::Click{..}=>"click",Action::Hover{..}=>"hover",Action::Scroll{..}=>"scroll",
+            Action::Type{..}=>"type",Action::Select{..}=>"select",Action::Key{..}=>"key",Action::Wait{..}=>"wait",
+        }).await;
         if matches!(&action,Action::Key{..} | Action::Wait{..} | Action::Type{target:None,..}) {
             self.show(None,false).await;
         }
@@ -362,7 +387,9 @@ impl Reader<'_> {
                     self.visible_quads(id).await?;
                     self.send("DOM.focus",param).await?;
                     // 포커스를 주면 화면 밖의 칸이 안으로 스크롤된다.
-                    self.show(self.visible_quads(id).await?.first().copied(),true).await;
+                    let points=self.visible_quads(id).await?;
+                    self.highlight(&points).await;
+                    self.show(points.first().copied(),true).await;
                     // DOM.focus 는 커서를 맨 앞에 둔다. 이어 쓸 글은 끝에 붙어야 한다.
                     if !clear && hit::filled(&tree,id) { self.key("Ctrl+End",false).await?; }
                 }
@@ -377,7 +404,9 @@ impl Reader<'_> {
             Action::Key{key} => self.key(&key,false).await?,
             Action::Select{target,value} => {
                 let (id,_) = self.target(&target,false).await?;
-                self.show(self.visible_quads(id).await?.first().copied(),true).await;
+                let points=self.visible_quads(id).await?;
+                self.highlight(&points).await;
+                self.show(points.first().copied(),true).await;
                 let object = self.send("DOM.resolveNode",json!({"backendNodeId":id})).await?;
                 let handle = object["object"]["objectId"].as_str().ok_or(STALE)?;
                 let reply = self.send("Runtime.callFunctionOn",json!({"objectId":handle,"functionDeclaration":SELECT,

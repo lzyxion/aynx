@@ -41,8 +41,8 @@ export function watchWebKeys(): () => void {
     newWindow: (page, url) => void (openInWebTile(page.paneId, url) || openWebLink(url, { to: "tile", fresh: true, near: page.paneId })),
   });
   let stopped = false;
-  const off = listen<{ window: string; tile: string; id: string; expires: number }>("browser-open", ({ payload }) => {
-    if (!stopped && payload.window === currentWindowLabel() && Date.now() < payload.expires) openBrowserPage(payload.tile, payload.id);
+  const off = listen<{ window: string; tile: string; id: string; expires: number; busy?: string[] }>("browser-open", ({ payload }) => {
+    if (!stopped && payload.window === currentWindowLabel() && Date.now() < payload.expires) openBrowserPage(payload.tile, payload.id, payload.busy);
   });
   return () => {
     stopped = true;

@@ -11,6 +11,12 @@ export const isRemote: boolean =
 /** `src-tauri/src/remote/ws.rs` 의 `MAX_MESSAGE`(16MiB)와 짝 — 넘으면 관문이 연결을 끊는다. 1MiB 는 머리 몫이다 */
 export const REMOTE_RAW_MAX_BYTES = 15 * 1024 * 1024;
 
+/** 원격 관문은 Channel의 end를 중계하지 않는다. 구독을 직접 끝낸 쪽에서 콜백도 거둔다. */
+export function closeRemoteChannel(id:number):void {
+  if(!isRemote)return;
+  (window as unknown as { __TAURI_INTERNALS__: {unregisterCallback:(id:number)=>void} }).__TAURI_INTERNALS__.unregisterCallback(id);
+}
+
 export function rawBodyLimit(limit: number, remoteWindow: boolean = isRemote): number {
   return remoteWindow ? Math.min(limit, REMOTE_RAW_MAX_BYTES) : limit;
 }

@@ -86,6 +86,14 @@ describe("openWebLink — 열린 브라우저 타일의 페이지 탭으로", ()
     prefs.settings.webLinkTarget = "tile";
   });
 
+  it("MCP는 조작 중인 타일을 건너뛰고 다른 브라우저 타일을 쓴다", () => {
+    const busy = mount("w1", ["about:blank"]);
+    const free = mount("w2", ["about:blank"]);
+    expect(openBrowserPage("p1", "ef", ["i:w1"])).toBe(true);
+    expect(busy.pages).toHaveLength(1);
+    expect(free.pages).toHaveLength(2);
+  });
+
   it("MCP는 같은 탭에 새 페이지를 열고 보던 탭과 포커스를 유지한다", () => {
     const w = mount("w1", ["about:blank"]);
     expect(openBrowserPage("p1", "ab")).toBe(true);

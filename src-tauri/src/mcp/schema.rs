@@ -53,6 +53,7 @@ fn browser_tools() -> Vec<Value> {
         }
         let reference = json!({"type":"string","description":"Current document reference, e.g. e42."});
         if i == 1 {
+            props["waitForControl"] = json!({"type":"boolean","description":"When paused, wait for handback before reading (up to 5 minutes). Repeat only while paused. Continue on the returned page ID, which can change if the user switched tabs. Never replay an interrupted action."});
             props["ref"] = reference.clone();
             props["find"] = json!({"type":"string","description":"Find text within the page or ref. Defaults to structure only."});
         }
@@ -86,8 +87,8 @@ fn browser_tools() -> Vec<Value> {
         let description = [
             "List pages in Aynx browser tiles.",
             "Read all parts by default. Use ref for a subtree. Long pages show what is near the viewport plus headings. Scroll or use find for the rest. Cross-origin frames may appear only in screenshots. Text and images go to the model provider.",
-            "Act in order until failure or navigation. Use screenshot pixels directly. Returns only what changed by default.",
-            "Choose one of url, back:true, forward:true or reload:true. Returns structure by default.",
+            "Act in order until failure or navigation. Use screenshot pixels directly. Returns only what changed by default. On resumed:true no action ran. Continue from the fresh page structure.",
+            "Choose one of url, back:true, forward:true or reload:true. Returns structure by default. On resumed:true no navigation ran. Continue from the fresh page structure.",
             "Open a page in this tab without moving focus. Returns page ID and structure by default.",
         ][i];
         let hints = if i < 2 { json!({"readOnlyHint":true}) } else {

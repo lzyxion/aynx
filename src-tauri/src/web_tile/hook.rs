@@ -89,12 +89,14 @@ pub(super) unsafe fn install(
         &mut tok,
     )?;
     let s = sink.clone();
+    let doc = document.clone();
     core.add_HistoryChanged(
         &HistoryChangedEventHandler::create(Box::new(move |wv, _| {
             if let Some(wv) = wv {
                 let (mut back, mut forward) = (BOOL::default(), BOOL::default());
                 wv.CanGoBack(&mut back)?;
                 wv.CanGoForward(&mut forward)?;
+                doc.history.set((back.as_bool(), forward.as_bool()));
                 s.send(What::History { back: back.as_bool(), forward: forward.as_bool() });
             }
             Ok(())
@@ -370,7 +372,8 @@ pub(super) unsafe fn deny_permissions(core: &ICoreWebView2) -> windows::core::Re
 ///
 /// # Safety
 /// UI 스레드에서만.
-pub(super) unsafe fn watch_new_windows(core: &ICoreWebView2, asks: Asks, seat: Seat) -> windows::core::Result<()> {
+pub(super) unsafe fn watch_new_windows(core: &ICoreWebView2, asks: Asks, seat: Seat,
+    document: Option<Rc<super::win::inspect::Document>>) -> windows::core::Result<()> {
     let mut tok = 0i64;
     core.add_NewWindowRequested(
         &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
@@ -380,7 +383,14 @@ pub(super) unsafe fn watch_new_windows(core: &ICoreWebView2, asks: Asks, seat: S
             let mut user = BOOL::default();
             args.IsUserInitiated(&mut user)?;
             // 사건 안에서 잰다 — 판정(wry 의 클로저)은 메시지 하나 뒤다.
-            asks.put(take_pwstr(p), user.as_bool() && super::popup::human(&super::popup::sense(&seat)));
+            let uri = take_pwstr(p);
+            // 원격 클릭에 따른 새 창은 만들지 않는다. 그 클릭에 한 번만 주소를 돌려주고 같은 타일의 이동 문을 거친다.
+            if let Some(tx) = document.as_ref().and_then(|d| d.remote_link.take()) {
+                asks.put(uri.clone(), false);
+                if user.as_bool() { let _ = tx.send(uri); }
+            } else {
+                asks.put(uri, user.as_bool() && super::popup::human(&super::popup::sense(&seat)));
+            }
             Ok(())
         })),
         &mut tok,

@@ -10,7 +10,10 @@ type Reply = { status: number; data: Record<string, unknown> };
 type ReauthCall = { cmd: string; hasMaster: boolean; submit?: (pw: string) => Promise<unknown> };
 
 function boot(first: Reply = { status: 200, data: {} }, entries: Record<string, unknown[]> = {}) {
-  const win: Record<string, unknown> = { addEventListener() {} };
+  const online: Array<() => void> = [];
+  const win: Record<string, unknown> = { addEventListener(type: string, fn: () => void) {
+    if (type === "online") online.push(fn);
+  } };
   const meta = {
     getAttribute: () => JSON.stringify({ label: "remote-x-1", gen: 1, reauth: ["approve_operation"] }),
     remove() {},
@@ -18,7 +21,9 @@ function boot(first: Reply = { status: 200, data: {} }, entries: Record<string, 
   let visibilityChanged = () => {};
   const doc = {
     querySelector: (sel: string) => (sel === 'meta[name="aynx-remote"]' ? meta : null),
-    documentElement: { lang: "ko" },
+    documentElement: { lang: "ko", append: vi.fn() },
+    body: { inert: false, style: { display: "" } },
+    createElement: () => ({ style: {}, setAttribute() {} }),
     visibilityState: "visible",
     addEventListener(type: string, fn: () => void) {
       if (type === "visibilitychange") visibilityChanged = fn;
@@ -41,7 +46,9 @@ function boot(first: Reply = { status: 200, data: {} }, entries: Record<string, 
     observe() {}
   }
   const bodies: unknown[] = [];
+  const probe = vi.fn(async () => 200);
   const fetch = vi.fn(async (_url: string, init: { body: string }) => {
+    if (_url === "/remote/gate.css") return { status: await probe() };
     bodies.push(JSON.parse(init.body));
     return { status: first.status, json: async () => first.data };
   });
@@ -76,7 +83,8 @@ function boot(first: Reply = { status: 200, data: {} }, entries: Record<string, 
     visibilityChanged();
   };
   const reports = () => sent.flatMap((frame) => typeof frame === "string" ? [JSON.parse(frame)] : []).filter((f) => f.t === "timing");
-  return { reauth, calls, bodies, mark, invoke, hello, receive, sent, reports, socket, visibility, reload: loc.reload };
+  return { reauth, calls, bodies, mark, invoke, hello, receive, sent, reports, socket, visibility, reload: loc.reload,
+    online: () => online.forEach(fn => fn()), probe, fetch, doc };
 }
 
 describe("원격 재확인 — 폴리필 reauthTicket", () => {
@@ -212,7 +220,7 @@ describe("원격 접속 계측", () => {
     expect(storage.has(key)).toBe(false);
   });
 
-  it("저장소가 막혀도 부팅 보고와 다시 읽기는 진행한다", () => {
+  it("저장소가 막혀도 부팅 보고와 다시 읽기는 진행한다", async () => {
     const blocked = () => { throw new Error("blocked"); };
     vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked });
     const t = boot();
@@ -221,7 +229,39 @@ describe("원격 접속 계측", () => {
     expect(t.reports()).toHaveLength(1);
     t.socket.close();
     t.socket.onclose();
-    vi.advanceTimersByTime(1500);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(t.reload).toHaveBeenCalledOnce();
+  });
+
+  it("연결이 끊기면 기존 내용을 가리고 관문이 돌아올 때 한 번만 다시 읽는다", async () => {
+    const t = boot();
+    t.hello();
+    const pending = t.invoke("remote_browser_watch").catch(() => "closed");
+    t.probe.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(502);
+    t.socket.close();
+    t.socket.onclose();
+    expect(await pending).toBe("closed");
+    expect(t.doc.body.inert).toBe(true);
+    expect(t.doc.body.style.display).toBe("none");
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(t.probe).toHaveBeenCalledTimes(2);
+    expect(t.reload).not.toHaveBeenCalled();
+    t.online();
+    t.online();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(t.probe).toHaveBeenCalledTimes(3);
+    expect(t.fetch).toHaveBeenCalledWith("/remote/gate.css", expect.objectContaining({ credentials: "omit", cache: "no-store" }));
+    expect(t.reload).toHaveBeenCalledOnce();
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("온라인 복귀 시 응답 없는 기존 연결을 한 번만 검사한다", async () => {
+    const t = boot();
+    t.hello();
+    t.online();
+    t.online();
+    expect(t.sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2501);
     expect(t.reload).toHaveBeenCalledOnce();
   });
 
@@ -264,7 +304,7 @@ describe("원격 접속 계측", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(t.socket.readyState).toBe(3);
     t.socket.onclose();
-    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(t.reload).toHaveBeenCalledOnce();
     expect(t.reports()).toEqual([]);
     const next = boot();
@@ -276,13 +316,13 @@ describe("원격 접속 계측", () => {
     expect(next.reports()[1].data.resume).toBeUndefined();
   });
 
-  it.each([false, true])("소켓이 끊어지면 hello 여부와 수명을 남긴다 (ready=%s)", (ready) => {
+  it.each([false, true])("소켓이 끊어지면 hello 여부와 수명을 남긴다 (ready=%s)", async (ready) => {
     const t = boot();
     if (ready) t.hello();
     vi.advanceTimersByTime(321);
     t.socket.close();
     t.socket.onclose();
-    vi.advanceTimersByTime(ready ? 1500 : 4000);
+    await vi.advanceTimersByTimeAsync(ready ? 1500 : 4000);
     expect(t.reload).toHaveBeenCalledOnce();
     expect(JSON.parse(storage.get(key)!)).toEqual({ closeReload: 1, readyBefore: Number(ready), aliveMs: 321 });
   });

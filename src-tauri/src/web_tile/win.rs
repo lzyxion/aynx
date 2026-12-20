@@ -71,6 +71,7 @@ const BG_JS: &str = r#"(() => {
 })()"#;
 
 pub(super) struct Open {
+    pub(super) tile: Option<String>,
     pub(super) owner: String,
     pub(super) id: String,
     pub(super) url: String,
@@ -405,7 +406,7 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
             s8.SetIsReputationCheckingRequired(true).map_err(com)?;
         }
         super::hook::install(sink, id, top, &page.ctl, &page.core, &page.document).map_err(com)?;
-        super::hook::watch_new_windows(&page.core, asks, Seat::Page { top, host, id: id.to_string() }).map_err(com)?;
+        super::hook::watch_new_windows(&page.core, asks, Seat::Page { top, host, id: id.to_string() }, Some(page.document.clone())).map_err(com)?;
         whiten_on_commit(&page.core, &page.ctl, page.committed.clone()).map_err(com)?;
         set_scheme(&page.core, theme).map_err(com)?;
     }
@@ -485,7 +486,7 @@ pub(super) fn top_of(webview: &Webview) -> Result<isize, String> {
 }
 
 pub(super) fn open(app: &AppHandle, req: Open) -> Result<(), String> {
-    let Open { owner, id, url, rect, theme, bg, top } = req;
+    let Open { owner, id, tile, url, rect, theme, bg, top } = req;
     if read(|t| t.contains(&id))? {
         return Err(miss_message(Miss::Exists));
     }
@@ -513,6 +514,7 @@ pub(super) fn open(app: &AppHandle, req: Open) -> Result<(), String> {
     if url::local_page(&url) {
         page.local.set(true);
     }
+    page.document.tile.replace(tile);
     page.wv.load_url(&url).map_err(|e| e.to_string())?;
     // 앱 페이지의 구멍이 아직 닫혀 있으니 뒤에 둔다 — 프런트가 칠한 뒤 앞으로 올린다.
     place(&page, to, 0)?;
@@ -545,6 +547,7 @@ pub(super) fn z(owner: &str, front: bool) -> Result<bool, String> {
 pub(super) fn sink(owner: &str, id: &str) -> Result<bool, String> {
     page(owner, id, |p| {
         p.sunk.set(true);
+        if !crate::remote::browser_view::background() { p.document.stop_cast(); }
         set_z(p, false);
         Ok(focused_page(p.top).is_some_and(|f| f == id))
     })
@@ -564,15 +567,18 @@ pub(super) fn visible(owner: &str, id: &str, visible: bool) -> Result<bool, Stri
             }
         }
         p.document.shown.set(visible);
+        p.document.hidden_at.set((!visible).then(std::time::Instant::now));
+        if !visible && !crate::remote::browser_view::background() { p.document.stop_cast(); }
         Ok::<_, String>((p.host, p.core.clone(), p.ctl.clone(), p.document.clone(), had))
     })??;
     // wry 의 set_visible(false)는 안쪽 HWND 도 숨긴다. 호스트만 숨겨야 읽을 때 컨트롤러만 켜도 그릴 수 있다.
     unsafe {
         let _ = ShowWindow(hwnd(host), if visible { SW_SHOWNA } else { SW_HIDE });
         if visible {
+            doc.clear_remote_size(&core);
             wake(&core);
             ctl.SetIsVisible(true).map_err(com)?;
-        } else if !doc.reading.get() {
+        } else if !doc.reading.get() && !doc.casting_hidden() {
             ctl.SetIsVisible(false).map_err(com)?;
         }
     }
@@ -828,7 +834,7 @@ fn wake(core: &ICoreWebView2) {
 /// 경고: 보이는 페이지(컨트롤러 `IsVisible`)에는 TrySuspend 가 `ERROR_INVALID_STATE` 로 실패한다 — 가라앉기만 한 페이지도 보이는 채다.
 pub(super) fn suspend(owner: &str, id: &str, tx: tokio::sync::oneshot::Sender<bool>) -> Result<bool, String> {
     page(owner, id, move |p| {
-        if p.inspected.get() || p.document.reading.get() || p.document.suspending.get() {
+        if p.inspected.get() || p.document.reading.get() || p.document.suspending.get() || p.document.casting_hidden() {
             return Ok(false);
         }
         // SAFETY: UI 스레드 — 페이지의 컨트롤러 · 코어.

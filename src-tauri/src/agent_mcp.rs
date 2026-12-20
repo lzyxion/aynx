@@ -263,6 +263,19 @@ fn enabled_if(servers: &[McpServer], agent: &str, capable: bool) -> Vec<McpServe
         .collect()
 }
 
+// 로컬 타일의 Aynx 서버에만 인계 대기와 마지막 화면 확인 시간을 준다.
+// 외부 MCP와 CLI 전역 설정은 바꾸지 않는다.
+const TILE_TIMEOUT_SECS: u64 = 320;
+
+pub(crate) fn tile_claude_entry(url: &str, token: &str) -> Value {
+    json!({ "type":"http", "url":url, "timeout":TILE_TIMEOUT_SECS * 1000,
+        "headers": { "Authorization":format!("Bearer {token}") } })
+}
+
+pub(crate) fn tile_codex_timeout(name: &str) -> String {
+    format!("mcp_servers.{name}.tool_timeout_sec={TILE_TIMEOUT_SECS}")
+}
+
 /// 세션 서버 토큰은 이 파일에만 들어간다.
 fn claude_config(servers: &[McpServer], sessions: Option<&SessionsServer>) -> Option<String> {
     let mut map = serde_json::Map::new();
@@ -272,8 +285,7 @@ fn claude_config(servers: &[McpServer], sessions: Option<&SessionsServer>) -> Op
     if let Some(server) = sessions {
         map.insert(
             crate::instance::mcp_name(server.dev).to_owned(),
-            json!({ "type": "http", "url": server.url(),
-                "headers": { "Authorization": format!("Bearer {}", server.token) } }),
+            tile_claude_entry(&server.url(), &server.token),
         );
     }
     if map.is_empty() {
@@ -334,6 +346,7 @@ fn codex_tokens(servers: &[McpServer], sessions: Option<&SessionsServer>) -> Vec
         for value in [
             format!("{prefix}.url='{}'", server.url()),
             format!("{prefix}.bearer_token_env_var='{}'", crate::instance::mcp_token_env(server.dev)),
+            tile_codex_timeout(crate::instance::mcp_name(server.dev)),
         ] {
             tokens.push("-c".to_owned());
             tokens.push(value);
