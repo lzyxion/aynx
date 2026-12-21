@@ -178,6 +178,7 @@ fn remote_chat_proc_round_trip_with_fake_claude() {
 
 /// CLI 가 스스로 끝나면 그 코드 그대로 · 전송로가 끊기면 `remote-lost` 와 장부 남김.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_proc_exit_code_and_lost_transport() {
     let Some((io, rec, run)) = setup("proc-exit") else { return };
     io.put_bin("fakeclaude", "#!/bin/sh\nread -r line\nexit 5\n");
@@ -236,6 +237,7 @@ fn relink(rec: &Arc<Rec>, proc: ProcId, io: &Arc<ShIo>) -> Result<Relinked, Stri
 /// 턴 중 전송로가 죽는다(중계 · CLI 는 돈다) → 떼어 둠(끝 없음 · Running) → 끊긴 동안 나머지 출력 → 길이 죽은 채면 다시 붙기 실패 →
 /// 살아나면 같은 자리에서 이어 읽어 걸친 줄 · 남은 줄이 정확히 한 번 · 턴 끝 한 번. 붙은 채 다시 붙기는 둘째 읽기를 세우지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_proc_detach_keeps_running_and_catches_up_once() {
     let Some((io, rec, run)) = setup("proc-detach") else { return };
     io.put_bin("fakeclaude", FAKE_SLOW);
@@ -288,6 +290,7 @@ fn remote_chat_proc_detach_keeps_running_and_catches_up_once() {
 
 /// 끊긴 동안 CLI 가 끝났다 → 다시 붙으면 남은 출력을 읽고 CLI 의 끝 코드로 한 번 끝낸다. 그 뒤 다시 붙기는 `Gone`.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_proc_exit_while_detached_finalizes_once_with_cli_code() {
     let Some((io, rec, run)) = setup("proc-gone-exit") else { return };
     io.put_bin(
@@ -334,6 +337,7 @@ fn remote_chat_proc_missing_run_on_reattach_is_lost() {
 
 /// 넘어갔는지 모르는 inbox 쓰기(rename 은 됐는데 실패 답) → 떼어 두고 → 다시 붙으면 넘긴 번호 뒤만 다시 올린다 — 사람 글은 정확히 한 번.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_proc_inbox_exactly_once_across_reconnect() {
     let Some((io, rec, run)) = setup("proc-inbox") else { return };
     let proc = launch(&io, &rec, &run);
@@ -366,6 +370,7 @@ fn remote_chat_proc_missing_cli_ends_with_reason() {
 /// 크기에서 따라잡음을 알린다(그 앞은 앞 주인이 이미 보인 것) → 그 뒤 남은 출력만 정확히 한 번 · 턴 끝 한 번. 다시 읽기는 stdin 을 내지 않고,
 /// 따라잡은 뒤의 사람 글은 넘어간 inbox 번호 다음에 정확히 한 번 간다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_proc_left_run_is_rejoined_from_zero_once() {
     let Some((io, rec, run)) = setup("proc-left") else { return };
     io.put_bin("fakeclaude", FAKE_SLOW);

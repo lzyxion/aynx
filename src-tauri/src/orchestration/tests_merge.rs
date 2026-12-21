@@ -53,6 +53,7 @@ fn no_merge_state(h: &H) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn clean_merge_makes_a_no_ff_commit_runs_no_hooks_and_pushes_nothing() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-clean");
@@ -110,6 +111,7 @@ fn worker_wt(h: &H, run: &str) -> String {
 
 /// 병합 때 정리 — 통합된 작업 폴더 · 트랙 브랜치를 지우고 복구용 ref(보존 · 통합)는 남긴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn merge_with_cleanup_removes_integrated_worktrees_and_keeps_recovery_refs() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-cleanup");
@@ -137,6 +139,7 @@ fn merge_with_cleanup_removes_integrated_worktrees_and_keeps_recovery_refs() {
 
 /// 병합 성공과 폴더 지우기는 따로 판정한다 — 파일이 잠겨 지우지 못해도 병합은 성공이고 남은 수를 싣는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn merge_cleanup_failure_keeps_the_merge() {
     use std::os::windows::fs::OpenOptionsExt;
     let _g = super::tests_stage4::serial();
@@ -182,6 +185,7 @@ fn merge_cleanup_failure_keeps_the_merge() {
 /// 체크아웃한 지 지난 파일이 잠기면 `git status` 는 깨끗하고 `git worktree remove` 는 등록만 지운 채 실패한다 — 등록이 사라지면 다시 시도해도
 /// 지울 수 없으니, 잠긴 동안은 등록 · 폴더를 그대로 두고 풀린 뒤의 차례가 지운다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn locked_folder_stays_registered_until_the_next_sweep() {
     use std::os::windows::fs::OpenOptionsExt;
     let _g = super::tests_stage4::serial();
@@ -217,6 +221,7 @@ fn locked_folder_stays_registered_until_the_next_sweep() {
 
 /// 자동 정리는 병합했거나 버린 앨범만 — 병합하지 않은 앨범 · 사람이 정리를 끄고 병합한 앨범은 서버가 시작할 때도 건드리지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn settle_sweep_never_touches_unmerged_or_kept_albums() {
     let _g = super::tests_stage4::serial();
     // 완료했지만 병합하지 않은 앨범
@@ -246,6 +251,7 @@ fn settle_sweep_never_touches_unmerged_or_kept_albums() {
 
 /// 버린 앨범 — 사람이 버리기 창에서 기본 고름(통합된 폴더)을 뺐으면 자동 정리도 건너뛴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn settle_sweep_respects_folders_left_out_of_discard() {
     let _g = super::tests_stage4::serial();
     let h = harness("settle-discard");
@@ -269,6 +275,7 @@ fn settle_sweep_respects_folders_left_out_of_discard() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn dirty_tree_refuses_tracked_and_paths_the_merge_would_overwrite() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-dirty");
@@ -297,6 +304,7 @@ fn dirty_tree_refuses_tracked_and_paths_the_merge_would_overwrite() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn wrong_branch_refuses_and_stays_put() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-branch");
@@ -316,6 +324,7 @@ fn wrong_branch_refuses_and_stays_put() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn expected_conflict_refuses_and_leaves_the_repo_untouched() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-conflict");
@@ -338,6 +347,7 @@ fn expected_conflict_refuses_and_leaves_the_repo_untouched() {
 
 /// 중단된 앨범의 ▶| — 내보내기 전이면 미리 보기는 내보낼 셈으로 검사하고, [병합]은 내보내기부터 한다. 병합이 막혀도 내보낸 것은 남는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn export_first_merge_exports_then_merges_and_keeps_the_export_when_refused() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-export-first");
@@ -387,6 +397,7 @@ fn export_first_merge_exports_then_merges_and_keeps_the_export_when_refused() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn moved_heads_refuse() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-moved");
@@ -416,6 +427,7 @@ fn moved_heads_refuse() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn already_contained_reads_as_merged_without_a_ledger_line() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-outside");
@@ -435,6 +447,7 @@ fn already_contained_reads_as_merged_without_a_ledger_line() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn detached_start_has_no_target_and_blocks() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-detached");
@@ -448,6 +461,7 @@ fn detached_start_has_no_target_and_blocks() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn other_identity_and_merge_in_progress_block() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-identity");
@@ -472,6 +486,7 @@ fn other_identity_and_merge_in_progress_block() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn unsupported_repo_setting_blocks_before_merge_tree() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-driver");
@@ -485,6 +500,7 @@ fn unsupported_repo_setting_blocks_before_merge_tree() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn failed_merge_reports_honestly_and_leaves_the_repo() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-fail");
@@ -506,6 +522,7 @@ fn failed_merge_reports_honestly_and_leaves_the_repo() {
 // ---------------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_merges_once_after_complete_when_every_condition_holds() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-ok");
@@ -530,6 +547,7 @@ fn auto_merge_merges_once_after_complete_when_every_condition_holds() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_off_does_nothing() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-off");
@@ -554,6 +572,7 @@ fn assert_stopped(h: &H, run: &str, before: &str, v: &Value, word: &str) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_stops_without_a_verify_command() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-noverify");
@@ -565,6 +584,7 @@ fn auto_merge_stops_without_a_verify_command() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_stops_on_a_verify_override() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-override");
@@ -587,6 +607,7 @@ fn auto_merge_stops_on_a_verify_override() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_stops_on_a_waiver() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-waived");
@@ -601,6 +622,7 @@ fn auto_merge_stops_on_a_waiver() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_reads_the_accept_rules_of_the_current_config() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-rules");
@@ -616,6 +638,7 @@ fn auto_merge_reads_the_accept_rules_of_the_current_config() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_stops_on_the_pre_merge_checks_and_a_person_finishes_it() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-dirty");
@@ -641,6 +664,7 @@ fn auto_merge_stops_on_the_pre_merge_checks_and_a_person_finishes_it() {
 
 /// 앨범이 에이전트 설정 파일을 바꿨다 — 미리보기가 목록을 싣고(사람 [병합]은 막지 않는다) 자동 병합은 멈춘다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn agent_config_files_warn_and_stop_auto_merge() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-agent-config");
@@ -662,6 +686,7 @@ fn agent_config_files_warn_and_stop_auto_merge() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_merge_stops_when_the_album_gate_fails() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-gate");
@@ -680,6 +705,7 @@ fn auto_merge_stops_when_the_album_gate_fails() {
 
 /// 장부 판정 — 내보낸 머리가 검증된 후보가 아니면([조정]으로 사람이 올린 머리) 무인으로 넣지 않는다 · 끝나지 않은 앨범 · 보류도.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn blocker_requires_a_verified_head_and_a_done_run() {
     let _g = super::tests_stage4::serial();
     let h = harness("auto-pure");
@@ -711,6 +737,7 @@ fn blocker_requires_a_verified_head_and_a_done_run() {
 
 /// 깨움 허용 목록은 그대로 — 병합 낱말은 프로듀서를 깨우지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn merge_words_do_not_wake_the_producer() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-wake");
@@ -727,6 +754,7 @@ fn merge_words_do_not_wake_the_producer() {
 
 /// **AI 에는 길이 없다** — MCP 역할 전부 목록 · 디스패치 · 미리 허용에 없고, MCP 쪽 소스에 병합 몸을 부르는 곳이 없다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn album_merge_has_no_mcp_path() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-mcp");

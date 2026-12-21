@@ -501,6 +501,7 @@ impl H {
 
 /// 두 작업자가 동시에 합류해 같은 줄을 차례로 고친다. 두 번째 커밋 뒤에 첫 보고가 와도 각자 고친 구간만 수락한다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn shared_commits_integrate_in_order_and_leave_main_untouched() {
     let (h, run, c) = harness("shared-int", vec![]);
     let main = git(&h.repo, &["rev-parse", "main"]);
@@ -551,6 +552,7 @@ fn shared_commits_integrate_in_order_and_leave_main_untouched() {
 
 /// spawn(역할) → 턴(JSONL) → `commit_changes` → `report_done` → 턴 끝(`reported`) → 판정형 → 수락 규칙 → 통합.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn e2e_fake_jsonl_spawn_commit_report_judge_rule_integrate() {
     let (h, run, c) = harness("e2e", vec![(JUDGE, 1)]);
     let t = h.task(&c, "t");
@@ -777,6 +779,7 @@ fn agy_workspace_hooks_refusal_has_its_own_word() {
 /// agy 턴 전 검사의 기준은 **Run 시작 커밋**이다 — Attempt base(수락을 담은 통합 머리 · 의존 트랙의 수락 커밋)는 다른 트랙의 AI 가 쓰고 AI 조정자가
 /// 수락한 커밋일 수 있다. 쓰기형 첫 턴 · 이어지는 턴 · 검토자 모두 같은 값을 싣는다(서버 손 `agy_workspace_gate` 가 이 칸만 본다).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn agy_workspace_base_is_the_run_start_commit() {
     let (h, run, c) = harness("agyws-base", Vec::new());
     let start = h.o.lock().runs[&run].run.integration.clone().unwrap().base_commit;
@@ -1016,6 +1019,7 @@ fn accept_rule_unmet_shape() {
 
 /// 사람이 수락하면 채우지 못한 수락 규칙을 산출물에 면제로 남긴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn human_accept_waives_rules_recorded() {
     let (h, run, c) = harness("waive", vec![(JUDGE, 1)]);
     let t = h.task(&c, "t");
@@ -1305,6 +1309,7 @@ fn worker_args_never_interactive() {
 
 /// 판 4 영속 — 헤드리스 Attempt(종류 · 역할 · blocked · 턴 · 끊김)와 Task 되돌림 수 · 산출물 면제가 파일을 왕복한다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn v3_headless_run_roundtrip() {
     let dir = scratch("v3-data");
     let (run, before) = {

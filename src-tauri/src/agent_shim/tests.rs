@@ -152,6 +152,7 @@ fn tile(claude: &[&str], codex: &[&str], no_daemon: bool) -> String {
 
 /// 앱이 띄우는 줄과 **같은 자리** — `agent_args` 의 자리 규칙 + `codex_launch` 의 `--no-daemon` 규칙으로 지은 줄을 정답으로 견준다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_places_args_like_the_app_launch() {
     let extras = ["--model", "o3"];
     let file = tile(&["--model", "opus"], &extras, true);
@@ -312,6 +313,7 @@ fn rc_shim_front_is_marked_first_and_restored_after_the_profiles() {
 /// 그래도 rc 를 다 읽은 뒤 `command -v claude` 는 심이다. export 하지 않았으면(토글 끔 — 심 파일은 남아 있다) 손대지 않는다.
 /// 셸 통합 rc 의 tmux 줄은 시험 기계의 tmux 를 건드리지 않게 뺀다. sh 가 없으면 건너뛴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_rc_puts_the_shim_back_in_front_after_the_user_profile() {
     use std::process::Command;
     if Command::new("sh").arg("-c").arg("exit 0").output().is_err() {

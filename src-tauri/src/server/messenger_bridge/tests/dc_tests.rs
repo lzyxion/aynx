@@ -282,6 +282,7 @@ fn dc(body: Value) -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_bridge_with_fake_discord() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let (fake, api, gw, server) = start_fake_dc();
@@ -423,6 +424,7 @@ fn live_bridge_with_fake_discord() {
 /// 3a 보고의 후속 — Telegram 과 Discord 가 **같은 스트림**을 함께 돌본다: 카드 → 두 채널에 단추 → 한쪽(Discord)에서 누름 → 결정 · 다른 쪽(Telegram)은
 /// `gone` 으로 바꿔 쓴다 · 늦은 누름은 "이미" · 꺼진 채널의 누름은 바꿔 쓰지 않으니 후속 글(누른 사람에게만).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_cards_on_telegram_and_discord() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let (tgf, tg_base, tg_server) = start_fake();

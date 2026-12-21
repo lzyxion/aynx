@@ -105,6 +105,7 @@ impl Drop for Env {
 /// 열기(원격 폴더 확인 · agy 거절) → 보내기(중계가 띄우고 악수 한 번 · 사람 글 한 번 · 턴 끝) → 장부(토큰 · 포트 칸 없음) → 닫기(중계 kill · 장부에서 빠짐).
 /// 끝에 끊긴 길의 닫기 — 원격 CLI 가 남을 수 있어 장부에 `killPending` · 그 호스트에 다음으로 닿는 열기가 끄고 장부에서 뺀다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_open_send_close_with_fake_relay() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -310,6 +311,7 @@ fn side_of(chat: &str, f: impl FnOnce(&super::remote::Side) -> bool) -> bool {
 /// 턴 중 끊김 → 끝내지 않고 떼어 둠(스냅숏 `detached` · 턴 그대로) · 사람 op 거절(`[remote-disconnected]`) → 자동 다시 붙기가 사람의 답을 만나면
 /// 멈춤 → 사람의 [다시 연결]: 관문 오류 그대로 → 답한 뒤 붙고 끊긴 동안의 출력으로 턴 끝. 둘째 끊김은 자동으로 붙는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_survives_link_loss_and_reconnects() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -431,6 +433,7 @@ fn run_ids(env: &Env, chat: &str) -> Vec<String> {
 /// 장부 · 스냅숏에 없음 → 끊기면 곧바로 거둠 → 다시 붙어도 꺼진 채(턴 중 보내기는 다시 띄우지 않는다) → 쉬는 때의 사람 보내기가 그 실행을 끄고
 /// 같은 대화를 새 세대 · 새 토큰으로 띄워 그 글을 정확히 한 번 넘긴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_mcp_token_revoked_on_detach_and_renewed_on_idle_send() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -504,6 +507,7 @@ fn remote_chat_tile_mcp_token_revoked_on_detach_and_renewed_on_idle_send() {
 /// Codex 토큰 흐름 — 인자에는 `-R` 주소 · 환경 변수 이름만 · 토큰은 `env` 파일(중계가 읽고 지움) → 그 프로세스 환경. 끝나면 거둔다.
 /// 원격 포워드가 없는 길은 Aynx MCP 없이(알림 `mcp-remote-forward` · 토큰 없음).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_codex_token_goes_through_env_file_only() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -547,6 +551,7 @@ fn remote_chat_tile_codex_token_goes_through_env_file_only() {
 /// (열림 여부 · 실행 id 없음) → 같은 채팅 id 의 열기가 그 실행에 **다시 붙는다**(스냅숏은 그 턴 · 악수 · 사람 글을 다시 보내지 않음 · 표지를 걷음) →
 /// 턴이 끝나도 끄지 않는다 → 다음 보내기는 같은 프로세스에 넘어간 inbox 번호 다음으로 정확히 한 번.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_left_turn_survives_server_restart() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -623,6 +628,7 @@ fn remote_chat_tile_left_turn_survives_server_restart() {
 /// 타일 하나 닫기 — 쉬는 실행은 끄고 도는 턴은 남긴다(토큰은 먼저 거둠 · 원격 표지) → 같은 채팅 id 로 다시 열면 붙고 그 실행의 Aynx MCP 는 꺼진 채 →
 /// 턴이 끝난 뒤의 사람 보내기가 같은 대화를 새 세대 · 새 토큰으로 띄워 그 글을 정확히 한 번.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_close_leaves_the_running_turn_and_renews_mcp_on_return() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -680,6 +686,7 @@ fn remote_chat_tile_close_leaves_the_running_turn_and_renews_mcp_on_return() {
 /// 아무도 돌아오지 않은 채 남긴 턴이 끝나면 중계가 CLI 를 끈다(`out` 은 남음) → 나중에 같은 채팅 id 로 열면 끝까지 다시 읽고 조용히 끝내며 장부를 정리 →
 /// 다음 보내기는 같은 대화를 resume 으로 새로 띄운다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_left_turn_ends_unattended_and_resumes_on_return() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -749,6 +756,7 @@ fn pending_ids(chat: &str) -> Vec<String> {
 /// 권한 답을 기다리는 턴도 닫기가 남긴다 → 다시 열면 비운 사이의 요청(`p2`)에만 답할 수 있고 떠나기 전에 답한 요청(`p1` — 도구가 아직 돌아 결과 줄이 없다)은
 /// 다시 묻지 않는다 → 돌아와서 한 답은 CLI 에 정확히 한 번 · 넘어간 번호 다음으로.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_permission_wait_survives_close_and_is_answered_on_return() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -797,6 +805,7 @@ fn remote_chat_tile_permission_wait_survives_close_and_is_answered_on_return() {
 /// 같은 대화를 다른 채팅 id 로 이어 연다 — 남은 실행을 그 채팅 id 가 이어받아(장부 `chat` 이 바뀌고 폴더는 처음 채팅 id 그대로) 다시 붙는다 · CLI 를 더 띄우지 않는다.
 /// 이어 여는 열기(`resume`)의 원격 대화 찾기는 SSH 세션이 있어야 해 여기서는 이어받기를 부르고 같은 채팅 id 의 열기로 붙는다 — op 몸의 배선은 소스로 본다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_same_conversation_from_another_chat_takes_over_the_left_run() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -1005,6 +1014,7 @@ fn user_texts(page: &Value) -> Vec<String> {
 /// 대화 되감기의 `done`(그리고 `rewindGen`)은 원격 기록에 표지가 적힌 **뒤** · 다시 읽은 원격 기록은 버린 갈래를 뺀다(겹침 없음) ·
 /// 되감은 뒤 덧붙은 턴도 보인다(빠짐 없음).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_claude_rewind_reads_the_remote_record() {
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();
     let Some(env) = Env::new() else { return };
@@ -1147,6 +1157,7 @@ fn remote_chat_rewind_uses_the_tile_link_only() {
 /// 메신저 다리(S8 · 사용자 결정 12-11) — 원격 채팅 타일은 다리 넣기 · 카드 답에서 빠진다(`Refusal::Remote`) · 판정 재료에는 원격 표지가 실린다.
 /// 턴 알림(`chat-tile-note`)은 원격 여부와 무관하게 나간다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn remote_chat_tile_stays_out_of_the_messenger_bridge() {
     use super::super::messenger_bridge::logic::Refusal;
     let _g = super::super::tests::live::SESSION_STATE.blocking_lock();

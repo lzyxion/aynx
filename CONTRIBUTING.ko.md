@@ -4,7 +4,7 @@
 
 ## 병합 전 검사
 
-전체 검사는 수정을 모두 마친 뒤 풀 리퀘스트를 열기 전에 한 번 실행합니다. 중간 커밋에서는 수정한 부분만 가볍게 확인하면 됩니다(`npm run check`, `cargo check`, 관련 테스트).
+전체 검사는 수정을 모두 마친 뒤 풀 리퀘스트를 열기 전에 한 번 실행합니다. 중간 커밋에서는 수정한 부분만 가볍게 확인하면 됩니다(`npm run check`, `cargo clippy --all-targets -- -D warnings`, 관련 테스트).
 
 프런트엔드를 수정했다면 다음 검사를 모두 통과해야 합니다.
 
@@ -18,6 +18,7 @@ Rust(`src-tauri/`) 코드를 수정했다면 다음 검사도 통과해야 합�
 cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 ```
 
+실제 git · 셸 · 가짜 서버 프로세스를 띄우는 느린 테스트는 기본으로 건너뜁니다. 그런 테스트가 있는 모듈을 수정했다면 `cargo test --features slow-tests <모듈>` 도 실행합니다. 전체는 CI 가 실행합니다.
 `cargo test` 출력은 파일로 저장합니다. 파이프(`| head` 등)를 사용하면 SIGPIPE로 종료됩니다.
 문서만 수정했다면 `npm run check`만 실행하면 됩니다.
 

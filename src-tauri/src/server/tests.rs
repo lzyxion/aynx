@@ -778,6 +778,7 @@ pub(in crate::server) mod live {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn hello_ping_status_shutdown_and_second_server() {
         // 서버 안의 전역(`pty::set_events` · `server::hub`)은 마지막에 뜬 서버의 것 — 서버를 띄우는 시험은 한 줄로 선다.
         let _g = SESSION_STATE.lock().await;
@@ -828,6 +829,7 @@ pub(in crate::server) mod live {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn shutdown_without_hello_is_accepted() {
         // 서버 안의 전역(`pty::set_events` · `server::hub`)은 마지막에 뜬 서버의 것 — 서버를 띄우는 시험은 한 줄로 선다.
         let _g = SESSION_STATE.lock().await;
@@ -842,6 +844,7 @@ pub(in crate::server) mod live {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn untrusted_client_is_dropped() {
         // 서버 안의 전역(`pty::set_events` · `server::hub`)은 마지막에 뜬 서버의 것 — 서버를 띄우는 시험은 한 줄로 선다.
         let _g = SESSION_STATE.lock().await;
@@ -866,6 +869,7 @@ pub(in crate::server) mod live {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn orphan_server_exits_after_idle_limit() {
         let _g = SESSION_STATE.lock().await;
         let pipe = test_pipe();
@@ -883,6 +887,7 @@ pub(in crate::server) mod live {
     /// 세션이 떨어진 채 살고(Detached · 링은 계속) → 새 연결이 붙어(attach) 끊긴 동안의 출력을 소비 오프셋부터 재생받고 →
     /// 옛 임대의 쓰기는 거부되고 → 닫는다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn local_session_survives_client_disconnect_and_reattaches() {
         let _g = SESSION_STATE.lock().await;
         use super::super::ipc::frame::{Ack, OutputHeader};
@@ -1069,6 +1074,7 @@ pub(in crate::server) mod live {
     /// `session-size-owner`) ③ 떼고 다시 붙으면 소비 오프셋부터 재생받고 ④ 주가 세션을 닫으면 시청자가 `session-viewer-ended{ended}` 를
     /// 받는다. 판 16 으로 붙은 GUI 에는 시청자 op 를 열지 않는다(`MIN` 은 그대로 — 셸 세션을 잃지 않게).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn viewers_share_a_local_session() {
         let _g = SESSION_STATE.lock().await;
         use super::super::ipc::frame::Ack;
@@ -1226,6 +1232,7 @@ pub(in crate::server) mod live {
     /// 타일의 토큰은 **서버 안에서**(SSH 열기 — ③-3b2) 뽑혀 파이프를 타지 않는다: `signal_issue` op 는 없고, 서버의 토큰 표가
     /// 뽑은 토큰은 연결이 끊겨도 산다 ⑤ 세션을 닫으면(서버가 스스로) 로컬 토큰은 401.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn signal_plane_lives_in_the_server_and_survives_client_disconnect() {
         let _g = SESSION_STATE.lock().await;
         let pipe = test_pipe();
@@ -1355,6 +1362,7 @@ pub(in crate::server) mod live {
     /// 실리고(GUI 가 실은 같은 이름은 지워진다 — 전역 토큰이 타일로 새지 않게) op `mcp_tile_token` 의 값과 같다 · 전역 토큰과 다르다 ② 그 토큰으로
     /// `/mcp` 가 통한다(조정자로 묶이지 않았으니 조율은 `not-coordinator`) ③ AI 타일이 아니면 토큰이 없다 ④ 세션을 닫으면(회수) 401 · op 는 null.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn tile_mcp_token_is_issued_by_open_and_revoked_on_close() {
         let _g = SESSION_STATE.lock().await;
         let pipe = test_pipe();
@@ -1451,6 +1459,7 @@ pub(in crate::server) mod live {
     /// 쿼리 타일 3단계 3a — **원격 타일의 신호 전용 토큰으로는 DB 도구에 닿지 않는다**: 같은 포트의 `/mcp` 는 MCP 토큰만 받는다
     /// (`tools/list` · DB 도구 호출 모두 401 — 신호 토큰만 쥔 원격 타일의 AI 는 DB 도구를 볼 수도 부를 수도 없다. 타일 토큰을 받은 원격 AI 터미널은 로컬 AI 타일과 같은 범위다).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn remote_signal_token_cannot_reach_db_tools() {
         let _g = SESSION_STATE.lock().await;
         let pipe = test_pipe();
@@ -1527,6 +1536,7 @@ pub(in crate::server) mod live {
     /// <티켓>`)·`mcp_retain` 회수 ⑤ 과도기 op 만 값을 준다 ⑥ 그 밖의 **모든 응답·서버 로그에 비밀이 없다** ⑦ 클라이언트 0 =
     /// 서버가 스스로 창 0개 잠금(relock) → 다음 연결이 풀면 같은 URL 200.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn vault_plane_lives_in_the_server_with_reason_based_ticket_policy() {
         // 서버 안의 전역(`pty::set_events` · `server::hub`)은 마지막에 뜬 서버의 것 — 서버를 띄우는 시험은 한 줄로 선다.
         let _g = SESSION_STATE.lock().await;
@@ -1679,6 +1689,7 @@ pub(in crate::server) mod live {
     /// `ssh_alias` 는 null · 포워드 검사는 서버에서(포트 0 거절) · 위임되지 않은 별칭의 `headless_open` 은 `ssh-open` 실패 ·
     /// 서버 로그에 비밀번호·명령 글자가 없다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn ssh_plane_ops_answer_without_an_ssh_server() {
         let _g = SESSION_STATE.lock().await;
         let pipe = test_pipe();
@@ -2495,6 +2506,7 @@ pub(in crate::server) mod live {
     /// 걸린 시간이 오고 **표 · 접속 기록에 아무것도 남지 않는다** · 없는 파일은 만들지 않고 실패 · 저장 검사에 걸리는 초안(상대 경로)은
     /// 거절 · `dbtest-` 머리가 아닌 열쇠는 거절 · 판 27 연결에는 열지 않는다. 로그에 경로가 없다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn db_test_connects_once_and_leaves_nothing() {
         let _g = SESSION_STATE.lock().await;
         let (dir, list, _conn) = db_fixture("db-test-PATHMARK", "Test28_saved1");
@@ -2785,6 +2797,7 @@ pub(in crate::server) mod live {
     /// 보내는 그대로 — `reap::window_ops` · `close_body`)는 DB 연결을 닫지 않고 떨어진 세션으로 남긴다 · `returned` · 열린 작업이 산다 →
     /// 메인 PC 가 보통 열기로 되찾아 커밋 ⑦ 메인 PC 창의 파괴는 지금처럼 닫는다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn db_takeover_moves_the_tile_and_remote_window_gone_keeps_it() {
         use crate::reap::{destroyed_event, window_ops, WindowOp};
         use crate::server::proxy::close_body;
@@ -2918,6 +2931,7 @@ pub(in crate::server) mod live {
     /// 다시 붙으면 같은 작업 · 문장 수 · 흐른 시계 ⑤ 방치 시계 — 경고 이벤트 → [연장] → 되돌림 이벤트(상태 조회는 시계를 늘리지 않음)
     /// ⑥ 쓰기 끄기 = 되돌린 뒤 끔 ⑦ 열린 작업을 둔 채 닫기 = 서버가 되돌림.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn db_transaction_work_lives_in_the_server() {
         let _g = SESSION_STATE.lock().await;
         let (dir, list, conn) = db_fixture("db-tx", "Test1_tx01");
@@ -3251,6 +3265,7 @@ pub(in crate::server) mod live {
     /// 조회를 보낸다 — 모두 바쁨으로 거절돼야 한다(전에는 커밋이 끝나고 쿼리가 작업 없이 자동 커밋 길로 들어갈 수 있었다). 풀어 주면 쿼리는
     /// **그 작업 안에서** 돌고(다른 연결엔 안 보임) 그 뒤 [커밋] 이 둘 다 반영한다. 스크립트도 같은 장치를 지난다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn db_tx_check_and_engine_entry_are_one_step() {
         use crate::db::table;
         let _g = SESSION_STATE.lock().await;
@@ -3453,6 +3468,7 @@ pub(in crate::server) mod live {
     /// 끊긴 뒤 DB 연결만 남은 서버는 끝나지 않고(TTL 없음), 사람이 떨어진 세션 목록에서 [닫기] 하면 고아 시계대로 끝난다(서버 끝의 남은
     /// DB 연결 닫기는 `db_connections_follow_window_and_client_lifetimes` ⑥).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn orphan_server_with_only_db_connections_exits_and_closes_them() {
         let _g = SESSION_STATE.lock().await;
         let (dir, list, conn) = db_fixture("db-orphan", "Test9_orph01");

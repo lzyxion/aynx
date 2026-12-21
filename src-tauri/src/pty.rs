@@ -898,6 +898,7 @@ mod tests {
 
     // portable-pty 0.9 의 Windows 읽기 리그레션(wezterm#6783) 확인.
     #[test]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     fn conpty_produces_readable_output() {
         // `_session` 이 드롭되면 master 가 닫혀 읽기 스레드가 먼저 끝난다.
         let spec = prepare_spawn(80, 24, None, None).expect("재료");

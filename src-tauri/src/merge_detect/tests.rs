@@ -275,6 +275,7 @@ impl Drop for Repo {
 /// 판정은 읽기만 한다(객체 · 참조가 그대로). 그리고 확인된 삭제: squash 병합은 `-d` 가 거절해도 지워지고, 병합 안 된 것 ·
 /// 체크아웃된 것은 남는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_git_squash_and_rebase_merges() {
     let Some(r) = Repo::new("judge") else { return };
     // 브랜치들 — 모두 같은 main 에서.
@@ -415,6 +416,7 @@ fn real_git_squash_and_rebase_merges() {
 
 /// 원격 스크립트를 이 PC 의 `sh` 로 돌려 로컬과 같은 답인지 — `sh` 가 없으면 건너뛴다(Windows 에서는 Git Bash).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_remote_judge_matches_local() {
     if Command::new("sh").arg("-c").arg("exit 0").output().is_err() {
         eprintln!("sh 가 없어 건너뜀");
@@ -452,6 +454,7 @@ fn real_sh_remote_judge_matches_local() {
 /// 독 배지 · 커밋 그래프의 원격 스크립트도 `cm` 을 실어 같은 답 — `sh` 가 없으면 건너뛴다. Windows(Git Bash)에서는
 /// 원격 절대 자리 규칙(`/`·`~`)에 맞춰 `C:/x` 를 `/c/x` 로 넘긴다(MSYS 가 git 인자로 되돌린다).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_remote_badge_and_graph_scripts() {
     if Command::new("sh").arg("-c").arg("exit 0").output().is_err() {
         eprintln!("sh 가 없어 건너뜀");

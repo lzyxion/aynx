@@ -204,6 +204,7 @@ fn as_refs(env: &[(String, String)]) -> Vec<(&str, &str)> {
 
 /// 진짜 `git` 이 있을 때만 — 없으면 건너뛴다(`worktree::real_git_round_trip_when_available` 와 같다).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_git_create_init_and_status_when_available() {
     if Command::new("git").arg("--version").output().is_err() {
         eprintln!("git 이 PATH 에 없어 건너뜀");

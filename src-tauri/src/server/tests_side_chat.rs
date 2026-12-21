@@ -1150,6 +1150,7 @@ mod live {
     /// 고정 허용(Aynx 읽기)은 `by: fixed` 하나(`permissionResolved` 없음) · Auto 로 바꾸면 기다리던 카드가 `auto` · Auto 여도 고정 거절 ·
     /// 새 agy 채팅은 마지막 모드. 진짜 agy 없음.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn agy_side_chat_perm_modes_with_fake_cli() {
         use super::super::chat_tile::tests::{TILE_FAKE_ENV, TILE_FAKE_TEST};
         let _g = SESSION_STATE.lock().await;
@@ -1244,6 +1245,7 @@ mod live {
     /// Claude 속도 `[unsupported]`) · 첫 턴의 `cliDefault` · `mcpStatus{init}` 사건(채팅 타일과 같은 꼴) · 다시 붙기 스냅숏 · MCP 읽기는 줄 하나를
     /// 보내고 답을 기다리는 동안 `[mcp-status-busy]` · 설정 읽기도 같은 꼴(`[cli-settings-busy]` · 답의 `SECRET` 값은 사건 · 스냅숏에 없다) · 사람이 부른 압축은 `/compact` 줄 하나(두 번째는 `[turn-running]`) · 낡은 세대 거절. 진짜 CLI 없음.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_meters_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("meters");
@@ -1354,6 +1356,7 @@ mod live {
     /// 주지 않는다) 첫 띄우기가 그 폴더에서 돈다 · 갈라 온 원본 id 는 이어 갈 대화가 아니다(새 id) · 색인에 없는 대화 · 다른 CLI 의 대화 ·
     /// 폴더가 사라진 대화 · 틀린 id 는 거절 · `resume{project}` 는 그 대화의 기록된 cwd, `project` 없는 이어 가기는 채팅 자기 폴더.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_fork_runs_in_the_recorded_cwd_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("fork");
@@ -1425,6 +1428,7 @@ mod live {
     }
 
     #[tokio::test]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_room_permission_restart_and_events() {
         use super::super::{hub, side_chat_room};
         let _g = SESSION_STATE.lock().await;
@@ -1465,6 +1469,7 @@ mod live {
 
     /// 캐릭터마다 CLI 대화 하나를 방에 저장해 서버가 다시 떠도 잇는다 — 새로 여는 때는 캐릭터 글이 바뀜 · 잇지 못함 · 잇단 실패 · [새 대화 시작]뿐.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_room_keeps_member_sessions() {
         use super::super::{hub, side_chat_room};
         let _g = SESSION_STATE.lock().await;
@@ -1564,6 +1569,7 @@ mod live {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_room_round_and_read_scope() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("room");
@@ -1717,6 +1723,7 @@ cli = "claude"
 
     /// `@all` 은 함께 시작하고 서로의 답을 보지 않는다. 최대 라운드가 멤버보다 적어도 모두 답하고, 이어지는 자동 대화는 한 갈래다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_room_all_answers_together() {
         use super::super::{hub, side_chat_room};
         let _g = SESSION_STATE.lock().await;
@@ -2118,6 +2125,7 @@ cli = "claude"
     /// 읽을 수 있는 연결) · 읽기 허용이 꺼진 타일은 그것만 `not-readable` → 연결이 바뀐 뒤 첫 글에만 앱 고정 머리글 → 닫으면 토큰 폐기(401) ·
     /// 임시 파일 지움 · 연결도 잊음. 전역 토큰의 판정은 그대로.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn side_chat_link_and_chat_token_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("link");
@@ -2296,6 +2304,7 @@ cli = "claude"
     /// 옛 끝 정리를 기다리지 않고 곧바로 다시 열어 띄운 세대는 옛 세대보다 크다(예전에는 둘 다 1 — 옛 프로세스의 늦은 끝 정리가 새 세대의
     /// 채팅 토큰을 거둘 수 있었다). 옛 끝 사건 · 새 첫 턴이 어떤 순서로 오든 끝나면: 옛 세대의 호출은 `[stale-chat]` · 옛 토큰은 401 · 새 토큰은 산다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn proc_id_never_reused_across_close_open_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("procid");
@@ -2361,6 +2370,7 @@ cli = "claude"
     /// **고아 자진 종료는 사이드 채팅을 세지 않는다**(`serve::Busy` 머리말 · DB 와 같은 근거): 산 채팅 프로세스만 남은 서버는 고아 시계대로
     /// 끝나고, 끝날 때 그 프로세스를 닫는다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn orphan_server_with_only_side_chats_exits_and_closes_them() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("orphan");

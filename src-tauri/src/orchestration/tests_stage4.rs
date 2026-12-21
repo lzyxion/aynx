@@ -194,6 +194,7 @@ fn node() -> Option<String> {
 
 /// 0b A 의 직렬화 시험 문자열 — `raw_arg` 고정 직렬화는 사람이 친 것과 같아야 한다(인자 배열 인용은 깨진다).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_cmdline_serialization() {
     let _g = serial();
     let c = crate::server::os::system_cmd().unwrap();
@@ -238,6 +239,7 @@ fn verify_cmdline_serialization() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_exit_code_kept_and_fail() {
     let _g = serial();
     let e = run("cmd /c exit 3", 30);
@@ -248,6 +250,7 @@ fn verify_exit_code_kept_and_fail() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_timeout_kills_tree() {
     let _g = serial();
     let t0 = Instant::now();
@@ -259,6 +262,7 @@ fn verify_timeout_kills_tree() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_cancel_kills_tree() {
     let _g = serial();
     let d = scratch("cancel");
@@ -274,6 +278,7 @@ fn verify_cancel_kills_tree() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_output_tail_bytes_bounded() {
     let _g = serial();
     let Some(_) = node() else { return };
@@ -295,6 +300,7 @@ fn verify_output_tail_bytes_bounded() {
 
 /// 맏이가 곧바로 끝나고 손자(ping)를 고아로 남겨도 — 잡을 끝내고 활성 0 · EOF 를 확인한 뒤에야 돌아온다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_waits_for_job_empty_and_pipe_eof() {
     let _g = serial();
     let t0 = Instant::now();
@@ -535,6 +541,7 @@ fn one_task(h: &H, r: &Path, run: &str, c: &Caller, files: &[(&str, &str, &str)]
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn auto_run_requires_confirmed_risk_and_is_marked() {
     let _g = serial();
     let h = harness();
@@ -571,6 +578,7 @@ fn auto_run_requires_confirmed_risk_and_is_marked() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn linked_accept_wait_returns_the_job_even_when_verification_needs_attention() {
     let _g = serial();
     for (tag, cmd, auto) in [("pass", "exit 0", true), ("fail", "exit 1", true), ("approve", "exit 0", false)] {
@@ -595,6 +603,7 @@ fn linked_accept_wait_returns_the_job_even_when_verification_needs_attention() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_failure_returns_task_and_reverify_is_limited() {
     let _g = serial();
     let h = harness();
@@ -628,6 +637,7 @@ fn verify_failure_returns_task_and_reverify_is_limited() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_waits_for_human_approval_by_default_and_is_bound() {
     let _g = serial();
     let h = harness();
@@ -662,6 +672,7 @@ fn verify_waits_for_human_approval_by_default_and_is_bound() {
 /// 리뷰 F6 — 후보 ref 는 Job 마다 따로: ① 취소된 계산(A)이 새 Job(B)이 후보를 세운 **뒤에** 끝나도 B 의 ref 를 덮지 않는다(자기 ref 만
 /// 쓰고 거둔다) ② 회수는 끝난 Job 의 ref 만 — 진행 중인 B 의 ref 는 그대로 → B 가 통합된다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn candidate_ref_per_job_survives_late_cancelled_compute_and_reclaim() {
     let _g = serial();
     let h = harness();
@@ -698,6 +709,7 @@ fn candidate_ref_per_job_survives_late_cancelled_compute_and_reclaim() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn approval_void_when_head_moves_and_expires() {
     let _g = serial();
     let h = harness();
@@ -733,6 +745,7 @@ fn approval_void_when_head_moves_and_expires() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn tracked_change_after_verify_is_failure_and_override_is_bound() {
     let _g = serial();
     let h = harness();
@@ -767,6 +780,7 @@ fn tracked_change_after_verify_is_failure_and_override_is_bound() {
 
 /// 리뷰 F5 — 명령이 다른 커밋을 검사하게 만들면(HEAD 이동 · 새 커밋) · index 를 바꾸면 작업 폴더가 깨끗해도 통과가 아니다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_head_move_new_commit_or_index_change_is_not_pass() {
     let _g = serial();
     for (tag, cmd) in [
@@ -787,6 +801,7 @@ fn verify_head_move_new_commit_or_index_change_is_not_pass() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn override_refused_when_head_moved() {
     let _g = serial();
     let h = harness();
@@ -813,6 +828,7 @@ fn override_refused_when_head_moved() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn symlink_outside_refuses_candidate() {
     let _g = serial();
     let h = harness();
@@ -847,6 +863,7 @@ fn symlink_outside_refuses_candidate() {
 /// 리뷰 F8 — 종료를 확인하지 못한 검증 트리는 살아 있는 자원: 새 검증이 서지 않고 · [Run 완료] · 중단 settle 이 막히며, 서버 시계가 다시
 /// 끝내고 확인하면 풀린다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn unconfirmed_verify_tree_blocks_reverify_and_run_end_until_reconfirmed() {
     let _g = serial();
     let h = harness();
@@ -892,6 +909,7 @@ fn unconfirmed_verify_tree_blocks_reverify_and_run_end_until_reconfirmed() {
 /// 리뷰 F2 — 보고가 건드리지 않은 필터 파일이 후보 트리에 있으면(통합 검사는 바뀐 경로만 본다) 검증 checkout 전에 거절하고 smudge 가
 /// 돌지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn unchanged_filter_file_refuses_verify_checkout() {
     let _g = serial();
     let h = harness();
@@ -916,6 +934,7 @@ fn unchanged_filter_file_refuses_verify_checkout() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn verify_runs_on_clean_candidate() {
     let _g = serial();
     let h = harness();
@@ -938,6 +957,7 @@ fn verify_runs_on_clean_candidate() {
 
 /// Run 중단이 검증 트리를 끝내고, 그 종료가 확인된 뒤에야 stopped.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn stop_kills_verify_tree_then_settles() {
     let _g = serial();
     let h = harness();
@@ -968,6 +988,7 @@ fn stop_kills_verify_tree_then_settles() {
 
 /// 사람 [취소] 도 검증 중이면 트리를 먼저 끝낸다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn cancel_during_verify_kills_tree() {
     let _g = serial();
     let h = harness();
@@ -993,6 +1014,7 @@ fn cancel_during_verify_kills_tree() {
 
 /// 검증이 있는 Run 에서 통과 결과 없이 올리기를 부르면 거둔다(관문이 commit_job 자신에 있다).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn commit_without_verification_is_refused() {
     let _g = serial();
     let h = harness();

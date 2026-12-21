@@ -291,6 +291,7 @@ fn sl(body: Value) -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_bridge_with_fake_slack() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let (fake, api, server) = start_fake_sl();
@@ -471,6 +472,7 @@ fn live_bridge_with_fake_slack() {
 /// Telegram 과 Slack 이 **같은 스트림**을 함께 돌본다: 카드 → 두 채널에 단추 → Slack 에서 먼저 누름 → 결정 · Telegram 통은 `gone` 으로 바꿔 쓴다 ·
 /// 늦은 Telegram 누름은 "이미" · 꺼진 Slack 의 누름은 바꿔 쓰지 않으니 누른 사람에게만 보이는 글(`chat.postEphemeral`).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_cards_on_telegram_and_slack() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let (tgf, tg_base, tg_server) = start_fake();

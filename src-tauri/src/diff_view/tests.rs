@@ -500,6 +500,7 @@ fn remote_commands_quote_and_stay_read_only() {
 
 /// 진짜 git 왕복 — `git` 이 PATH 에 없으면 건너뛴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_git_diff_round_trip() {
     if Command::new("git").arg("--version").output().is_err() {
         eprintln!("git 이 PATH 에 없어 건너뜀");

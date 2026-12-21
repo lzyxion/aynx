@@ -321,6 +321,7 @@ pub(super) fn stop_settled(h: &H, run: &str) {
 
 /// 10절 6단계 검증 칸 — 끝에서 끝(가짜 작업자 셋: 깨끗 · 충돌 · 검증 실패).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn end_to_end_three_fake_workers_then_cleanup() {
     let _g = super::tests_stage4::serial();
     let h = harness("e2e");
@@ -426,6 +427,7 @@ fn end_to_end_three_fake_workers_then_cleanup() {
 
 /// 예상 밖 변경은 지우지 않고 남긴다 — `tempPending` · 알림 `cleanup-pending` · 끝난 Run 의 보류 표시 → [그래도 지우기].
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn server_temp_kept_on_unexpected_change_then_discarded() {
     let _g = super::tests_stage4::serial();
     let h = harness("kept");
@@ -464,6 +466,7 @@ fn server_temp_kept_on_unexpected_change_then_discarded() {
 /// 재시작 뒤 재정리 — orphaned 가 된 Run 의 검증 자리 · 장부에 없는 검토 자리(곁 파일 `role: review`) · 서버 데이터의 빈 검토 cwd 를
 /// 서버 시계가 정리한다. 남긴 자리가 있는 orphaned 는 [보관] 거절 → [그래도 지우기] · [정리] 뒤 보관된다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn server_temp_recleaned_after_restart() {
     let _g = super::tests_stage4::serial();
     let h = harness("restart");
@@ -521,6 +524,7 @@ fn server_temp_recleaned_after_restart() {
 
 /// 정션이 든 자리를 정리해도 정션 대상은 무사하다 — 자동 폐기(보존 폴더 안의 정션) · [그래도 지우기](추적 안 된 정션) 둘 다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn junction_inside_server_temp_keeps_target_intact() {
     let _g = super::tests_stage4::serial();
     let h = harness("junction");
@@ -555,6 +559,7 @@ fn junction_inside_server_temp_keeps_target_intact() {
 
 /// 살아 있는 Run 은 서버 임시 자리를 건드리지 않는다(서버 시계도) · [정리] 재료 거절 · 쓰는 중(검증 트리 종료 미확인)이면 남긴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_run_untouched_and_busy_place_kept() {
     let _g = super::tests_stage4::serial();
     let h = harness("live");
@@ -577,6 +582,7 @@ fn live_run_untouched_and_busy_place_kept() {
 /// 리뷰 F4 — 최상위 정션(검증 임시 자리가 같은 작업 폴더 안의 사람 폴더를 가리킴)은 **링크만** 걷고 대상은 무사하다 · 곁 파일 소유 줄이
 /// 없는 예상 이름 폴더(검증이 돈 적 없는 Run)는 정리 대상이 아니다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn top_level_junction_unlinked_and_unowned_folder_untouched() {
     let _g = super::tests_stage4::serial();
     let h = harness("toplink");
@@ -670,6 +676,7 @@ fn shared_worktree_waits_for_every_writer_and_clears_all_references() {
 /// 통합된 보고 커밋이면 지우고, 반려 Task 의 브랜치는 남긴다(worktree 는 지움 · `failed` 아님 · `branchKept: unmerged`). 같은 정리에서
 /// 그 보존 ref 를 지우면 브랜치를 남긴다(`preserve-ref-removed`).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn cleanup_delete_branches_keeps_unmerged_without_failing() {
     let _g = super::tests_stage4::serial();
     let h = harness("branches");
@@ -718,6 +725,7 @@ fn cleanup_delete_branches_keeps_unmerged_without_failing() {
 /// E2E 10-16 #10 — 사람이 [정리]로 지운 통합 ref 의 부재는 재시작 복구 · 내보내기가 보류하지 않는다(장부 `workRefRemoved`). 정리 없이 사라진
 /// 통합 ref 는 지금처럼 `integration-diverged`. 완료 증거 · 보존 ref(`done` · `accepted`)를 정리로 지운 뒤에도 재시작에 보류가 없다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn restart_after_cleanup_removed_int_is_not_diverged() {
     let _g = super::tests_stage4::serial();
     let h = harness("intgone");
@@ -755,6 +763,7 @@ fn restart_after_cleanup_removed_int_is_not_diverged() {
 
 /// E2E 10-16 #6 — 중단된 Run 의 보고된(열린) Task worktree 는 [정리]에서 고를 수 있다(`task-open` 아님) · 기본 해제 · 고르면 지운다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn stopped_run_open_task_worktree_is_pickable() {
     let _g = super::tests_stage4::serial();
     let h = harness("opentask");
@@ -778,6 +787,7 @@ fn stopped_run_open_task_worktree_is_pickable() {
 /// 개명 전 뿌리(`refs/<옛 이름>/orch/…` — 여기서는 이름 모를 `refs/oldroot/orch/`, docs/log/2026-10-22-rename-aynx.md)로 선 Run 의 [정리]: 저장된 통합 ref 의 뿌리를
 /// 따라 옛 머리를 훑어 목록에 싣고, 고른 옛 ref(통합 · 완료 증거 · 보존)를 지운다. 새 뿌리에는 아무것도 없다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn cleanup_reads_and_removes_legacy_root_refs() {
     let _g = super::tests_stage4::serial();
     let h = harness("legacyroot");

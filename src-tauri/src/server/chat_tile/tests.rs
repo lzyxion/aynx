@@ -1523,6 +1523,7 @@ mod live {
     /// open → subscribe → send(띄움) → 흐름 · 권한 카드 · 사람의 허용 · 옛 세대 거절 · 끊기 · 모델/강도 → close → `[session-gone]`. 실행 인자 ·
     /// cwd · stdin 의 사람 글 · 토큰(임시 `--mcp-config` 에만 · 닫으면 401) · 장부 link → 닫기에 release. 진짜 CLI 없음.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_fake_cli_roundtrip() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("round");
@@ -1728,6 +1729,7 @@ mod live {
     /// `set_home` 뒤엔 옛 창 파괴에 남는다 · [모든 세션 종료] · 리로드(`detach_window{chatTileSubs}`) · 연결 끊김은 닫지 않고 TTL — 쉬는 항목은
     /// 닫히고, 도는 턴은 끝까지, 권한 대기는 TTL 에 닫힌다 · 구독 없이 열린 항목도 TTL 이 거둔다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_window_lifetime() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("life");
@@ -1852,6 +1854,7 @@ mod live {
 
     /// 압축 op — 띄운 프로세스에만 사용자 줄 `/compact` 하나 · 턴 중이면 `[turn-running]` · Claude 의 스킬 몸은 `[unsupported]`(줄 없음).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_compact_live_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("compact");
@@ -1900,6 +1903,7 @@ mod live {
 
     /// 대화가 선 항목 · 프로세스 없음 → 미리 보기가 그 대화를 `--resume` 으로 띄운다(사람 글 줄 없음 · 답 `epoch` = 새 세대) · 실행은 띄우지 않는다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_rewind_preview_may_resume() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("rewind-resume");
@@ -1959,6 +1963,7 @@ mod live {
     /// 권한 카드가 떠 있거나 턴이 돌면 `[turn-running]`(CLI 는 그때도 되감는다) · 기준점 · 마지막 사람 말은 기록 파일에서 · 프로세스가 없으면 실행은
     /// `[not-started]` · 미리 보기는 같은 대화를 사람 글 없이 resume 으로 띄운다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_rewind_needs_preview() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("rewind");
@@ -2096,6 +2101,7 @@ mod live {
     /// Claude 대화 되감기의 `done` 은 CLI 가 기록에 표지를 쓴 **뒤에** 닿는다(그때 `rewindGen` 도) · 표지가 오지 않으면 상한 뒤에 그래도 닿는다 ·
     /// 잡아 둔 동안 뒤 사건이 오면 그 앞에 번호 순서대로 낸다 · 그동안 CLI 에 더 보내는 줄은 없다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_rewind_done_waits_for_the_record_mark() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("rewind-mark");
@@ -2301,6 +2307,7 @@ mod live {
     /// `[already-passed]` · 끊기에 버려진 글은 쥠으로 되돌아가 새 턴으로 **한 번** 다시 간다 · 압축 턴 중의 글은 서버가 쥔다(`held` · stdin 없음) ·
     /// 쥔 글 취소 · 옛 세대 거절 · 그 턴이 끝나면 보낸 순서로 한 번 · CLI 가 끝나면 남은 글은 `userDropped{exited}`(글과 함께) · 스냅숏 `queued` · `steer`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_steer_codex_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("steer-codex");
@@ -2393,6 +2400,7 @@ mod live {
     /// Claude 턴 중 보내기 — 도는 턴에 끼움(사람 줄에 `uuid` · 재생으로 읽힘) · 압축 중에는 서버가 쥐고 압축이 끝난 뒤 새 턴으로 한 번 ·
     /// 실행 인자에 `--replay-user-messages`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_steer_claude_with_fake_cli() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("steer-claude");
@@ -2462,6 +2470,7 @@ mod live {
     /// 답을 기다리는 동안 `[mcp-status-busy]` · 표 · 값 없음) · 목표(정하기 → 사람 글 없는 턴 · [중지] = 끊기 + 멈춤 · 이어 하기 · 지우기 ·
     /// 프로세스 없으면 멈춤 · 지우기는 `[not-started]` · 이어 하기는 같은 대화를 띄움 · 다시 띄우면 MCP 줄은 `stale`).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     async fn chat_tile_codex_review_goal_tier_mcp() {
         let _g = SESSION_STATE.lock().await;
         let root = scratch("codex7");

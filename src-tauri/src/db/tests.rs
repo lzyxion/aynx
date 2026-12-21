@@ -2640,6 +2640,7 @@ mod tx_unit {
     /// Codex 검토 반영 1 — 작업 안 스크립트의 **마지막** 문장이 도는 중 취소가 와도(엔진이 끊지 못해 성공으로 끝남) 세이브포인트를 풀기
     /// 직전에 다시 보고 그 실행을 통째로 되돌린다(앞 INSERT 가 남지 않는다).
     #[test]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     fn sqlite_script_cancel_during_last_statement_leaves_nothing() {
         use crate::db::script::{self, Ctl, End, ScriptMode};
         use std::sync::atomic::{AtomicBool, Ordering};

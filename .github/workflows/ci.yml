@@ -63,9 +63,10 @@ jobs:
       - run: npm run check:bundle
 
       # tauri 의 generate_context! 가 build/ 를 싣는다 — 프런트 빌드 뒤에 돈다.
+      # 로컬 게이트가 건너뛰는 느린 테스트(실제 git · sh · 가짜 서버)까지 여기서 전부 돈다.
       - name: cargo test
         working-directory: src-tauri
-        run: cargo test --locked
+        run: cargo test --locked --features slow-tests
       - name: cargo clippy
         working-directory: src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings

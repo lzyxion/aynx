@@ -360,6 +360,7 @@ fn has(hay: &[u8], needle: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn text_conflict_resolver_end_to_end() {
     let h = harness();
     let r = repo("e2e", false, None);
@@ -432,6 +433,7 @@ fn text_conflict_resolver_end_to_end() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn report_refused_when_markers_committed_outside_commit_changes() {
     // 해결자가 commit_changes 밖에서(자기 git 으로) 표식째 커밋해도 보고가 거절한다.
     let h = harness();
@@ -449,6 +451,7 @@ fn report_refused_when_markers_committed_outside_commit_changes() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn crlf_markers_detected() {
     let h = harness();
     let r = repo("crlf", true, None);
@@ -476,6 +479,7 @@ fn crlf_markers_detected() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn marker_size_attribute_followed() {
     let h = harness();
     let r = repo("msize", false, Some("*.txt conflict-marker-size=12\n"));
@@ -491,6 +495,7 @@ fn marker_size_attribute_followed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn binary_conflict_needs_human_and_refuses_resolver() {
     let h = harness();
     let r = repo("bin", false, None);
@@ -521,6 +526,7 @@ fn binary_conflict_needs_human_and_refuses_resolver() {
 
 /// E2E 10-16 #7a — 충돌이 뜻을 잃는 전이(반려 · 취소)에서 충돌 기록을 걷는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn conflict_info_cleared_on_reject_and_cancel() {
     let h = harness();
     // 반려(사람 — 충돌 상태에서).
@@ -543,6 +549,7 @@ fn conflict_info_cleared_on_reject_and_cancel() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn integration_head_moves_during_resolution_clean() {
     let h = harness();
     let r = repo("moveclean", false, None);
@@ -567,6 +574,7 @@ fn integration_head_moves_during_resolution_clean() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn integration_head_moves_during_resolution_conflicts_again() {
     let h = harness();
     let r = repo("moveagain", false, None);

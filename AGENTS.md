@@ -23,7 +23,8 @@
 ## 병합 전 게이트 (필수)
 
 **전체 게이트는 구현이 다 끝난 뒤 한 번 돌린다** — 수정이나 중간 커밋마다 돌리지 않는다. 구현 중에는 건드린 쪽의 가벼운 확인만 한다:
-프런트는 `npm run check` 와 관련 vitest 파일, Rust 는 `cargo check` 와 `cargo test <고친 모듈>`.
+프런트는 `npm run check` 와 관련 vitest 파일, Rust 는 `cargo check` 대신 게이트와 **글자까지 같은** `cargo clippy --all-targets -- -D warnings`
+와 `cargo test <고친 모듈>`. clippy 는 `check` 결과를 다시 쓰지 못한다 — 구현 중에 같은 명령을 돌려 두어야 게이트의 clippy 가 몇 초로 끝난다.
 
 프런트를 건드렸으면 다섯 다 통과해야 병합한다(`check:bundle` 은 `build` 가 만든 번들을 읽으니 그 뒤에 둔다):
 
@@ -37,10 +38,14 @@ Rust(`src-tauri/`)를 건드렸으면 추가로:
 cd src-tauri && cargo test && cargo clippy --all-targets -- -D warnings
 ```
 
+- 프런트 · Rust 게이트는 서로 기다릴 것이 없다 — 둘 다 건드렸으면 **동시에** 돌리고 출력은 각자 파일로 받는다.
+- **느린 테스트**(실제 git · sh · 가짜 서버 프로세스를 띄우는 것 — `cfg_attr(not(feature = "slow-tests"), ignore)`)는 위 게이트에서 빠진다.
+  그런 테스트가 있는 모듈을 고쳤으면 그 모듈만 `cargo test --features slow-tests <모듈>` 로 더 돌린다(feature 가 달라 크레이트를 한 번 더
+  컴파일한다). 전체는 CI 가 돌린다. 새 테스트가 프로세스를 띄우면 같은 속성을 붙인다.
 - 통과한 뒤 코드를 또 고쳤거나 main 위로 rebase 해 코드가 달라졌으면 **바뀐 쪽만** 다시 돌린다. 스쿼시한 내용이 통과한 브랜치와 같으면
   (`git diff --cached --quiet <작업 브랜치>`) 다시 돌리지 않는다.
-- 볼트 · 승인 · 세션 서버처럼 여러 모듈에 걸리는 Rust 변경은 큰 단계가 끝날 때 전체 `cargo test` 를 한 번 더 돌린다.
-- CI 는 main 에 push 한 **뒤에** 돈다 — 로컬 게이트를 CI 에 미루지 않는다.
+- 볼트 · 승인 · 세션 서버처럼 여러 모듈에 걸리는 Rust 변경은 큰 단계가 끝날 때 `cargo test --features slow-tests` 전체를 한 번 돌린다.
+- CI 는 main 에 push 한 **뒤에** 돈다 — 고치지 않은 모듈의 느린 테스트 말고는 로컬 게이트를 CI 에 미루지 않는다.
 - `cargo test` 출력을 파이프(`| head` 등)로 받으면 **SIGPIPE** 로 죽는다 — 출력은 **파일로** 받는다.
 - 문서 전용 변경이면 `npm run check` 한 번으로 충분하다.
 - 릴리스: 버전은 `package.json` · `tauri.conf.json` · `Cargo.toml`(과 잠금 파일)을 함께 올리고, 노트를 **태그 전에 `CHANGELOG.md` 의

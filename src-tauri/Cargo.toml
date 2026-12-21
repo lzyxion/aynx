@@ -66,6 +66,11 @@ opt-level = 3
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# 실제 git · sh · 가짜 서버 프로세스를 띄우는 느린 테스트(`cfg_attr(not(feature = "slow-tests"), ignore)`)를 켠다.
+# 로컬 게이트는 끄고 돌리고(고친 모듈의 것만 켜서), 전체는 CI 가 켜고 돌린다 — 테스트 시간의 9할이 이 묶음이다.
+[features]
+slow-tests = []
+
 [dependencies]
 # image-png — 설정에서 고른 캐릭터 앱 아이콘(내장 PNG)을 `Image::from_bytes` 로 풀어 창에 건다
 # (`app_icon.rs`, docs/log/2026-10-04-app-icon-switch.md). `image` 크레이트(png 포함)는 이미

@@ -539,6 +539,7 @@ fn remote_sidecar_lines_carry_created_by_app_per_host() {
 /// 진짜 `git` 이 있을 때만 — 없으면 건너뛴다(CI·새 PC). 임시 저장소 하나에 만들기·목록·제거와
 /// 브랜치 갈래 셋(지움 · 먼저 있던 것 · 병합 안 됨)과 거절(더러운 워크트리).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_git_round_trip_when_available() {
     let probe = Command::new("git").arg("--version").output();
     if probe.is_err() {

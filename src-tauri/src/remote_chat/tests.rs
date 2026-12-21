@@ -562,6 +562,7 @@ fn remote_chat_inbox_exactly_once() {
 
 /// TERM 은 그룹째(손주 `sleep` 까지) · TERM 을 무시하면 5초 뒤 KILL · 어느 쪽이든 `exit` 이 남는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_kill_ends_the_group_and_writes_exit() {
     let Some(h) = Home::new("kill") else { return };
     let plain = rd(3);
@@ -594,6 +595,7 @@ fn real_sh_kill_ends_the_group_and_writes_exit() {
 
 /// 못 찾은 CLI · 없는 위치는 끝 코드로 · 로그인 셸 PATH 에만 있는 CLI 도 찾음 · 절대 경로 · 중계가 이름을 다시 검사.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_start_failures_and_login_shell_lookup() {
     let Some(h) = Home::new("lookup") else { return };
     let r = rd(5);
@@ -645,6 +647,7 @@ fn real_sh_start_failures_and_login_shell_lookup() {
 
 /// 끝난 지 24시간 · 죽은 채 하루 · 산 실행은 lease 7일 — 우리 이름 모양만 · 아는 파일만 지우고 모르는 파일이 있으면 폴더를 남긴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_gc_rules() {
     let Some(h) = Home::new("gc") else { return };
     let mk = |chat: &str, run: &str, files: &[&str]| -> String {
@@ -726,6 +729,7 @@ exit 3
 /// S9 — 앱이 남긴 턴(`leave` · 표지 `orphan`)은 그 뒤의 끝 줄에서만 끈다: 표지 앞의 끝 줄 · 반쯤 쓴 끝 줄 · 끝이 아닌 줄(`tool_result` · 안쪽 칸) ·
 /// Codex 하위 스레드의 끝으로는 끄지 않는다 · 꺼지면 `stopped`(상태 `left=2`). 다시 읽는 `attach` 는 표지를 걷는다(그 뒤로는 끝 줄에도 돈다).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_leave_stops_the_left_turn_at_its_end_line() {
     let Some(h) = Home::new("leave") else { return };
     std::fs::write(h.path("bin/emitter"), EMITTER).unwrap();

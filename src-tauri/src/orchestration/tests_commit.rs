@@ -287,6 +287,7 @@ fn commit_changes_only_own_worktree_and_branch() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn commit_changes_ignores_request_paths_outside() {
     let e = env("outside");
     let (_a, w, p, b) = worker(&e, "x");
@@ -359,6 +360,7 @@ fn commit_changes_rejects_configured_filters() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn commit_changes_uses_temp_index_and_cas() {
     let e = env("cas");
     let (att, w, p, b) = worker(&e, "c");
@@ -567,6 +569,7 @@ fn report_without_changes_is_marked_and_branch_switch_is_mismatch() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn commit_rejections_are_recorded_and_human_ones_notify_once() {
     let e = env("reject");
     let (att, w, p, b) = worker(&e, "r");

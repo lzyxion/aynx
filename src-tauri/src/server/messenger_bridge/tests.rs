@@ -1157,6 +1157,7 @@ fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
 static LIVE: Mutex<()> = Mutex::new(());
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_bridge_with_fake_telegram() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let (fake, base, server) = start_fake();
@@ -1480,6 +1481,7 @@ fn standing(stream: &str) -> usize {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_card_buttons_with_fake_telegram() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let (fake, base, server) = start_fake();
@@ -1735,6 +1737,7 @@ fn wait_long(what: &str, mut f: impl FnMut() -> bool) {
 /// 다리 턴이 아닌 턴의 권한 알림에 단추 → [거절] · 타일이 닫히면 남은 통은 "타일이 닫혔습니다" · 거절한 글은 CLI 에 닿지 않는다.
 #[cfg(windows)]
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn live_chat_tile_bridge_with_fake_telegram() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let _s = crate::server::tests::live::SESSION_STATE.blocking_lock();
@@ -1926,6 +1929,7 @@ fn live_chat_tile_bridge_with_fake_telegram() {
 /// 아니면 `None`. 서버가 아는 값만 쓴다(프런트가 알린 이름표 `labels` 는 보지 않는다).
 #[cfg(windows)]
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn chat_label_is_the_bridge_label() {
     let _one = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     let _s = crate::server::tests::live::SESSION_STATE.blocking_lock();

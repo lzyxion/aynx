@@ -311,6 +311,7 @@ fn start_creates_integration_ref_at_head() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn two_workers_integrate_two_squash_commits() {
     let h = harness();
     let r = repo("two");
@@ -359,6 +360,7 @@ fn two_workers_integrate_two_squash_commits() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn same_line_conflict_records_structure() {
     let h = harness();
     let r = repo("conflict");
@@ -468,6 +470,7 @@ fn flip_after_integration_refused() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn new_attempt_bases_on_integration_head_and_base_arg_refused() {
     let h = harness();
     let r = repo("base");
@@ -702,6 +705,7 @@ fn external_ref_change_holds_then_revert_reconciles() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn reconcile_accept_needs_confirmation_and_moves_expected_head() {
     let h = harness();
     let r = repo("acceptmove");
@@ -730,6 +734,7 @@ fn reconcile_accept_needs_confirmation_and_moves_expected_head() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn export_refuses_checked_out_and_human_moved_branch() {
     let h = harness();
     let r = repo("export");

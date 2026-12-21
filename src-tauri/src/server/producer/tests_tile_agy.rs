@@ -147,6 +147,7 @@ fn wait_status(pc: &str, want: crate::server::chat_proc::Status) {
 /// agy 채팅 타일의 `/swarm` — 그 대화에서 `session/fork{cwd: P}` 로 갈라 온 프로듀서 · 앱 에이전트 · 앱 소유 로그 · 지침 `_meta` ·
 /// 난수 꼬리 Aynx 서버 하나 · 칩 `acceptEdits` → edits · 권한 요청은 카드 없이(명령 거절 · Aynx 미리 허용) · 닫으면 P 와 로그가 사라진다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn tile_album_agy_producer() {
     let _serial = SERIAL.blocking_lock();
     let h = H::new("tile-agy");
@@ -272,6 +273,7 @@ fn tile_album_agy_agent_not_applied() {
 
 /// 앨범이 끝나 프로세스가 닫히면 채팅이 표에 남아도 P 를 지운다 — agy worker 가 pid 꼬리를 붙여 쓴 로그(계정 이메일)까지.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn tile_album_agy_album_end_clears_folder() {
     let _serial = SERIAL.blocking_lock();
     let h = H::new("tile-agy-end");
@@ -295,6 +297,7 @@ fn tile_album_agy_album_end_clears_folder() {
 
 /// 앨범이 끝날 때 프로세스가 이미 스스로 끝나 있었어도(`exited` — 앱이 닫지 않음) P 를 지운다 — 실기 5 에서 `agy-2.log` 가 남았다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn tile_album_agy_folder_cleared_when_process_ended_first() {
     let _serial = SERIAL.blocking_lock();
     let h = H::new("tile-agy-self-exit");

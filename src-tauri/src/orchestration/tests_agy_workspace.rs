@@ -134,6 +134,7 @@ fn committed_modified_and_deleted_are_changes() {
 /// 기준은 Run 시작 커밋 — 트랙 A 의 작업자가 커밋하고 조정자가 수락해 통합 머리 · 의존 트랙의 수락 커밋에 실린 `.agents/hooks.json` 은
 /// 그 커밋에서 새 worktree 를 만든 트랙 B 에서도 다름이다(Attempt base 와 비교하면 통과해 버린다 — 그 길을 막는 시험).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn accepted_config_of_another_track_is_a_change_against_the_start_commit() {
     let (root, wt_a, start) = setup("accepted");
     write(&wt_a, ".agents/hooks.json", "{\"worker\": \"A\"}\n");
@@ -208,6 +209,7 @@ fn junction_is_one_changed_entry() {
 /// 시작 커밋에 훅이 있으면 다름이 없어도 막는다(`agy-workspace-hooks`) — 폴더 바로 아래 · 플러그인 루트 · plugins.json 이 가리키는 폴더 밖 플러그인 ·
 /// 대소문자 다른 이름. 훅 아닌 설정(`mcp_config.json`)만 있는 시작 커밋은 막지 않는다(`clean_worktree_and_base_config_pass`).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn hooks_in_the_start_commit_block_even_when_unchanged() {
     for (tag, rel) in [
         ("h-root", ".agents/hooks.json"),
@@ -235,6 +237,7 @@ fn hooks_in_the_start_commit_block_even_when_unchanged() {
 
 /// 시작 커밋의 plugins.json 이 가리키는 폴더 밖 플러그인 폴더 — 추적 안 됨 · ignore 됨 · 내용 바꿈 · 지움 · 커밋 · assume-unchanged 모두 다름.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn plugins_json_external_dir_changes_are_caught() {
     let base_files = [
         (".agents/plugins.json", r#"{"entries": [{"path": "ext/plugins", "exclude": ["old"]}]}"#),
@@ -271,6 +274,7 @@ fn plugins_json_external_dir_changes_are_caught() {
 
 /// skills.json 의 inherits 를 따라 읽는다 — 물려받은 파일 자체 · 그 파일의 entries 가 가리키는 폴더 · 시작 커밋에 없던 물려받을 파일을 새로 만든 것 모두 다름.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn skills_json_and_transitive_inherits_are_caught() {
     let base_files = [
         (".agents/skills.json", r#"{"inherits": [{"path": "shared/s1.json"}, {"path": "shared/opt.json"}]}"#),
@@ -297,6 +301,7 @@ fn skills_json_and_transitive_inherits_are_caught() {
 
 /// 상대 경로는 두 기준 모두 — 선언한 폴더의 부모(`pkg/web/p`)와 저장소 루트(`p`).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn subdir_manifest_checks_both_local_and_repo_root_candidates() {
     let base_files = [("pkg/web/.agents/plugins.json", r#"{"entries": [{"path": "p"}]}"#), ("pkg/web/p/a/plugin.json", "{}"), ("p/a/plugin.json", "{}")];
     for (tag, rel) in [("both-local", "pkg/web/p/a/mcp_config.json"), ("both-root", "p/a/mcp_config.json")] {
@@ -313,6 +318,7 @@ fn subdir_manifest_checks_both_local_and_repo_root_candidates() {
 
 /// 꼴이 어긋나거나 밖 · 루트를 가리키는 목록 파일은 검사 실패(fail-closed) — 디스크 것 · 시작 커밋 것 모두.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn malformed_or_escaping_manifests_fail_closed() {
     let big = format!(r#"{{"entries": [], "$schema": "{}"}}"#, "x".repeat(300 * 1024));
     let bad = [
@@ -360,6 +366,7 @@ fn malformed_or_escaping_manifests_fail_closed() {
 
 /// 물려받기 순환은 끝난다 — 그대로면 통과, 고치면 다름.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn inherits_cycle_terminates_without_error() {
     let base_files = [
         (".agents/plugins.json", r#"{"inherits": [{"path": "shared/a.json"}]}"#),
@@ -411,6 +418,7 @@ fn links_in_manifest_paths_fail_closed() {
 /// Windows — 시작 커밋의 대소문자(`Tools/Plugins`)와 목록 파일의 글자(`tools/plugins`)가 달라도 같은 자리다.
 #[cfg(windows)]
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn base_case_mismatch_on_windows() {
     let (root, wt, base) = repo_with("case", &[(".agents/plugins.json", r#"{"entries": [{"path": "tools/plugins"}]}"#), ("Tools/Plugins/p/plugin.json", "{}")]);
     assert_eq!(findings(&wt, &base), Findings::default());

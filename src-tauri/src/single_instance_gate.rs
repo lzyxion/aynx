@@ -62,6 +62,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
     fn second_caller_waits_then_proceeds_when_no_window_appears() {
         let id = format!("aynx-gate-test-{}", std::process::id());
         let t = Instant::now();

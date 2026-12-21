@@ -1144,6 +1144,7 @@ fn agent_tile_file(dir: &Path) -> std::path::PathBuf {
 /// pwsh·powershell 이 없는 기계에서는 건너뛴다(위 OSC 7 실기와 같은 규칙).
 #[cfg(windows)]
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn powershell_agent_wrapper_inserts_tile_words_and_no_daemon() {
     let dir = std::env::temp_dir().join(format!("aynx-ps-agent-{}", std::process::id()));
     if std::fs::create_dir_all(&dir).is_err() {

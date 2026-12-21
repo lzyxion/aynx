@@ -57,6 +57,7 @@ impl WorkerLauncher for CountingLauncher {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn archive_refuses_a_live_album() {
     let _g = super::tests_stage4::serial();
     let h = harness("live");
@@ -72,6 +73,7 @@ fn archive_refuses_a_live_album() {
 
 /// 남은 작업자 worktree 는 서버가 거절한다 — 요약 · 상세의 재료와 같은 판정이고 [정리] 뒤에 된다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn archive_refuses_left_worktrees_until_cleaned() {
     let _g = super::tests_stage4::serial();
     let h = harness("wtleft");
@@ -93,6 +95,7 @@ fn archive_refuses_left_worktrees_until_cleaned() {
 
 /// 예상 밖 변경으로 남긴 서버 임시 자리는 보관을 막는다(`cleanup-pending` 그대로) — [그래도 지우기] 뒤에 된다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn archive_refuses_kept_server_temp() {
     let _g = super::tests_stage4::serial();
     let h = harness("tempkept");
@@ -111,6 +114,7 @@ fn archive_refuses_kept_server_temp() {
 
 /// 보관 → 목록 → 복원 왕복 — 기록 · ref 는 그대로이고 복원은 끝난 기록으로만 돌아온다(프로세스 · 토큰 · 묶음 없음 · 재실행 없음).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn archive_list_restore_round_trip() {
     let _g = super::tests_stage4::serial();
     let h = harness("roundtrip");
@@ -161,6 +165,7 @@ fn archive_list_restore_round_trip() {
 
 /// orphaned 도 같은 보관이고(옛 [닫기]) 복원은 재시작 규칙과 같은 결과다. 보관한 앨범은 재시작해도 라이브러리로 돌아오지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn orphaned_archive_restores_like_a_restart_and_stays_archived_across_restarts() {
     let _g = super::tests_stage4::serial();
     let h = harness("orphan");
@@ -204,6 +209,7 @@ fn orphaned_archive_restores_like_a_restart_and_stays_archived_across_restarts()
 
 /// 영구 삭제 — 이 앨범의 ref 전부와 파일을 지우고, 내보낸 브랜치와 그 커밋은 남긴다. 다른 앨범의 ref 는 건드리지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn delete_removes_refs_and_file_but_keeps_the_exported_branch() {
     let _g = super::tests_stage4::serial();
     let h = harness("delete");
@@ -232,6 +238,7 @@ fn delete_removes_refs_and_file_but_keeps_the_exported_branch() {
 
 /// ref 삭제가 실패하면 파일을 남기고 오류 — 고치면 다시 시도할 수 있다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn delete_keeps_the_file_when_a_ref_cannot_be_removed() {
     let _g = super::tests_stage4::serial();
     let h = harness("delfail");
@@ -251,6 +258,7 @@ fn delete_keeps_the_file_when_a_ref_cannot_be_removed() {
 
 /// 저장소 폴더가 사라졌으면 ref 는 건너뛰고 지운다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn delete_skips_refs_when_the_repo_is_gone() {
     let _g = super::tests_stage4::serial();
     let h = harness("repogone");
@@ -265,6 +273,7 @@ fn delete_skips_refs_when_the_repo_is_gone() {
 
 /// 잘못된 id 는 파일을 보기 전에 거절한다(경로 탈출 금지) · 판이 맞지 않는 파일은 복원 · 삭제하지 않고 목록에서 건너뛴다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn bad_ids_and_unsupported_files_are_refused() {
     let _g = super::tests_stage4::serial();
     let h = harness("badid");
@@ -289,6 +298,7 @@ fn bad_ids_and_unsupported_files_are_refused() {
 
 /// 옛 판 파일이 있어도 목록의 건너뜀 로그는 파일 하나당 서버 수명에 한 번이다. 사람이 고른 복원 거절의 로그는 그때마다 남는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn skipped_archived_file_logs_once_per_server() {
     let _g = super::tests_stage4::serial();
     let h = harness("skiplog");
@@ -324,6 +334,7 @@ fn skipped_archived_file_logs_once_per_server() {
 
 /// 통합 ref 규칙(A) — 시작 커밋 그대로면 내보내지 않아도 지울 수 있다(기본 해제 그대로 · 지우는 길도 같은 판정). 통합 결과가 있으면 `not-exported` 그대로.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn int_at_base_commit_has_no_blocker_but_real_results_still_do() {
     let _g = super::tests_stage4::serial();
     let h = harness("intbase");
@@ -367,6 +378,7 @@ fn int_at_base_commit_has_no_blocker_but_real_results_still_do() {
 
 /// 보관해 표에서 사라진 앨범의 프로듀서 채팅은 끝난 앨범과 같은 수명이다(레지스트리 판정 재료).
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn archived_album_counts_as_gone_for_its_producer() {
     let _g = super::tests_stage4::serial();
     let h = harness("producer");

@@ -1443,6 +1443,7 @@ fn assert_nest_body(c: &NestCase, body: Option<serde_json::Value>) {
 
 /// 12·13판 — 실제 sh 로 표 전체. 본문은 가짜 curl 이 적은 `--data` 인자다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_sh_turns_codex_inside_claude_into_a_subagent() {
     for c in nest_table_v13() {
         let mut env = vec![
@@ -1559,6 +1560,7 @@ fn run_cmd_script(tag: &str, claudecode: Option<&str>, codex_thread_id: Option<&
 /// 12·13판 — 실제 cmd · curl 로 표 전체(같은 표 — `.sh` 와 뜻이 같다).
 #[cfg(windows)]
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_cmd_turns_codex_inside_claude_into_a_subagent() {
     for c in nest_table_v13() {
         let Some(got) = run_cmd_script("nestcmd", c.claudecode, c.codex_thread_id, c.args, &c.stdin) else {

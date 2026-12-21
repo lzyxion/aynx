@@ -126,6 +126,7 @@ fn adhoc_writer_rechecks_album_on_resume_and_mention() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn temporary_judge_cannot_replace_a_required_artist() {
     let (h, run, c) = harness("adhoc-judge", vec![(JUDGE, 1)]);
     let task = h.task(&c, "t");
@@ -164,6 +165,7 @@ fn temporary_judge_cannot_replace_a_required_artist() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn invalid_adhoc_args_never_reserve_a_worker() {
     let (h, run, c) = harness("adhoc-invalid", vec![]);
     let task = h.task(&c, "t");
@@ -221,6 +223,7 @@ fn adhoc_schema_fits_the_coordination_budget() {
 
 /// 진짜 git · MCP 갈래. 동시 요청 둘도 첫 자리를 하나만 만들고, 단독 자리와 섞이지 않는다.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn shared_writers_join_one_run_worktree_while_isolated_stay_separate() {
     let (h, run, c) = harness("shared-writers", vec![]);
     let a = h.task(&c, "a");

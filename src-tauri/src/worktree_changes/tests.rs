@@ -320,6 +320,7 @@ aynx-cm-cherry=0 1
 /// 진짜 git 왕복 — `git` 이 PATH 에 없으면 건너뛴다. 브랜치에 커밋 둘 → `↑2`·줄 수(커밋 안 한 것은 빠진다) ·
 /// main 에 병합 → `↑0`·병합됨 · 같은 자리에서 새 브랜치 → 병합됨 아님.
 #[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn real_git_counts_commits_and_merged() {
     if Command::new("git").arg("--version").output().is_err() {
         eprintln!("git 이 PATH 에 없어 건너뜀");
