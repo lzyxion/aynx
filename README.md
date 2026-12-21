@@ -17,32 +17,26 @@
   <sub>Design inspired by <a href="https://github.com/end-4/dots-hyprland">end-4/dots-hyprland</a>.</sub>
 </p>
 
-<p align="center">
-  <img src="docs/images/hero.png" alt="Aynx">
-</p>
-
 ## Features
 
-| Screen | Feature |
-|---|---|
-| <img src="docs/images/tiling.gif" width="360"> | **Hyprland-style tiling**<br>Binary split tiles with gaps and rounded corners. Move focus, rearrange and resize tiles with the keyboard or the mouse. |
-| <img src="docs/images/dynamic-color.gif" width="360"> | **Colors from your wallpaper**<br>Material 3 tonal colors extracted from your wallpaper, glass or flat panels, and theme profiles you can swap. |
-| <img src="docs/images/side-chat.gif" width="360"> | **Side chat beside your work**<br>Ask AI without leaving your work, with a terminal session linked for context. |
-| <img src="docs/images/session-sheet.gif" width="360"> | **Session sheet**<br>See the state of every tab and tile at a glance. Click a tile to jump to it, or drag it with the mouse to move it right inside the sheet. |
-| <img src="docs/images/approval.gif" width="360"> | **AI proposes, you approve**<br>Run Claude Code and Codex in tiles. Set the approval scope per SSH host and database connection, and within it AI handles remote server commands and database queries automatically. Anything outside it waits for your approval. |
-| <img src="docs/images/orchestration.gif" width="360"> | **Orchestration**<br>Laid out like a music player. Start an *album*: a *producer* AI splits the work into *tracks*, *artists* each work in their own git worktree, and a reviewer checks the results. When the album is done, you bring it into main with **Merge**. |
-| <img src="docs/images/remote.gif" width="360"> | **Your agents, on your phone**<br>Open the app from a phone or another PC inside your Tailscale tailnet. What you send from your phone goes straight to the PC's tile, and you get the same notifications. |
+- **Hyprland-style tiling** — Binary split tiles with gaps and rounded corners, controlled by keyboard or mouse.
+- **Wallpaper-driven theming** — Material 3 colors extracted from your wallpaper, glass or flat panels, and swappable theme profiles.
+- **Side chat** — Ask AI beside your work with a linked terminal session for context.
+- **Session sheet** — View every tab and tile at a glance; click to jump or drag to rearrange.
+- **AI proposes, you approve** — Run Claude Code and Codex in tiles. Set per-host SSH and DB scopes for auto-approval; everything else waits for you.
+- **Orchestration** — A producer AI splits an *album* into *tracks*, artists work in separate git worktrees, a reviewer checks the output, and you merge into `main`.
+- **Remote access** — Connect from a phone or another PC over Tailscale to message your PC's tiles and receive notifications.
 
 [See all features](docs/features.md)
 
 ## Getting started
 
-At first the window looks almost empty: Aynx keeps its menus in three docks that open when you hover an edge of the window.
+Menus live in three hidden docks along the window edges (hover to open):
 
-- **Left edge**: the launcher dock with shells, Claude Code, Codex, hosts, projects and databases (`Ctrl+Shift+H`)
-- **Right edge**: the side chat (`Ctrl+Shift+[`)
-- **Bottom center**: your favorites
-- Open an AI agent with `Ctrl+Shift+A`; `Ctrl+Shift+P` lists every command and its keys.
+- **Left edge**: launcher dock — shells, Claude Code, Codex, hosts, projects, databases (`Ctrl+Shift+H`)
+- **Right edge**: side chat (`Ctrl+Shift+[`)
+- **Bottom center**: favorites
+- **Shortcuts**: `Ctrl+Shift+A` opens an AI agent; `Ctrl+Shift+P` lists all commands.
 
 <p align="center">
   <img src="docs/images/hidden-docks.png" width="640" alt="Where the hidden docks open">
@@ -50,39 +44,41 @@ At first the window looks almost empty: Aynx keeps its menus in three docks that
 
 ## Status
 
-Personal project under active development; expect breaking changes. It supports **Windows 11** only (WebView2), and installers are **unsigned**. Linux and macOS support is undecided.
-The supported AI agents are **Claude Code** and **Codex**, plus **Antigravity** (`agy`, experimental) on this PC only. On this PC they must be native Windows installs: agents in WSL are not supported, and WSL works only as a plain shell tile.
+- Personal project under active development; expect breaking changes.
+- **Windows 11** only (WebView2), with **unsigned** installers. Linux and macOS are undecided.
+- Supports **Claude Code**, **Codex**, and **Antigravity** (`agy`, experimental, local PC only).
+- Local agents require native Windows installs; WSL is supported only as a plain shell tile.
 
 ## AI agents and your account
 
-Aynx runs the official `claude`, `codex` and `agy` CLIs you install and sign in to yourself, without modifying them, and configures them only through their documented flags, hooks and MCP settings.
-It never reads, stores or forwards their credentials, and it sends no model requests of its own.
-Terminal and AI tiles run the agents interactively. The side chat and orchestration run them non-interactively (`claude -p`, `codex exec` / `app-server`), and that usage counts toward your own plan or API key like any other use.
-Antigravity chat tiles and the side chat talk to `agy acp` (the Agent Client Protocol); Antigravity is not used in orchestration.
-Your use stays subject to each provider's terms: see Anthropic's [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page, OpenAI's [terms of use](https://openai.com/policies/terms-of-use/) and Google's [Antigravity terms](https://antigravity.google/terms).
-Aynx is not affiliated with or endorsed by Anthropic, OpenAI or Google.
+- Runs your installed official `claude`, `codex`, and `agy` CLIs unmodified, configured only via documented flags, hooks, and MCP settings.
+- Never reads, stores, or forwards CLI credentials, and sends no model requests of its own.
+- Terminal and AI tiles run agents interactively; side chat and orchestration run them non-interactively (`claude -p`, `codex exec` / `app-server`), billed to your own plan or API key. Antigravity tiles and side chat use `agy acp` (not used in orchestration).
+- Usage is subject to each provider's terms: [Anthropic](https://code.claude.com/docs/en/legal-and-compliance), [OpenAI](https://openai.com/policies/terms-of-use/), and [Google](https://antigravity.google/terms). Aynx is not affiliated with or endorsed by them.
 
 ## Download
 
-Get the installer from the [latest release](https://github.com/lzyxion/aynx/releases/latest): `Aynx_<version>_x64-setup.exe` installs for the current user, `Aynx_<version>_x64_en-US.msi` for all users.
-The installers are unsigned, so Windows SmartScreen may warn on first run. Choose **More info → Run anyway**.
-The same release has `Aynx_<version>_android.apk`, the Android app for the remote window (Android 10 or later, installed directly).
+Download from the [latest release](https://github.com/lzyxion/aynx/releases/latest):
+
+- `Aynx_<version>_x64-setup.exe` — current user installer
+- `Aynx_<version>_x64_en-US.msi` — all users installer
+- `Aynx_<version>_android.apk` — Android remote app (Android 10+, sideload)
+
+Installers are unsigned; if Windows SmartScreen warns, choose **More info → Run anyway**.
 
 ## Build from source
 
-Requires Node.js and npm, the stable Rust toolchain ([Tauri prerequisites](https://tauri.app/start/prerequisites/)), and the WebView2 Runtime (preinstalled on Windows 11).
+Requires Node.js, npm, stable Rust ([Tauri prerequisites](https://tauri.app/start/prerequisites/)), and WebView2 Runtime (preinstalled on Windows 11).
 
 ```sh
 npm ci
-npm run tauri dev     # debug build, runs separately from an installed copy
+npm run tauri dev     # debug build (isolated from installed copy)
 npm run tauri build   # installers in src-tauri/target/release/bundle/{nsis,msi}/
 ```
 
 ## Documentation
 
-[All features](docs/features.md) · [Security notes](docs/security.md) · [Reporting a vulnerability](SECURITY.md)
-
-For contributors: [Contributing](CONTRIBUTING.md)
+[All features](docs/features.md) · [Security](docs/security.md) · [Vulnerability reporting](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## License
 
