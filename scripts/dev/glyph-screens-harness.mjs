@@ -8,7 +8,6 @@
 // 찍는 것(2배 · 그 판만 잘라서):
 //   glyph-dock-projects.png — 프로젝트 독 워크트리 줄 셋(실행 중 · 권한 대기 · 완료)
 //   glyph-dock-hosts.png — 호스트 독(dev-01 권한 대기)
-//   glyph-start-projects.png — 시작 화면 프로젝트 위젯
 //   sheet2-<flat|glass>-<dark|light>.png — 세션 판 전체 · sheet2-split-*.png — 다섯 분할 탭(작은 칸) · sheet2-tip-*.png — 권한 대기 칸 말풍선
 //   glyph-exec-fail.png — 작업안 실행 결과 줄(실패 · 시간 초과) + 감사 알약(실패)
 //   (폰 위 띠 · 고르기 화면은 찍지 않는다 — 맨 아래 주석)
@@ -20,7 +19,6 @@ import { fakeAgentSignal } from "./agent-signal-fake.mjs";
 import { waitBoot } from "./boot-wait.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { ALL_START_WIDGETS } from "./start-widgets-seed.mjs";
 const outDir = process.argv[2] ?? ".";
 fs.mkdirSync(outDir, { recursive: true });
 const port = process.argv[3] ?? process.env.CDP_PORT ?? "9397";
@@ -91,7 +89,6 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
   window.__emit = (event, payload) => (window.__listeners[event] ?? []).forEach((h) => cbs.get(h)?.({ event, id: h, payload }));
   try {
     localStorage.removeItem('aynx:dock');
-    localStorage.setItem('aynx:start-widgets', ${JSON.stringify(ALL_START_WIDGETS)});
     localStorage.removeItem('aynx:projects:expanded');
     localStorage.removeItem('aynx:hosts:expanded');
   } catch {}
@@ -237,11 +234,6 @@ await signal(splitBy.claude.stream, "waiting", "permission");
 await signal(splitBy.codex.stream, "start");
 await ev(`(async () => { const w = await ${tabsMod}; w.noteStatus('${SPLIT.tab}', '${splitFail.id}', 'fail'); w.noteStatus('${SPLIT.tab}', '${splitCmd.id}', 'running'); (await ${bellMod}).bell('${splitQuiet.id}', false); })()`);
 await sleep(600);
-
-// ── 시작 화면 프로젝트 위젯 ─────────────────────────────────────────────────
-const startDots = await ev(`[...document.querySelectorAll('[data-start-widget="projects"] .agentdot')].map(e => e.className.split(' ').filter(c => /^(running|permission|finished|none)$/.test(c)).join('')).join('|')`);
-check(typeof startDots === "string" && startDots.length > 0, `시작 화면 프로젝트 위젯 글리프 (${startDots})`);
-await shot("glyph-start-projects.png", '[data-start-widget="projects"]');
 
 // ── 프로젝트 독 ─────────────────────────────────────────────────────────────
 await key("KeyH", 10, "H"); // Ctrl+Shift+H = 프로젝트 독(2026-12-03 H · J 교환)

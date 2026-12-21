@@ -6,8 +6,7 @@
 
   /**
    * 끄는 동안은 `translate` 에 포인터의 차만 더한다 — 배치를 다시 계산하지 않는다(합성만) (docs/log/2026-10-28-start-widgets.md).
-   * ×·모서리는 포커스를 가져가지 않는다 — 이 화면의 포커스 주인은 숨은 입력칸 하나다.
-   * 치수(머리 40 · 줄 32(폰 44) · 여백 8 · 두 단 사이 8)는 `start-widgets.ts` 의 상수와 같은 값이다 — 줄 수를 거기서 센다.
+   * 편집 중에는 자식 단추를 비활성화해 위젯을 끌어도 실행하지 않는다.
    */
   let {
     kind,
@@ -16,10 +15,6 @@
     offset = null,
     mode = null,
     fixed = false,
-    rows,
-    count,
-    empty = "",
-    bare = false,
     editing = false,
     ongrip,
     onremove,
@@ -34,12 +29,6 @@
     mode?: "drag" | "resize" | null;
     /** 좁은 판 — 쌓아 그린 자리 */
     fixed?: boolean;
-    /** 한 단의 줄 수 */
-    rows: number;
-    count: number;
-    empty?: string;
-    /** 맨몸(시계) — 카드 · 머리 줄 없이 내용만 */
-    bare?: boolean;
     editing?: boolean;
     ongrip: (ev: PointerEvent) => void;
     onremove: () => void;
@@ -71,8 +60,6 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
   class="widget"
-  class:glass-mid={!bare}
-  class:bare
   class:editing
   class:movable
   class:dragging={mode === "drag"}
@@ -86,25 +73,10 @@
   style:transform="translate({tx}px, {ty}px)"
   onpointerdown={movable ? ongrip : undefined}
 >
-  {#if bare}
-    <div class="body">
-      {@render children()}
-    </div>
-    {#if editing}{@render removeButton()}{/if}
-  {:else}
-    <header class="head">
-      <h3>{title}</h3>
-      {#if editing}{@render removeButton()}{/if}
-    </header>
-
-    {#if count > 0}
-      <div class="rows" style:grid-template-rows="repeat({Math.max(1, rows)}, var(--start-row-h))">
-        {@render children()}
-      </div>
-    {:else if empty}
-      <p class="empty">{empty}</p>
-    {/if}
-  {/if}
+  <div class="body" inert={editing}>
+    {@render children()}
+  </div>
+  {#if editing}{@render removeButton()}{/if}
 
   {#if movable}
     <span
@@ -128,60 +100,21 @@
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    background: var(--glass-mid, var(--start-widget-bg, var(--control-tile-bg)));
     border-radius: var(--radius-surface);
-    box-shadow: var(--glass-ctl-edge, inset 0 0 0 1px var(--line));
-  }
-
-  /* 공용 선 규칙(theme.css)은 이미 있는 선의 색만 바꾸므로 선 하나를 둔다 */
-  :global(:root[data-material="glass"]) .widget {
-    /* 색은 적지 않는다 — 이 규칙(0,4,0)이 공용 규칙(0,3,1)보다 세서 `border` 단축형이면 색이 `currentColor` 로 되돌아간다 */
-    border-width: 1px;
-    border-style: solid;
   }
 
   /* `opacity` 를 낮추지 않는다 — 1 아래면 카드가 배경 뿌리가 되어 흐림이 창 뒤를 못 본다(theme.css "글래스 면의 등장은 `opacity` 를 움직이지 않는다") */
   .widget.dragging {
     z-index: 2;
-    box-shadow: var(--glass-ctl-edge, inset 0 0 0 1px var(--line)), var(--shadow-raised);
     will-change: transform;
     cursor: grabbing;
-  }
-
-  :global(:root[data-material="glass"]) .widget.dragging {
-    box-shadow: var(--glass-shadow), var(--shadow-raised);
-  }
-
-  /* 위 여백 8 + 줄 32 = 40 (`WIDGET_HEADER_H`) */
-  .head {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--space-1);
-    box-sizing: border-box;
-    height: 40px;
-    padding: var(--space-2) var(--space-2) 0;
-  }
-
-  .head h3 {
-    flex: 1 1 auto;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    font-size: var(--t-xs);
-    font-weight: var(--fw-semibold);
-    line-height: 32px;
-    color: var(--fg-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .widget.editing {
     outline: 1px dashed var(--line-strong, var(--line));
     /* `--start-scale` — `StartPage` 의 무대 배율 */
     outline-width: max(1px, calc(1px / var(--start-scale, 1)));
-    outline-offset: 3px;
+    outline-offset: -1px;
   }
 
   .remove,
@@ -207,35 +140,22 @@
     cursor: grabbing;
   }
 
-  .widget.editing :global(.row) {
-    cursor: inherit;
-  }
-
-  .widget.editing :global(.row:not(.selected):hover) {
-    background: transparent;
-  }
-
   .remove {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
     width: 20px;
-    height: 24px;
+    height: 20px;
     padding: 0;
     color: var(--fg-3);
-    background: transparent;
+    background: var(--bg-chip);
     border: 0;
-    border-radius: var(--radius-sm);
-  }
-
-  .head h3 {
-    padding-left: var(--space-2);
-  }
-
-  .remove {
-    width: 24px;
+    border-radius: 999px;
     cursor: pointer;
+    position: absolute;
+    top: -10px;
+    right: -10px;
   }
 
   .remove:hover {
@@ -243,63 +163,10 @@
     background: var(--surface-hover);
   }
 
-  .rows {
-    display: grid;
-    flex: 1 1 auto;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    column-gap: 8px;
-    min-height: 0;
-    padding: 0 var(--space-2) var(--space-2);
-    overflow: hidden;
-  }
-
-  .widget.bare {
-    overflow: visible;
-    background: none;
-    box-shadow: none;
-  }
-
-  .widget.bare.editing {
-    outline-offset: -1px;
-  }
-
-  :global(:root[data-material="glass"]) .widget.bare {
-    border-style: none;
-  }
-
-  .widget.bare.dragging {
-    box-shadow: none;
-  }
-
-  :global(:root[data-material="glass"]) .widget.bare.dragging {
-    box-shadow: none;
-  }
-
-  .bare .body {
+  .body {
     flex: 1 1 auto;
     min-height: 0;
     overflow: visible;
-  }
-
-  .bare .remove {
-    position: absolute;
-    top: -10px;
-    right: -10px;
-    width: 20px;
-    height: 20px;
-    background: var(--bg-chip);
-    border-radius: 999px;
-  }
-
-  .empty {
-    margin: 0;
-    padding: var(--space-1) var(--space-4);
-    overflow: hidden;
-    font-size: var(--t-xs);
-    line-height: 20px;
-    color: var(--fg-3);
-    word-break: keep-all;
   }
 
   .corner {

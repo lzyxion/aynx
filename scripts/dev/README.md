@@ -930,7 +930,7 @@ node scripts/dev/projects-harness.mjs <outdir> 9224
 
 ## start-board-mirror-harness.mjs — 원격 창의 시작 화면 = 메인 PC 한 벌
 
-원격 창 흉내로 뜨고 스텁 `mirror_get` · 이벤트 `mirror-layout` 으로 실제 받기 길을 지난다(`app/mirror` → `followHomeStartBoard`). 폰 쌓기 순서 · 넓은 창 좌표 · 편집 요소 없음 · 망가진 값 무시 · 프로필을 스스로 안 입힘 · 다시 읽어도 마지막 값 · 줄 고르기, 끝에 메인 PC 창 흉내로 `mirror_publish` 재발행을 본다.
+원격 창 흉내로 뜨고 스텁 `mirror_get` · 이벤트 `mirror-layout` 으로 실제 받기 길을 지난다(`app/mirror` → `followHomeStartBoard`). 폰 쌓기 순서 · 넓은 창 좌표 · 편집 요소 없음 · 망가진 값 무시 · 프로필을 스스로 안 입힘 · 다시 읽어도 마지막 값 · 런처의 터미널 열기, 끝에 메인 PC 창 흉내로 `mirror_publish` 재발행을 본다.
 
 ```bash
 node scripts/dev/run-harness.mjs start-board-mirror-harness.mjs <outdir> --size 1280x860
@@ -1279,33 +1279,18 @@ PAGE_PORT=1567 node scripts/dev/remote-convos-harness.mjs <outdir> 9377
   다 셈 · 호스트면 Codex 한도 카드와 한 줄 · 이 PC 로 돌아가면 원격 인자 없음) · 예외 0.
 - 셸이 알려 준 폴더는 `noteReportedCwd` 로 심는다(OSC 7 바이트는 밀지 않는다).
 
-## launcher-harness.mjs — 빈 탭 launcher (세 단 · 화살표 · 타자 → 팔레트)
-
-`projects-harness.mjs` 의 사본 (docs/log/2026-09-25-launcher.md). 호스트 넷 · 이력 셋 · 프로젝트 셋 ·
-셸 셋 · 즐겨찾기 하나를 심고, Aynx 를 AI 타일로 열어 **완료(안 봄) 점**으로 만든 뒤 새 탭의
-launcher 를 본다. 마지막에 `sessionStorage` 표식으로 **빈 사용자** 판을 다시 싣는다.
+## launcher-harness.mjs — 시작 화면과 런처
 
 ```bash
-npx vite --port 1434 --strictPort     # 다른 작업이 파일을 고치는 중이면 ui-scale 절의 no-HMR 설정
-"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --remote-debugging-port=9250   --user-data-dir=%TEMP%/edge-aynx-launcher --window-size=1100,800 http://localhost:1434/
-PAGE_PORT=1434 node scripts/dev/launcher-harness.mjs <outdir> 9250
-# launcher-dark.png · launcher-light.png · launcher-narrow.png · launcher-empty.png
-# launcher-field.png · launcher-palette-open.png (검색 칸 → 팔레트가 그 자리에 펼쳐진다)
+node scripts/dev/run-harness.mjs launcher-harness.mjs <outdir> --size 1100x800
 ```
 
-- 칸 → 팔레트 정렬(⑤-2): 판의 왼쪽·오른쪽·위와 검색 줄 위가 칸과 1px 안 — 클릭 · 글자 · 분할 안(셸 타일 옆에
-  `openPaneHere(newStartPane())` — 시작 타일은 `splitActive` 로 안 나뉜다) · 125%(CDP 로 CSS 880×640 · dpr 1.25 —
-  웹뷰 확대와 같은 좌표계 흉내). `Ctrl+Shift+P` 는 예전 자리(위 12vh · 가운데).
-
+- 시계와 런처의 배치 · 이동 · 크기 변경 · 추가 · 삭제 · 리셋, 런처 우클릭 메뉴의 검색창 표시와 실행 항목 순서를 확인한다.
+- 글자를 입력하면 명령 팔레트가 타일 캔버스의 위 12%에 열린다. 한글 IME 모의 입력 · 분할 · 125% 배율 · 상태바 위치 · 탭이 없는 창도 확인한다.
+- 스크린샷은 `launcher-dark.png`, `launcher-light.png`, `launcher-moved.png`, `launcher-empty-board.png` 등이다.
 - **`performance.setResourceTimingBufferSize(5000)`** 를 주입 스크립트 첫머리에 둔다. 기본 버퍼(250)가 앱
   모듈 수보다 작아 늦게 올린 모듈은 `importApp` 이 `module not loaded yet` 으로 못 찾는다 — 다른 하네스의
   "첫 판은 한 번 더 돌린다" 증상의 일부가 이것일 수 있다.
-- 점은 훅 신호로만 선다(2026-10-01 점 셋) — 새 탭을 연 뒤(= aynx 탭을 안 볼 때) `agent-signal-fake.mjs` 로 `start` → `stop`
-  을 쏘아 **완료** 점을 세운다(2026-11-21 — 옛 `agentOutput` → `agentTitle` 입력 대기 갈래는 없어졌다). 그 전에 `isAgentPane` 이
-  참이 될 때까지 기다린다 — 첫 입력(`claude`)이 실려야 AI 타일로 읽힌다.
-- ⑦ 키보드 이어짐은 셸 위젯을 호스트 **위**로 옮겨 본다 — 심은 배치(`start-widgets-seed.mjs` — 시계 + 아래 줄 셋 · 앱의 처음 배치는 시계뿐이다)의 1100×800 판에서는 호스트 아래에는
-  208px 위젯이 들어갈 자리가 없다. 위젯을 더한 뒤의 리셋은 편집 단추 줄(`[data-start-edit-reset]`)로 한다(판 왼쪽 위 우클릭이 방금
-  놓인 위젯을 짚는다).
 - no-HMR(`watch:null`) 서버는 파일을 고쳐도 **옛 변환을 계속 준다** — 고쳤으면 서버를 다시 띄운다
   (`npx` 셸만 죽이면 node 가 남아 포트를 쥔다 — 그 pid 를 따로 끈다).
 
@@ -1377,7 +1362,7 @@ PAGE_PORT=1437 node scripts/dev/agent-banner-harness.mjs <outdir> 9247
   사건으로 따라간다(`windowFocused()` 는 반응형이 아니다).
 - `performance.setResourceTimingBufferSize` 를 넉넉히 건다 — 기본 250 이면 늦게 올린 모듈을 `importApp` 이 못 찾는다.
 - **종 단추는 이 판에서 독을 열지 않는다** — "새 알림"/"지난 알림" 읽기는 숨은 채 마운트된 본문을 읽는다. 알림 줄의 자리를 재는
-  곳(2026-12-19 — 윗줄 출처 · 시간 · 개수 알약 · 접힌 묶음의 앞 알림 한 줄 · 알약 누르면 같은 카드가 아래로 · × 는 시간 자리)만
+  곳(2026-12-19 — 윗줄 출처 · 시간 · 개수 알약 · 접힌 묶음의 앞 알림 한 줄 · 알약 누르면 같은 카드가 아래로 · 개수 오른쪽 × 는 단일 알림의 × 와 같은 열)만
   모듈로 독을 열었다 닫는다(`agent-banners-center-*.png`). 호버 없는 기기는 `Emulation.setTouchEmulationEnabled` 로 만든다.
 
 ## messenger-harness.mjs — AI 타일 메신저 알림은 창이 보내지 않는다

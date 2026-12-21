@@ -82,6 +82,8 @@
     side: () => side,
     blocked: () => chatDockOpen() || anyModalOpen() || veilVisible() || mobileLayout(),
     open: () => openChatDock(),
+    previewPanel: () => chatDockOpen() && !chatDockPinned() ? dockEl : null,
+    closePreview: () => closeChatDock(),
   });
 
   $effect(() => {

@@ -15,6 +15,7 @@
     setStatusBar,
     setStatusBarStyle,
     setDockLayout,
+    setStartHint,
     setMaterial,
     MATERIALS,
     STATUS_BAR_POSITIONS,
@@ -127,6 +128,12 @@
   let avatarsBtn = $state<HTMLButtonElement | null>(null);
 
   const AVATAR_ANCHORS = new Set(["ai-icon-style", "avatar-library", "app-icon", "avatar-claude", "avatar-codex", "avatar-agy"]);
+
+  const START_OPTIONS = [
+    { key: "hint_left", domId: "dock-hint_left" },
+    { key: "hint_right", domId: "dock-hint_right" },
+    { key: "hint_bottom", domId: "dock-hint_bottom" },
+  ] as const;
 
   const AVATAR_SLOTS = [
     { slot: "app", name: "settings.avatars.slot.app" },
@@ -486,6 +493,13 @@
       {/each}
     </div>
   </div>
+  {#each START_OPTIONS as { key, domId: id } (key)}
+    <div class="srow">
+      <TipName {id} for={id} label={t(`settings.theme.dock.${key}`)}
+        tip={t("settings.theme.dock.hint_note")} />
+      <Toggle {id} checked={settings.current.dock[key] !== false} onchange={(on) => setStartHint(key, on)} />
+    </div>
+  {/each}
 </div>
 
 <h4 class="subhead">{t("settings.theme.tile.heading")}</h4>

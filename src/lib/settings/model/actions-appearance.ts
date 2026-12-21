@@ -235,6 +235,10 @@ export function setStatusBarStyle(key: string) {
   settings.current.app.status_bar_style = valid === DEFAULT_STATUS_BAR_STYLE ? undefined : valid;
 }
 
+export function setStartHint(key: "hint_left" | "hint_right" | "hint_bottom", on: boolean) {
+  settings.current.dock[key] = on ? undefined : false;
+}
+
 export function setDockLayout(key: string) {
   const valid = key in DOCK_LAYOUTS ? (key as keyof typeof DOCK_LAYOUTS) : DEFAULT_DOCK_LAYOUT;
   settings.current.dock.layout = valid === DEFAULT_DOCK_LAYOUT ? undefined : valid;

@@ -615,7 +615,7 @@
           {#if item.pane.startProject}
             <ProjectStart paneId={item.pane.id} start={item.pane.startProject} />
           {:else}
-            <StartPage {hosts} />
+            <StartPage />
           {/if}
         {:else if item.pane.kind === "sftp"}
           <SftpBrowser

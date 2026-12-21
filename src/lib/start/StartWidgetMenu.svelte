@@ -3,6 +3,8 @@
   import { runAfterClose, runOnMenu } from "$lib/browser/menu-runner";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { ClockOptions } from "$lib/start-clock";
+  import type { LauncherOptions } from "$lib/start-widgets";
+  import type { LauncherChoice } from "./LauncherWidget.svelte";
 
   /**
    * 위젯 위 우클릭 메뉴 — 되돌리기 · 레이아웃 리셋은 판 메뉴에만 둔다(사용자 결정).
@@ -12,6 +14,9 @@
     x,
     y,
     clock,
+    launcher,
+    choices,
+    onlauncher,
     editing,
     onclose,
     onpick,
@@ -21,6 +26,9 @@
     y: number;
     /** 시계 위젯이 아니면 `null` */
     clock: Readonly<ClockOptions> | null;
+    launcher?: LauncherOptions;
+    choices: LauncherChoice[];
+    onlauncher: (options: LauncherOptions) => void;
     editing: boolean;
     onclose: () => void;
     onpick: (next: ClockOptions) => void;
@@ -28,6 +36,23 @@
   } = $props();
 
   let menuEl = $state<HTMLElement | null>(null);
+  let picking = $state(false);
+  let order = $state<string[]>([]);
+  const visible = $derived(choices.map((c) => c.id));
+  const selected = $derived(launcher?.actions?.filter((id) => visible.includes(id)) ?? visible);
+
+  function setParts(only: LauncherOptions["only"]) {
+    runOnMenu(() => ({ only }), onclose, onlauncher);
+  }
+
+  function chooseActions() {
+    order = [...selected];
+    picking = true;
+  }
+
+  function saveActions(auto: boolean) {
+    runOnMenu(() => ({ actions: auto ? undefined : [...order] }), onclose, onlauncher);
+  }
 
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -36,6 +61,7 @@
 
   $effect(() => {
     if (!menuEl) return;
+    void picking;
     const r = menuEl.getBoundingClientRect();
     let nx = x;
     let ny = y;
@@ -47,6 +73,7 @@
 
   $effect(() => {
     if (!menuEl) return;
+    void picking;
     const cur = menuEl.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]');
     (cur ?? items(menuEl)[0])?.focus();
   });
@@ -100,7 +127,7 @@
     role="menu"
     tabindex="-1"
     aria-label={t(clock ? "app.start.clock.menu.aria" : "app.start.widget.menu.aria")}
-    data-start-widget-menu={clock ? "clock" : "widget"}
+    data-start-widget-menu={clock ? "clock" : "launcher"}
     style:left="{x}px"
     style:top="{y}px"
     bind:this={menuEl}
@@ -152,9 +179,39 @@
         <span class="label">{t("app.start.clock.menu.date")}</span>
         {@render check(clock.date)}
       </button>
+    {:else if picking}
+      <div class="help">{t("app.start.quick.order")}</div>
+      {#each choices as choice (choice.id)}
+        {@const index = order.indexOf(choice.id)}
+        <button type="button" class="menu-row row" role="menuitemcheckbox" aria-checked={index >= 0}
+          data-launch-choice={choice.id}
+          onclick={() => order = index < 0 ? [...order, choice.id] : order.filter((id) => id !== choice.id)}>
+          <span class="label">{choice.label}</span>
+          <span class="check">{index < 0 ? "" : index + 1}</span>
+        </button>
+      {/each}
+      <div class="menu-sep" role="separator"></div>
+      <button type="button" class="menu-row row" role="menuitem" data-launch-menu="auto" onclick={() => saveActions(true)}>
+        {t("app.start.quick.auto")}
+      </button>
+      <button type="button" class="menu-row row" role="menuitem" data-launch-menu="save" disabled={!order.length}
+        onclick={() => saveActions(false)}>{t("app.start.board.edit.done")}</button>
+    {:else if launcher}
+      {#each ["search", "actions"] as part}
+        {@const other = part === "search" ? "actions" : "search"}
+        <button type="button" class="menu-row row" role="menuitemcheckbox" aria-checked={launcher.only !== other}
+          disabled={launcher.only === part} data-launch-menu={part}
+          onclick={() => setParts(launcher?.only === other ? undefined : other)}>
+          <span class="label">{t(part === "search" ? "app.start.quick.showSearch" : "app.start.quick.showActions")}</span>
+          {@render check(launcher.only !== other)}
+        </button>
+      {/each}
+      <button type="button" class="menu-row row" role="menuitem" data-launch-menu="choose" onclick={chooseActions}>
+        {t("app.start.quick.choose")}
+      </button>
     {/if}
-    {#if !editing}
-      {#if clock}<div class="menu-sep" role="separator"></div>{/if}
+    {#if !editing && !picking}
+      <div class="menu-sep" role="separator"></div>
       <button
         type="button"
         class="menu-row row"
@@ -163,7 +220,7 @@
         onclick={() => runAfterClose(onclose, onedit)}
       >
         <span class="label">{t("app.start.board.edit.start")}</span>
-        {#if clock}<span class="check" aria-hidden="true"></span>{/if}
+        <span class="check" aria-hidden="true"></span>
       </button>
     {/if}
   </div>
@@ -194,6 +251,13 @@
   .row {
     display: flex;
     align-items: center;
+  }
+
+  .help {
+    color: var(--fg-2);
+    padding: var(--space-2);
+    font-size: var(--t-xs);
+    white-space: normal;
   }
 
   .label {

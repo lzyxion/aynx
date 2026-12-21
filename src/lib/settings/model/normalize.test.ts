@@ -24,6 +24,14 @@ describe("작업안 실행 목록 정렬 `[plans] exec_sort` (2026-11-01)", () =
 });
 
 describe("독 배치 `[dock] layout` (2026-10-23)", () => {
+  it.each(["hint_left", "hint_right", "hint_bottom"] as const)("%s는 끈 위치만 저장한다", (key) => {
+    const s = normalizeSettings({ dock: { [key]: false } });
+    expect(sameSettings(s, emptySettings())).toBe(false);
+    expect(toPayload(cloneSettings(s)).dock).toEqual({ [key]: false });
+    expect(sameSettings(normalizeSettings({ dock: { [key]: true } }), emptySettings())).toBe(true);
+    expect(toPayload(normalizeSettings({ dock: { [key]: "false" } })).dock).toEqual({});
+  });
+
   it("아는 값만 받고, 기본(launcher-left)은 짐에 적지 않는다", () => {
     expect(normalizeSettings({ dock: { layout: "launcher-right" } }).dock.layout).toBe("launcher-right");
     expect(normalizeSettings({ dock: { layout: "auto" } }).dock.layout).toBeUndefined();

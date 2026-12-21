@@ -14,15 +14,11 @@ import {
   layoutValid,
   MIN_FIT_SCALE,
   narrowStack,
-  phoneStack,
   nearestFreeSpot,
   parseStartWidgets,
   readingOrder,
   serializeStartWidgets,
   snapToGrid,
-  widgetCapacity,
-  widgetColumns,
-  widgetRowsPerColumn,
   withNewWidget,
   withoutWidget,
   withWidgetBox,
@@ -45,12 +41,11 @@ import { clockBoxSize, DEFAULT_CLOCK_OPTIONS } from "$lib/start-clock";
 
 /** 시작 화면 위젯 판의 규칙 (docs/log/2026-10-28-start-widgets.md) */
 
-/** 네 위젯이 모두 놓인 판 — 처음 배치는 시계뿐이라 부딪힘 · 축소는 이것으로 본다 */
 const fullBoard = () => startWidgetLayout(START_WIDGET_KINDS);
 
 const W = (kind: StartWidget["kind"], x: number, y: number, w = 240, h = 208): StartWidget => ({ kind, x, y, w, h });
 
-describe("격자 · 줄 수", () => {
+describe("격자", () => {
   it("8px 눈금에 맞춘다", () => {
     expect(snapToGrid(0)).toBe(0);
     expect(snapToGrid(3)).toBe(0);
@@ -58,15 +53,6 @@ describe("격자 · 줄 수", () => {
     expect(snapToGrid(-13)).toBe(-16);
   });
 
-  it("보이는 줄 = (높이 − 머리 40 − 아래 8) / 32, 넓으면(≥384) 두 단", () => {
-    expect(widgetRowsPerColumn(208)).toBe(5);
-    expect(widgetRowsPerColumn(112)).toBe(2);
-    expect(widgetRowsPerColumn(40)).toBe(0);
-    expect(widgetColumns(383)).toBe(1);
-    expect(widgetColumns(384)).toBe(2);
-    expect(widgetCapacity(240, 208)).toBe(5);
-    expect(widgetCapacity(400, 208)).toBe(10);
-  });
 });
 
 describe("부딪힘 · 빈자리", () => {
@@ -138,58 +124,44 @@ describe("맞춤 안내선 · 끄는 동안", () => {
 
 describe("크기 바꾸기", () => {
   it("격자 · 최소 · 최대", () => {
-    const w = W("hosts", 0, 0);
+    const w = W("launcher", 0, 0);
     expect(clampResize(w, 253, 211, [])).toEqual({ x: 0, y: 0, w: 256, h: 208 });
-    expect(clampResize(w, 10, 10, [])).toEqual({ x: 0, y: 0, ...WIDGET_MIN.hosts });
+    expect(clampResize(w, 10, 10, [])).toEqual({ x: 0, y: 0, ...WIDGET_MIN.launcher });
     expect(clampResize(w, 5000, 208, []).w).toBe(WIDGET_MAX_W);
   });
 
   it("커지다 이웃의 변 16px 앞에서 멈춘다 — 오른쪽은 지금 높이, 아래는 새 폭 기준", () => {
-    const w = W("hosts", 0, 0);
-    const right = W("shells", 400, 0);
+    const w = W("launcher", 0, 0);
+    const right = W("clock", 400, 0);
     expect(clampResize(w, 600, 208, [right]).w).toBe(400 - WIDGET_GAP);
-    const below = W("projects", 0, 400);
+    const below = W("clock", 0, 400);
     expect(clampResize(w, 240, 900, [below]).h).toBe(400 - WIDGET_GAP);
     // 대각선의 이웃 — 폭이 그 아래로 넓어지면 높이가 멈춘다
-    const diag = W("shells", 300, 300);
+    const diag = W("clock", 300, 300);
     const r = clampResize(w, 400, 600, [diag]);
     expect(isFree({ x: 0, y: 0, w: r.w, h: r.h }, [diag])).toBe(true);
   });
 
   it("경계 안에서만", () => {
-    const r = clampResize(W("hosts", 0, 0), 900, 900, [], { left: -500, top: -500, right: 300, bottom: 250 });
+    const r = clampResize(W("launcher", 0, 0), 900, 900, [], { left: -500, top: -500, right: 300, bottom: 250 });
     expect(r).toMatchObject({ w: 296, h: 248 }); // 경계도 눈금 안쪽으로 내린다
   });
 });
 
 describe("정리 · 처음 배치 · 더하기 · 빼기", () => {
-  it("처음 배치 = 시계 하나 — 가로 가운데 · 세로 가운데보다 위", () => {
-    expect(defaultStartWidgets()).toEqual([{ kind: "clock", x: -128, y: -112, w: 264, h: 136 }]);
-  });
-
-  it("넷을 모두 놓으면 위 줄에 시계, 아래 줄에 목록 셋이 나란히 — 가로 가운데 · 세로 가운데보다 위, 겹치지 않는다", () => {
-    const d = fullBoard();
-    expect(d.map((w) => w.kind)).toEqual(["clock", "hosts", "projects", "shells"]);
+  it("처음 배치는 시계와 런처뿐이고 서로 겹치지 않는다", () => {
+    const d = defaultStartWidgets();
     expect(d).toEqual([
-      { kind: "clock", x: -128, y: -224, w: 264, h: 136 },
-      { kind: "hosts", x: -376, y: -72, w: 240, h: 208 },
-      { kind: "projects", x: -120, y: -72, w: 240, h: 208 },
-      { kind: "shells", x: 136, y: -72, w: 240, h: 208 },
+      { kind: "clock", x: -128, y: -112, w: 264, h: 136 },
+      { kind: "launcher", x: -256, y: 40, w: 520, h: 104 },
     ]);
-    const [clock, ...lists] = d;
-    // 시계는 글자를 감싼 박스로 혼자 위 줄 가운데, 그 아래 틈 16 을 두고 목록 셋
-    expect(Math.abs(clock.x + clock.w / 2)).toBeLessThanOrEqual(4);
-    expect(clock.y + clock.h + WIDGET_GAP).toBe(lists[0].y);
-    expect(new Set(lists.map((w) => w.y)).size).toBe(1);
-    expect(lists[0].x + lists[2].x + lists[2].w).toBe(0);
-    expect(clock.y + (lists[0].y + lists[0].h - clock.y) / 2).toBeLessThan(0);
     expect(layoutValid(d)).toBe(true);
   });
 
   it("종류마다 처음 크기 — 시계는 처음 표시의 글자 박스, 시계도 종류마다 하나", () => {
-    expect(START_WIDGET_KINDS).toEqual(["clock", "hosts", "projects", "shells"]);
+    expect(START_WIDGET_KINDS).toEqual(["clock", "launcher"]);
     expect(widgetDefaultSize("clock")).toEqual(clockBoxSize("ko", DEFAULT_CLOCK_OPTIONS));
-    expect(widgetDefaultSize("hosts")).toEqual(WIDGET_DEFAULT_SIZE);
+    expect(widgetDefaultSize("launcher")).toEqual(WIDGET_DEFAULT_SIZE);
     // 가장 작은 글자 · 날짜 없음의 박스도 저장값 검증의 바닥 위
     const tiny = clockBoxSize("en", { ...DEFAULT_CLOCK_OPTIONS, size: 0, date: false });
     expect(tiny.w).toBeGreaterThanOrEqual(WIDGET_MIN.clock.w);
@@ -203,35 +175,35 @@ describe("정리 · 처음 배치 · 더하기 · 빼기", () => {
     expect(d.filter((w) => w.y === clock.y)).toHaveLength(1);
   });
 
-  it("읽는 순서 — 세로로 겹친 것끼리 한 줄, 줄 안은 왼쪽부터", () => {
-    const list = [W("shells", 500, 20), W("hosts", 0, 0), W("projects", 0, 400)];
-    expect(readingOrder(list).map((w) => w.kind)).toEqual(["hosts", "shells", "projects"]);
+  it("같은 줄은 왼쪽부터 읽는다", () => {
+    const list = [W("launcher", 500, 20), W("clock", 0, 0)];
+    expect(readingOrder(list).map((w) => w.kind)).toEqual(["clock", "launcher"]);
   });
 
   it("더하기 — 누른 자리 가까운 빈자리에, 이미 있으면 그대로", () => {
-    const list = [W("hosts", -120, -104)];
-    const added = withNewWidget(list, "shells", { x: 0, y: 0 });
+    const list = [W("clock", -120, -104)];
+    const added = withNewWidget(list, "launcher", { x: 0, y: 0 });
     expect(added).toHaveLength(2);
     expect(layoutValid(added)).toBe(true);
-    expect(withNewWidget(added, "shells", { x: 900, y: 900 })).toEqual(added);
-    const far = withNewWidget([], "projects", { x: 500, y: 300 });
-    expect(far[0]).toMatchObject({ kind: "projects", x: 384, y: 200 });
+    expect(withNewWidget(added, "launcher", { x: 900, y: 900 })).toEqual(added);
+    const far = withNewWidget([], "launcher", { x: 500, y: 300 });
+    expect(far[0]).toMatchObject({ kind: "launcher", x: 240, y: 248 });
   });
 
   it("시계를 더하면 시계의 처음 크기로, 누른 자리 가까운 빈자리에", () => {
     const lists = fullBoard().filter((w) => w.kind !== "clock");
     const added = withNewWidget(lists, "clock", { x: 0, y: 300 });
-    expect(added[3]).toEqual({ kind: "clock", x: -128, y: 232, w: 264, h: 136 });
+    expect(added[1]).toEqual({ kind: "clock", x: -128, y: 232, w: 264, h: 136 });
     expect(layoutValid(added)).toBe(true);
   });
 
   it("시계 박스가 바뀌면(초 · 날짜) 가운데를 지키고, 부딪히면 가장 가까운 빈자리로", () => {
     const d = fullBoard();
     const wide = withWidgetSize(d, "clock", { w: 400, h: 136 });
-    expect(wide[0]).toEqual({ kind: "clock", x: -192, y: -224, w: 400, h: 136 }); // 가운데(4) − 200 → 눈금
+    expect(wide[0]).toEqual({ kind: "clock", x: -192, y: -112, w: 400, h: 136 }); // 가운데(4) − 200 → 눈금
     const low = withWidgetSize(d, "clock", { w: 264, h: 104 });
-    expect(low[0]).toMatchObject({ x: -128, y: -208, w: 264, h: 104 });
-    // 아래 목록과 부딪히는 크기 — 시계가 비켜 선다(목록은 그대로)
+    expect(low[0]).toMatchObject({ x: -128, y: -96, w: 264, h: 104 });
+    // 아래 런처과 부딪히는 크기 — 시계가 비켜 선다(런처은 그대로)
     const tall = withWidgetSize(d, "clock", { w: 264, h: 232 });
     expect(layoutValid(tall)).toBe(true);
     expect(tall.slice(1)).toEqual(d.slice(1));
@@ -249,7 +221,7 @@ describe("정리 · 처음 배치 · 더하기 · 빼기", () => {
     expect(smaller.box).toEqual({ x: clock.x, y: clock.y, ...boxOf(44) });
     expect(clampClockResize(clock, 88, 1, 1, [], null, boxOf).font).toBe(24); // 바닥
     expect(clampClockResize(clock, 88, 99_999, 99_999, [], null, boxOf).font).toBe(160); // 천장
-    // 아래 목록(틈 16)에 닿으면 들어가는 데까지만 — 지금보다 작아지지는 않는다
+    // 아래 런처에 닿으면 들어가는 데까지만 — 지금보다 작아지지는 않는다
     const grown = clampClockResize(clock, 88, clock.w * 3, clock.h * 3, d.slice(1), null, boxOf);
     expect(grown.font).toBeGreaterThanOrEqual(88);
     expect(layoutValid([{ kind: "clock", ...grown.box }, ...d.slice(1)])).toBe(true);
@@ -257,13 +229,13 @@ describe("정리 · 처음 배치 · 더하기 · 빼기", () => {
 
   it("빼기 · 자리 바꾸기", () => {
     const d = fullBoard();
-    expect(withoutWidget(d, "projects").map((w) => w.kind)).toEqual(["clock", "hosts", "shells"]);
-    expect(withWidgetBox(d, "hosts", { x: 1, y: 2, w: 300, h: 300 })[1]).toEqual({ kind: "hosts", x: 1, y: 2, w: 300, h: 300 });
+    expect(withoutWidget(d, "launcher").map((w) => w.kind)).toEqual(["clock"]);
+    expect(withWidgetBox(d, "launcher", { x: 1, y: 2, w: 300, h: 300 })[1]).toEqual({ kind: "launcher", x: 1, y: 2, w: 300, h: 300 });
   });
 });
 
 describe("작은 창 — 통째로 줄인다", () => {
-  const d = fullBoard(); // 폭 752 · 높이 360(시계 136 + 틈 16 + 목록 208), 가운데보다 위 — 위로 224 · 아래로 136
+  const d = [W("launcher", -376, -224, 752, 360)];
 
   it("들어가면 1 — 키우지 않는다", () => {
     expect(fitScale(d, 1200, 800)).toBe(1);
@@ -287,17 +259,17 @@ describe("작은 창 — 통째로 줄인다", () => {
     expect(boardBounds(0, 600, 1)).toBeNull();
   });
 
-  it("경계에 밀려 붙은 새 위젯도 눈금에 남아 이웃 사이의 꼭 맞는 틈에 들어간다", () => {
-    const layout = [W("hosts", -376, -152, 240, 272), W("shells", 136, -152)];
+  it("경계에 밀려 붙은 새 위젯도 눈금에 남는다", () => {
+    const layout = [W("clock", -376, -152, 240, 272)];
     const b = boardBounds(1064, 704, 1);
-    const added = withNewWidget(layout, "projects", { x: -490, y: -320 }, b);
-    expect(added[2]).toMatchObject({ x: -120, y: -336 });
+    const added = withNewWidget(layout, "launcher", { x: -490, y: -320 }, b);
+    expect(added[1]).toMatchObject({ x: -512, y: -336 });
     expect(layoutValid(added)).toBe(true);
   });
 });
 
 describe("좁은 판 — 줄이는 바닥 아래면 한 줄로 쌓는다", () => {
-  const d = fullBoard(); // 폭 752(반폭 376) · 위로 224
+  const d = [W("launcher", -376, -224, 752, 360)];
 
   it("배율이 바닥(0.5) 아래일 때만 좁은 판 — 그 사이는 예전처럼 줄인다", () => {
     expect(MIN_FIT_SCALE).toBe(0.5);
@@ -317,50 +289,31 @@ describe("좁은 판 — 줄이는 바닥 아래면 한 줄로 쌓는다", () =>
   });
 
   it("읽는 순서로 위에서 아래, 가로 가운데, 사이 16, 위 · 아래 여백 16", () => {
-    const list = [W("shells", 500, 20), W("hosts", 0, 0), W("projects", 0, 400, 300, 160)];
+    const list = [W("clock", 0, 0), W("launcher", 0, 400, 300, 160)];
     const { boxes, height } = narrowStack(list, 400);
-    expect(boxes.map((w) => w.kind)).toEqual(["hosts", "shells", "projects"]);
-    expect(boxes.map((w) => w.y)).toEqual([16, 16 + 208 + WIDGET_GAP, 16 + 2 * (208 + WIDGET_GAP)]);
-    expect(boxes.map((w) => w.x)).toEqual([80, 80, 50]);
-    expect(boxes.map((w) => w.h)).toEqual([208, 208, 160]);
-    expect(height).toBe(16 + 208 + 16 + 208 + 16 + 160 + 16);
+    expect(boxes.map((w) => w.kind)).toEqual(["clock", "launcher"]);
+    expect(boxes.map((w) => w.y)).toEqual([16, 16 + 208 + WIDGET_GAP]);
+    expect(boxes.map((w) => w.x)).toEqual([80, 50]);
+    expect(boxes.map((w) => w.h)).toEqual([208, 160]);
+    expect(height).toBe(16 + 208 + 16 + 160 + 16);
     expect(layoutValid(boxes)).toBe(true);
   });
 
   it("폭 = 저장된 폭과 판 폭(− 여백) 중 작은 것, 최소 폭 아래로는 판이 그보다 좁을 때만", () => {
-    const list = [W("projects", 0, 0, 600, 208)];
+    const list = [W("launcher", 0, 0, 600, 208)];
     expect(narrowStack(list, 400).boxes[0]).toMatchObject({ x: 16, w: 368 });
-    // 판 − 여백 = 168 < 최소 200 → 판에 맞춘다(가로로는 굴리지 않는다)
+    // 판 − 여백 = 168 < 최소 240 → 판에 맞춘다(가로로는 굴리지 않는다)
     expect(narrowStack(list, 200).boxes[0]).toMatchObject({ x: 16, w: 168 });
     expect(narrowStack(list, 10).boxes[0].w).toBe(0);
   });
 
   it("판보다 낮으면 세로 가운데, 높으면 위에서부터 — 저장된 배치는 그대로", () => {
-    const list = [W("hosts", 0, 0)];
+    const list = [W("launcher", 0, 0)];
     const before = JSON.stringify(list);
     expect(narrowStack(list, 400, 600).boxes[0].y).toBe(196);
     expect(narrowStack(list, 400, 100).boxes[0].y).toBe(16);
     expect(JSON.stringify(list)).toBe(before);
     expect(narrowStack([], 400, 600)).toEqual({ boxes: [], height: 0 });
-  });
-});
-
-describe("폰의 쌓기", () => {
-  it("카드는 폭을 채우고 높이는 줄 수만큼(빈 목록도 한 줄) · 시계는 제 크기로 가운데", () => {
-    const list: StartWidget[] = [
-      { kind: "clock", x: -100, y: -300, w: 200, h: 120 },
-      { kind: "hosts", x: -376, y: -120, w: 240, h: 208 },
-      { kind: "shells", x: 136, y: -120, w: 240, h: 208 },
-    ];
-    const { boxes, height } = phoneStack(list, 430, 0, (k) => (k === "hosts" ? 3 : 0));
-    expect(boxes.map((b) => [b.kind, b.x, b.y, b.w, b.h])).toEqual([
-      ["clock", 115, 16, 200, 120],
-      ["hosts", 16, 152, 398, 180],
-      ["shells", 16, 348, 398, 92],
-    ]);
-    expect(height).toBe(456);
-    expect(list[1]).toEqual({ kind: "hosts", x: -376, y: -120, w: 240, h: 208 });
-    expect(phoneStack([], 430, 600, () => 1)).toEqual({ boxes: [], height: 0 });
   });
 });
 
@@ -371,7 +324,7 @@ describe("저장 글자", () => {
     expect(parseStartWidgets(serializeStartWidgets([]))).toEqual([]);
   });
 
-  it("시계가 생기기 전의 저장값(목록 셋)도 그대로 읽힌다 — 시계를 끼워 넣지 않는다", () => {
+  it("옛 목록을 런처 하나로 바꾸고 사용자 시계는 그대로 둔다", () => {
     const old = JSON.stringify({
       v: 1,
       widgets: [
@@ -380,9 +333,22 @@ describe("저장 글자", () => {
         { kind: "shells", x: 136, y: -152, w: 240, h: 208 },
       ],
     });
-    expect(parseStartWidgets(old)?.map((w) => w.kind)).toEqual(["hosts", "projects", "shells"]);
+    expect(parseStartWidgets(old)?.map((w) => w.kind)).toEqual(["launcher"]);
+    const clock = W("clock", -44, -72);
+    const migrated = parseStartWidgets(JSON.stringify({ v: 1, widgets: [clock, ...JSON.parse(old).widgets] }))!;
+    expect(migrated[0]).toEqual(clock);
+    expect(migrated[1].kind).toBe("launcher");
+    expect(layoutValid(migrated)).toBe(true);
     const withClock = JSON.stringify({ v: 1, widgets: [{ kind: "clock", x: 0, y: 0, w: 368, h: 160 }] });
     expect(parseStartWidgets(withClock)).toEqual([{ kind: "clock", x: 0, y: 0, w: 368, h: 160 }]);
+  });
+
+  it("런처의 선택과 순서를 저장하고, 위치를 바꿔도 유지한다", () => {
+    const widget = { ...W("launcher", 0, 0), only: "actions" as const, actions: ["folder", "ai:codex"] };
+    const moved = withWidgetBox([widget], "launcher", { ...widget, x: 100 });
+    expect(parseStartWidgets(serializeStartWidgets(moved))).toEqual([{ ...widget, x: 100 }]);
+    const raw = { ...widget, actions: ["terminal", "terminal", "unrelated", false] };
+    expect(parseStartWidgets(JSON.stringify({ v: 1, widgets: [raw] }))![0].actions).toEqual(["terminal"]);
   });
 
   it("저장된 적 없음 · 깨진 글자 · 모르는 판 · 규칙 위반은 null(= 처음 배치)", () => {
@@ -393,10 +359,10 @@ describe("저장 글자", () => {
     const bad = (widgets: unknown) => parseStartWidgets(JSON.stringify({ v: 1, widgets }));
     expect(bad([{ kind: "weather", x: 0, y: 0, w: 240, h: 208 }])).toBeNull();
     expect(bad([{ kind: "clock", x: 0, y: 0, w: 40, h: 208 }])).toBeNull(); // 시계도 바닥보다 작으면
-    expect(bad([{ kind: "hosts", x: "0", y: 0, w: 240, h: 208 }])).toBeNull();
-    expect(bad([W("hosts", 0, 0), W("hosts", 400, 0)])).toBeNull(); // 같은 종류 둘
-    expect(bad([W("hosts", 0, 0), W("shells", 100, 0)])).toBeNull(); // 겹친다
-    expect(bad([W("hosts", 0, 0, 20, 20)])).toBeNull(); // 최소보다 작다
+    expect(bad([{ kind: "launcher", x: "0", y: 0, w: 240, h: 208 }])).toBeNull();
+    expect(bad([W("launcher", 0, 0), W("launcher", 400, 0)])).toBeNull(); // 같은 종류 둘
+    expect(bad([W("launcher", 0, 0), W("clock", 100, 0)])).toBeNull(); // 겹친다
+    expect(bad([W("launcher", 0, 0, 20, 20)])).toBeNull(); // 최소보다 작다
     expect(bad([null])).toBeNull();
   });
 });
@@ -408,21 +374,21 @@ describe("되돌리기 기록 (판 · 시계 우클릭의 [되돌리기])", () =
 
   it("배치가 바뀌었나 — 위젯 배치와 시계 글자 크기만 보고, 시계 옵션(12/24 · 초 · 날짜)은 보지 않는다", () => {
     expect(boardChangedForUndo(board(d), board(d))).toBe(false); // 제자리 놓기
-    expect(boardChangedForUndo(board(d), board(withoutWidget(d, "hosts")))).toBe(true);
+    expect(boardChangedForUndo(board(d), board(withoutWidget(d, "launcher")))).toBe(true);
     expect(boardChangedForUndo(board(d), board(d, { ...clock, size: 120 }))).toBe(true); // 글자 크기 = 크기 바꾸기
     expect(boardChangedForUndo(board(d), board(d, { ...clock, hour12: true, seconds: true, date: false }))).toBe(false);
   });
 
   it("쌓고 차례로 꺼낸다 — 상한을 넘으면 가장 오래된 것부터 버린다", () => {
     let stack = pushUndo([], board(d));
-    stack = pushUndo(stack, board(withoutWidget(d, "hosts")));
-    const r1 = popUndo(stack, board(withoutWidget(withoutWidget(d, "hosts"), "shells")))!;
-    expect(r1.board.widgets).toEqual(withoutWidget(d, "hosts"));
+    stack = pushUndo(stack, board(withoutWidget(d, "launcher")));
+    const r1 = popUndo(stack, board(withoutWidget(withoutWidget(d, "launcher"), "clock")))!;
+    expect(r1.board.widgets).toEqual(withoutWidget(d, "launcher"));
     const r2 = popUndo(r1.stack, r1.board)!;
     expect(r2.board.widgets).toEqual(d);
     expect(popUndo(r2.stack, r2.board)).toBeNull();
     let many: ReturnType<typeof pushUndo> = [];
-    for (let i = 0; i < START_UNDO_MAX + 5; i++) many = pushUndo(many, board([W("hosts", i * 8, 0)]));
+    for (let i = 0; i < START_UNDO_MAX + 5; i++) many = pushUndo(many, board([W("launcher", i * 8, 0)]));
     expect(many).toHaveLength(START_UNDO_MAX);
     expect(many[0].widgets[0].x).toBe(5 * 8);
   });

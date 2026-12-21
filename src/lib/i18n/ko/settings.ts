@@ -880,6 +880,10 @@ export const settings = {
   "theme.statusbar.style.label": "상태바 스타일",
   "theme.statusbar.style.summary": "띠를 창에 붙일지, 떠 있는 패널로 둘지, 타일 쪽 모서리를 둥글게 감쌀지",
   "theme.dock.label": "독 배치",
+  "theme.dock.hint_left": "왼쪽 독 표시 띠",
+  "theme.dock.hint_right": "오른쪽 독 표시 띠",
+  "theme.dock.hint_bottom": "하단 즐겨찾기 표시 띠",
+  "theme.dock.hint_note": "시작 화면에서 독의 위치를 표시합니다. 띠를 숨겨도 창 끝에 마우스를 대면 독이 열립니다.",
   "theme.dock.summary": "런처 독과 채팅 독을 어느 쪽 창 끝에 둘지 — 두 독은 늘 서로 반대쪽입니다",
   // 테마 › 아바타 줄 · 하위 화면 머리(docs/log/2026-10-31-avatars.md 4절)
   "theme.avatars.label": "아바타",

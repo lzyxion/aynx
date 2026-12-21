@@ -368,7 +368,7 @@ describe("글꼴 · 커서 · 합자 · 창 단추 · 독 배치(2026-11-08)", (
     s.terminal.ligatures = true;
     s.terminal.font_size = 17;
     s.app.ui_scale = 125;
-    s.dock = { layout: "launcher-right" };
+    s.dock = { layout: "launcher-right", hint_left: false, hint_bottom: false };
     return s;
   }
 
@@ -387,6 +387,9 @@ describe("글꼴 · 커서 · 합자 · 창 단추 · 독 배치(2026-11-08)", (
     expect(next.terminal.cursor_style).toBe("bar");
     expect(next.terminal.ligatures).toBe(true);
     expect(next.dock.layout).toBe("launcher-right");
+    expect(next.dock.hint_left).toBe(false);
+    expect(next.dock.hint_right).toBeUndefined();
+    expect(next.dock.hint_bottom).toBe(false);
     expect(next.terminal.font_size).toBe(base.terminal.font_size);
     expect(next.app.ui_scale).toBe(base.app.ui_scale);
   });

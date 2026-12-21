@@ -1,7 +1,6 @@
 <script lang="ts">
   import { flushSync, tick } from "svelte";
-  import { loadHosts, type HostEntry } from "$lib/hosts";
-  import { hostActions } from "$lib/pane/host-actions";
+  import LauncherWidget, { launcherChoices } from "$lib/start/LauncherWidget.svelte";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
   import { clockBoxSize } from "$lib/start-clock";
   import {
@@ -10,52 +9,18 @@
     paletteMirror,
     releasePaletteMirror,
   } from "$lib/app/overlays.svelte.js";
-  import { addLocal, knownShellList } from "$lib/app/panes.svelte.js";
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
-  import { hostHistory } from "$lib/app/host-history.svelte.js";
-  import { dockAgentPanes, dockProjectFolders } from "$lib/app/dock-dots.svelte.js";
-  import { projectDots } from "$lib/dock-dots";
-  import {
-    checkLocalRecentWorktrees,
-    recentOpens,
-    restoreRecentOpens,
-  } from "$lib/app/recent-worktrees.svelte.js";
-  import {
-    launcherProjectRows,
-    projectOpenedAt,
-    resolveRecentWorktrees,
-    withRecentWorktrees,
-    type LauncherProjectRow,
-  } from "$lib/recent-worktrees";
-  import { remoteHomeOf } from "$lib/app/remote-home.svelte.js";
-  import { historyOf, recentHosts } from "$lib/host-history";
-  import { settings } from "$lib/settings.svelte.js";
-  import { effectiveDefaultShellId, type ShellList } from "$lib/session";
-  import {
-    firstLauncherPos,
-    launcherMove,
-    launcherSeed,
-    shellColumn,
-    type LauncherArea,
-    type LauncherDir,
-    type LauncherPos,
-  } from "$lib/launcher";
+  import { launcherSeed } from "$lib/launcher";
   import {
     boardBounds,
     clampClockResize,
     clampResize,
     dragLanding,
-    FIT_PADDING,
     fitScale,
     isNarrowBoard,
     narrowStack,
-    phoneStack,
     LAYOUT_LIFT,
-    widgetCapacity,
-    widgetColumns,
-    widgetRowsPerColumn,
-    WIDGET_PHONE_ROW_H,
-    WIDGET_ROW_H,
+    type LauncherOptions,
     withNewWidget,
     withoutWidget,
     withWidgetBox,
@@ -76,78 +41,19 @@
     startBoardEditable,
     startWidgets,
   } from "$lib/start-widgets.svelte.js";
-  import { isRemote, sortProjects, type Project } from "$lib/projects";
-  import { projectMarkers } from "$lib/app/project-locations.svelte.js";
-  import { openProject, openProjectHere, openProjectWorktree, openProjectWorktreeHere, projects, worktreesOf } from "$lib/app/projects.svelte.js";
   import StartWidgetFrame from "$lib/start/StartWidgetFrame.svelte";
-  import HostsWidget from "$lib/start/HostsWidget.svelte";
-  import ProjectsWidget from "$lib/start/ProjectsWidget.svelte";
-  import ShellsWidget from "$lib/start/ShellsWidget.svelte";
   import ClockWidget from "$lib/start/ClockWidget.svelte";
   import StartBoardMenu from "$lib/start/StartBoardMenu.svelte";
   import StartWidgetMenu from "$lib/start/StartWidgetMenu.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
-  import type { LaunchItem, LaunchRowHandlers } from "$lib/start/launch-item";
 
-  /**
-   * 시작 화면 — 위젯 판 (docs/log/2026-09-25-launcher.md · 2026-10-28-start-widgets.md).
-   * 줄은 이미 있는 여는 함수(`onconnect` · `openProject` · `addLocal`)를 그대로 부른다 — 다른 길로 연 것과 규칙(시작 타일 교체 ·
-   * 기본 셸 · 탭 자동 생성)이 갈리지 않게.
-   * 원격 창은 판 우클릭이 메뉴를 열지 않으면 편집의 모든 길이 닫힌다 — 다른 입구가 없다(`startBoardEditable`) (docs/log/2026-11-04-start-board-mirror.md).
-   * 주기 박자는 숨은 시작 화면 · 뒤에 있는 창에서 건너뛴다 — 시작 타일은 탭마다 하나씩 살아 있을 수 있다.
-   */
-
-  let {
-    hosts = [],
-  }: {
-    /** 상위 캐시(`+page` 의 `hostCache`) — 비어 있을 수 있어 아래 `$effect` 가 스스로 한 번 읽는다 */
-    hosts?: HostEntry[];
-  } = $props();
-
-  // ── 호스트 조작 ──
-  const actions = hostActions();
-  const { onconnect, onhosts } = actions;
-  const refreshKey = $derived(actions.refreshKey ?? 0);
-
-  let loaded = $state<HostEntry[] | null>(null);
-
-  $effect(() => {
-    void refreshKey;
-    let alive = true;
-    void loadHosts(t).then((cfg) => {
-      if (!alive) return;
-      loaded = cfg.hosts;
-      onhosts?.(cfg.hosts);
-    });
-    return () => {
-      alive = false;
-    };
-  });
-
-  const list = $derived(loaded ?? hosts);
-
-  /** 상대 시각의 "지금" — 판에 손 · 포커스가 올 때도 다시 읽는다(숨었다 다시 보인 탭이 다음 박자를 기다리지 않게) */
-  let now = $state(Date.now());
-  const touchNow = () => (now = Date.now());
-  const visibleNow = () => !document.hidden && (root?.checkVisibility() ?? false);
-  $effect(() => {
-    const id = setInterval(() => {
-      if (visibleNow()) touchNow();
-    }, 30_000);
-    const onVisibility = () => {
-      if (visibleNow()) touchNow();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  });
-
+  // 시계와 런처는 같은 배치 · 편집 · 되돌리기 경로를 쓴다. 원격 창은 메인 PC의 배치를 따른다.
   // ── 판 ──
 
   const layout = $derived(startWidgets());
   const placedKinds = $derived(layout.map((w) => w.kind));
+  const launcher = $derived(layout.find((w) => w.kind === "launcher"));
+  const choices = $derived(launcher ? launcherChoices() : []);
 
   let root = $state<HTMLDivElement | null>(null);
   /**
@@ -160,16 +66,13 @@
   /** 폰은 늘 쌓는다 — 좁은 배치를 통째로 줄이면 글자가 작아진다 */
   const phone = $derived(mobileLayout());
   const narrow = $derived(phone || isNarrowBoard(layout, boardW, boardH));
-  const rowH = $derived(phone ? WIDGET_PHONE_ROW_H : WIDGET_ROW_H);
   /** 놓인 배치로만 잰다 — 끄는 · 크기를 바꾸는 동안 판이 흔들리지 않게 */
   const scale = $derived(narrow ? 1 : fitScale(layout, boardW, boardH));
   const bounds = $derived(boardBounds(boardW, boardH, scale));
-  const stack = $derived(
-    phone ? phoneStack(layout, boardW, boardH, (kind) => itemsByKind[kind].length) : narrow ? narrowStack(layout, boardW, boardH) : null,
-  );
+  const stack = $derived(narrow ? narrowStack(layout, boardW, boardH) : null);
   const stackBy = $derived(new Map((stack?.boxes ?? []).map((b) => [b.kind, b])));
 
-  /** 끄기 · 크기 손짓을 따로 두는 것은 줄 목록이 크기 손짓만 읽게 하려는 것이다 — 끄는 동안 포인터마다 목록을 다시 셈하지 않는다 */
+  /** 이동은 화면 변환만 바꾸고, 크기 변경은 놓을 때까지 임시 박스에 적용한다. */
   type DragGesture = { kind: StartWidgetKind; startX: number; startY: number; orig: StartWidget; dx: number; dy: number; landing: Box; guides: Guide[] };
   /** `font` — 시계만 */
   type ResizeGesture = { kind: StartWidgetKind; startX: number; startY: number; orig: StartWidget; box: Box; font?: number };
@@ -181,183 +84,11 @@
     return resize?.kind === w.kind ? resize.box : w;
   }
 
-  function capOf(kind: StartWidgetKind): number {
-    const w = layout.find((x) => x.kind === kind);
-    if (!w) return 0;
-    // 폰의 카드 높이는 줄 수로 정해진다 — 담을 수는 저장된 크기에서
-    const b = phone ? w : shownBox(w);
-    return widgetCapacity(b.w, b.h);
-  }
-
-  function rowsOf(kind: StartWidgetKind, box: Box): number {
-    return phone ? Math.max(1, itemsByKind[kind].length) : widgetRowsPerColumn(box.h);
-  }
-
-  // ── 위젯의 줄들 ──
-
-  const recent = $derived(recentHosts(list, hostHistory(), capOf("hosts")));
-
-  $effect(() => restoreRecentOpens());
-  const recentWorktrees = $derived(resolveRecentWorktrees(projects(), recentOpens(), worktreesOf, remoteHomeOf));
-  $effect(() => checkLocalRecentWorktrees(recentWorktrees));
-  const projectRows = $derived.by((): LauncherProjectRow[] => {
-    const history = hostHistory();
-    const opens = recentOpens();
-    const folders = withRecentWorktrees(dockProjectFolders(), recentWorktrees, remoteHomeOf);
-    const dots = projectDots(dockAgentPanes(), folders, remoteHomeOf, t);
-    const timeOf = (p: Project) => {
-      const host = isRemote(p) ? (historyOf(history, p.host)?.last_ok_at ?? null) : null;
-      const own = projectOpenedAt(opens, p.id);
-      return host === null ? own : own === null ? host : Math.max(host, own);
-    };
-    return launcherProjectRows(
-      sortProjects(projects(), "recent", history),
-      recentWorktrees,
-      timeOf,
-      dots,
-      folders,
-      remoteHomeOf,
-      capOf("projects"),
-      (row) => projectMarkers(row.project, row.kind === "worktree" ? row.path : undefined).here,
-    );
-  });
-
-  function openProjectRow(row: LauncherProjectRow, here = false) {
-    if (row.kind === "project") void (here ? openProjectHere : openProject)(row.project);
-    else
-      void (here ? openProjectWorktreeHere : openProjectWorktree)(row.project, {
-        path: row.path,
-        branch: row.name,
-        head: null,
-        bare: false,
-        detached: false,
-      });
-  }
-
-  /** 도착 전에는 위젯이 비어 있다 — "터미널" 을 먼저 그렸다가 바꾸면 줄이 한 번 깜빡인다 */
-  let shellList = $state<ShellList | null>(null);
-  $effect(() => {
-    let alive = true;
-    void knownShellList().then((l) => {
-      if (alive) shellList = l;
-    });
-    return () => {
-      alive = false;
-    };
-  });
-
-  const defaultShellId = $derived(
-    shellList ? effectiveDefaultShellId(shellList.shells, settings.defaultShell, shellList.default_id) : null,
-  );
-  const shellCol = $derived(shellColumn(shellList?.shells ?? [], defaultShellId, capOf("shells")));
-
-  const itemsByKind = $derived.by(() => {
-    const shellItems: Extract<LaunchItem, { kind: "shell" }>[] = shellCol.shells.map((shell) => ({
-      key: `shell:${shell.id}`,
-      kind: "shell",
-      shell,
-      isDefault: shell.id === defaultShellId,
-    }));
-    // 감지가 비었다 — "터미널" 한 줄로 백엔드 폴백에 맡긴다
-    if (shellList && shellItems.length === 0 && capOf("shells") > 0)
-      shellItems.push({ key: "shell:", kind: "shell", shell: null, isDefault: true });
-    return {
-      clock: [] as LaunchItem[],
-      hosts: recent.map((host): Extract<LaunchItem, { kind: "host" }> => ({ key: `host:${host.name}`, kind: "host", host })),
-      projects: projectRows.map((row): Extract<LaunchItem, { kind: "project" }> => ({ key: row.key, kind: "project", row })),
-      shells: shellItems,
-    };
-  });
-
-  // ── 선택 ──
-  // 선택은 줄의 키 글자로 든다(자리 번호가 아니다) — 줄 순서가 달라져도 고른 것이 남는다.
-  // 포커스는 숨은 입력칸 하나(`holder`)가 쥔다 — 줄 단추가 쥐면 Windows IME 가 꺼져 한글 첫 키가 `g` 로 온다
-  // (docs/log/2026-09-25-launcher.md 3절).
-
-  const areaItems = $derived(layout.map((w): readonly LaunchItem[] => itemsByKind[w.kind]));
-
-  const areas = $derived(
-    layout.map((w, i): LauncherArea => {
-      const b = shownBox(w);
-      return { size: areaItems[i].length, rect: b, rows: rowsOf(w.kind, b), cols: phone ? 1 : widgetColumns(b.w) };
-    }),
-  );
-
-  let selKey = $state<string | null>(null);
-
-  function posOf(key: string | null): LauncherPos | null {
-    if (key === null) return null;
-    for (let area = 0; area < areaItems.length; area++) {
-      const index = areaItems[area].findIndex((it) => it.key === key);
-      if (index >= 0) return { area, index };
-    }
-    return null;
-  }
-
-  const selPos = $derived.by((): LauncherPos | null => {
-    const at = posOf(selKey);
-    if (at) return at;
-    const def = itemsByKind.shells.find((it) => it.isDefault);
-    return posOf(def?.key ?? null) ?? firstLauncherPos(areas);
-  });
-  const selected = $derived(selPos ? (areaItems[selPos.area]?.[selPos.index] ?? null) : null);
-
   let holder = $state<HTMLInputElement | null>(null);
-  /** 키 글자는 아무 글자나 들어 `id` 는 위젯 종류 · 자리로 짓는다 */
-  const uid = $props.id();
-  const optId = (kind: StartWidgetKind, index: number) => `${uid}-${kind}-${index}`;
-  const activeId = $derived(selPos && layout[selPos.area] ? optId(layout[selPos.area].kind, selPos.index) : undefined);
-
   /** 폰 배치에서는 잡지 않는다 — 숨은 칸이어도 화면 키보드가 올라온다 */
   async function focusSelected() {
     await tick();
     if (!phone) holder?.focus({ preventScroll: true });
-  }
-
-  /**
-   * 화살표에서만 — 빈 자리를 누르거나 메뉴를 닫을 때마다 끌려가면 읽던 자리를 잃는다.
-   * `scrollIntoView` 는 `overflow: hidden` 인 조상(타일 몸 등)까지 굴려 쓰지 않는다.
-   */
-  async function revealSelected() {
-    await tick();
-    if (!narrow || !root || !activeId) return;
-    const row = document.getElementById(activeId);
-    if (!row) return;
-    const r = root.getBoundingClientRect();
-    const o = row.getBoundingClientRect();
-    const pad = FIT_PADDING;
-    if (o.top < r.top + pad) root.scrollTop -= r.top + pad - o.top;
-    else if (o.bottom > r.bottom - pad) root.scrollTop += o.bottom - (r.bottom - pad);
-  }
-
-  function select(key: string) {
-    selKey = key;
-    void focusSelected();
-  }
-
-  function moveSel(dir: LauncherDir) {
-    const next = launcherMove(areas, selPos, dir);
-    const item = next ? areaItems[next.area]?.[next.index] : null;
-    if (!item) return;
-    select(item.key);
-    void revealSelected();
-  }
-
-  /** 편집 모드에서는 열지 않는다 — 몸 전체가 끄는 자리다 */
-  function activate(item: LaunchItem) {
-    if (editing) return;
-    if (item.kind === "host") onconnect(item.host);
-    else if (item.kind === "project") openProjectRow(item.row);
-    else if (item.kind === "shell") void addLocal(item.shell ?? undefined);
-  }
-
-  function handlersFor(kind: StartWidgetKind): LaunchRowHandlers {
-    return {
-      selectedKey: selected?.key ?? null,
-      optId: (i) => optId(kind, i),
-      onselect: select,
-      onactivate: activate,
-    };
   }
 
   function onRootFocus(ev: FocusEvent) {
@@ -371,17 +102,9 @@
     if (active === null || active === document.body) holder.focus({ preventScroll: true });
   });
 
-  const DIRS: Record<string, LauncherDir> = {
-    ArrowUp: "up",
-    ArrowDown: "down",
-    ArrowLeft: "left",
-    ArrowRight: "right",
-  };
-
   /** 다루는 것만 멈춰 세운다 — 시작 화면이 떠 있는 동안 전역 단축키가 죽으면 안 된다 */
   function onKeydown(ev: KeyboardEvent) {
     if (ev.defaultPrevented) return;
-    const target = ev.target instanceof Element ? ev.target : null;
 
     if (editing && ev.key === "Escape" && !drag && !resize) {
       ev.preventDefault();
@@ -390,28 +113,7 @@
       return;
     }
 
-    if (ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && (ev.code === "Enter" || ev.code === "NumpadEnter")) {
-      if (selected?.kind === "project") {
-        ev.preventDefault(); ev.stopPropagation(); openProjectRow(selected.row, true); return;
-      }
-    }
-
-    if (!ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
-      const dir = DIRS[ev.code];
-      if (dir) {
-        ev.preventDefault();
-        moveSel(dir);
-        return;
-      }
-      // 주인은 입력칸이라 스페이스를 그대로 두면 빈칸이 찍힌다
-      const onBody = target === holder || target === root || !!target?.hasAttribute("data-launch-key");
-      if ((ev.code === "Enter" || ev.code === "NumpadEnter" || ev.code === "Space") && onBody) {
-        ev.preventDefault();
-        if (selected) activate(selected);
-        return;
-      }
-    }
-
+    if (ev.target instanceof Element && ev.target.closest("[data-quick-start]")) return;
     // IME 조합 시작은 여기서 막지 않는다 — 조합이 주인에서 시작돼야 `compositionstart` 가 팔레트를 거울 모드로 연다
     const seed = launcherSeed(ev);
     if (seed) {
@@ -487,7 +189,7 @@
   function onHolderKeydown(ev: KeyboardEvent) {
     if (paletteMirror() === null) return;
     if (ev.isComposing || ev.key === "Process") {
-      ev.stopPropagation(); // 조합 중 — 뿌리의 화살표 = 줄 선택이 돌면 안 된다
+      ev.stopPropagation(); // IME 조합 중에는 판의 단축키로도 처리하지 않는다.
       return;
     }
     handOver(ev);
@@ -507,7 +209,7 @@
     return layout.filter((w) => w.kind !== kind);
   }
 
-  /** 문턱을 넘어야 끌기가 선다 — 그 전에 떼면 머리 줄의 × 클릭이 그대로 산다. 기본 동작은 막지 않는다 */
+  /** 문턱을 넘기 전에는 클릭의 기본 동작을 막지 않는다. */
   const DRAG_THRESHOLD = 4;
 
   function armDrag(w: StartWidget, ev: PointerEvent) {
@@ -634,15 +336,7 @@
   });
 
   function kindTitle(kind: StartWidgetKind): string {
-    return t(
-      kind === "clock"
-        ? "app.start.col.clock"
-        : kind === "hosts"
-          ? "app.start.col.hosts"
-          : kind === "projects"
-            ? "app.start.col.projects"
-            : "app.start.col.shells",
-    );
+    return t(kind === "clock" ? "app.start.col.clock" : "app.start.col.launcher");
   }
 
   function removeWidget(kind: StartWidgetKind) {
@@ -678,7 +372,7 @@
       ev.preventDefault();
       menu = null;
       const clock = widget.dataset.startWidget === "clock";
-      widgetMenu = clock || !editing ? { x: ev.clientX, y: ev.clientY, clock } : null;
+      widgetMenu = { x: ev.clientX, y: ev.clientY, clock };
       return;
     }
     ev.preventDefault();
@@ -713,6 +407,10 @@
 
   let widgetMenu = $state<{ x: number; y: number; clock: boolean } | null>(null);
 
+  function updateLauncher(options: LauncherOptions) {
+    editStartBoard(() => setStartWidgets(layout.map((w) => w.kind === "launcher" ? { ...w, ...options } : w)));
+  }
+
   function closeWidgetMenu() {
     widgetMenu = null;
     void focusSelected();
@@ -736,12 +434,9 @@
   tabindex="-1"
   data-launcher
   data-start-narrow={narrow ? "" : undefined}
-  style:--start-row-h="{rowH}px"
   bind:this={root}
   bind:contentRect={boardRect}
   onfocus={onRootFocus}
-  onfocusin={touchNow}
-  onpointerenter={touchNow}
   onkeydown={onKeydown}
   oncontextmenu={onBoardContextMenu}
   data-start-editing={editing ? "" : undefined}
@@ -754,7 +449,6 @@
     data-tile-focus
     data-ime-proxy
     aria-label={t("app.start.list.aria")}
-    aria-activedescendant={activeId}
     autocomplete="off"
     autocorrect="off"
     spellcheck="false"
@@ -797,20 +491,10 @@
         style:height="{resize.orig.h}px"
         style:transform="translate({resize.orig.x}px, {resize.orig.y}px)"
       ></div>
-      {#if resize.kind !== "clock"}
-        <div
-          class="size-tip"
-          style:transform="translate({resize.box.x + resize.box.w + 8}px, {resize.box.y + resize.box.h - 24}px)"
-          data-widget-size-tip
-        >
-          {t("app.start.widget.rows", { n: widgetCapacity(resize.box.w, resize.box.h) })}
-        </div>
-      {/if}
     {/if}
 
     {#each layout as w (w.kind)}
       {@const box = shownBox(w)}
-      {@const items = itemsByKind[w.kind]}
       <StartWidgetFrame
         kind={w.kind}
         title={kindTitle(w.kind)}
@@ -819,26 +503,14 @@
         mode={drag?.kind === w.kind ? "drag" : resize?.kind === w.kind ? "resize" : null}
         fixed={narrow}
         {editing}
-        bare={w.kind === "clock"}
-        rows={rowsOf(w.kind, box)}
-        count={items.length}
-        empty={w.kind === "hosts"
-          ? t("app.start.empty.hosts")
-          : w.kind === "projects"
-            ? t("app.start.empty.projects")
-            : ""}
         ongrip={(ev) => armDrag(w, ev)}
         onresize={(ev) => beginResize(w, ev)}
         onremove={() => removeWidget(w.kind)}
       >
         {#if w.kind === "clock"}
           <ClockWidget options={clockOptions()} font={resize?.kind === "clock" ? resize.font : undefined} />
-        {:else if w.kind === "hosts"}
-          <HostsWidget items={itemsByKind.hosts} handlers={handlersFor("hosts")} {now} />
-        {:else if w.kind === "projects"}
-          <ProjectsWidget items={itemsByKind.projects} handlers={handlersFor("projects")} />
-        {:else if w.kind === "shells"}
-          <ShellsWidget items={itemsByKind.shells} handlers={handlersFor("shells")} />
+        {:else}
+          <LauncherWidget options={w} {choices} />
         {/if}
       </StartWidgetFrame>
     {/each}
@@ -898,6 +570,9 @@
     x={widgetMenu.x}
     y={widgetMenu.y}
     clock={widgetMenu.clock ? clockOptions() : null}
+    {launcher}
+    {choices}
+    onlauncher={updateLauncher}
     onclose={closeWidgetMenu}
     onpick={setClockOptions}
     {editing}
@@ -1012,21 +687,5 @@
     border-top: 1px dashed var(--accent);
   }
 
-  .size-tip {
-    position: absolute;
-    top: 0;
-    left: 0;
-    z-index: 3;
-    padding: 2px var(--space-2);
-    font-size: var(--t-xs);
-    line-height: 20px;
-    color: var(--fg-1);
-    white-space: nowrap;
-    background: var(--glass-float, var(--surface-raised-solid));
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    box-shadow: var(--shadow-raised);
-    pointer-events: none;
-  }
 
 </style>

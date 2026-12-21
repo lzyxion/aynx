@@ -83,7 +83,10 @@
   import { pendingCount } from "$lib/app/pending-plans.svelte.js";
   import { agentBannerBadge } from "$lib/app/agent-banners.svelte.js";
   import AgentNotifyBanners from "$lib/AgentNotifyBanners.svelte";
-  import { dockKind, toggleDock, toggleLauncherDock } from "$lib/app/dock.svelte.js";
+  import { dockKind, toggleDock, toggleLauncherDock, revealLauncherDock } from "$lib/app/dock.svelte.js";
+  import { chatDockOpen, openChatDock } from "$lib/app/chat-dock.svelte.js";
+  import { dockSides } from "$lib/dock";
+  import DockHint from "$lib/chrome/DockHint.svelte";
   import { openMobileAlerts } from "$lib/app/mobile-sheets.svelte.js";
   import { sessionSheetOpen } from "$lib/app/session-sheet.svelte.js";
   import SessionSheet from "$lib/SessionSheet.svelte";
@@ -338,6 +341,15 @@
     },
   });
 
+  // 창에 하나만 그린다. 배경 탭이나 작업 중인 타일의 클릭 영역을 덮지 않는다.
+  const showStartHints = $derived.by(() => {
+    if (mobileLayout() || anyModalOpen() || veilVisible() || sessionSheetOpen() || resourceViewOpen() || usageViewOpen()) return false;
+    const root = activeTab()?.root;
+    return !root ? currentWorkspaceTabs().length === 0
+      : root.type === "leaf" && root.pane.kind === "start" && !root.pane.startProject;
+  });
+  const launcherSide = $derived(dockSides(settings.dockLayout).launcher);
+
   // 에이전트가 살아 있는 타일의 `running` 은 접지 않는다 — 그 타일의 지금은 에이전트 점이 말한다
   const tabBadges = $derived(tabStatus(isLiveAgentPane));
   const bellBadges = $derived(tabBells());
@@ -509,6 +521,7 @@
     barStyle={settings.statusBarStyle}
     blocked={anyModalOpen() || veilVisible()}
     dockOpen={dockKind()}
+    favoritesHint={showStartHints && settings.current.dock.hint_bottom !== false}
     usageOpen={usageViewOpen()}
     resourcesOpen={resourceViewOpen()}
     resources={settings.resourceRings}
@@ -583,6 +596,16 @@
     <AgentNotifyBanners />
     <!-- `data-tile-canvas` — 칸 없이 여는 팔레트가 이 상자 가운데에 선다(`tileCanvasRect`) -->
     <div class="pane" data-tile-canvas>
+    {#if showStartHints}
+      {#each (["left", "right"] as const) as side (side)}
+        {@const launcher = side === launcherSide}
+        {@const enabled = settings.current.dock[side === "left" ? "hint_left" : "hint_right"] !== false}
+        {#if enabled && (launcher ? !dockKind() : (isMainWindow || isRemote) && !chatDockOpen())}
+          <DockHint {side} label={t(launcher ? "app.dock.launcher.open" : "app.chatDock.aria")}
+            onclick={launcher ? revealLauncherDock : openChatDock} />
+        {/if}
+      {/each}
+    {/if}
     <!-- 상태바 감싸기 — 아래 두 모서리 조각(위 두 모서리는 `.pane` 의 ::before · ::after) -->
     <span class="hug-c hug-c3" aria-hidden="true"></span><span class="hug-c hug-c4" aria-hidden="true"></span>
     <!-- 사용량 · 자원 화면은 `.pane` 안 — 상태바와 탭 바는 가리지 않고 타일은 밑에서 마운트된 채 돈다 -->
@@ -704,7 +727,7 @@
       {#if currentWorkspaceTabs().length === 0}
         <div class="tile-canvas">
           <div class="no-tab-start tile-frame chrome">
-            <StartPage hosts={hostCache()} />
+            <StartPage />
           </div>
         </div>
       {/if}

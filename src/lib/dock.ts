@@ -302,7 +302,7 @@ export const DOCK_ACTION_ICONS: readonly (readonly [action: string, icon: string
 ];
 
 // ── 가장자리 호버로 열기 ──
-// 커서를 떼도 닫지 않는다(Esc · 바깥 누르기뿐) — "떼면 닫힘" 은 끌기 도중 상자가 사라져 걷었다. 리스너 · 타이머는 `Dock.svelte`.
+// 기존 창 끝 호버는 끌기를 위해 그대로 유지한다. 시작 화면 표시 띠의 미리보기만 `chrome/edge-dock.ts` 에서 접는다.
 
 /**
  * 테두리 없는 창의 크기 조절용 Tauri 자식 창 `TAURI_DRAG_RESIZE_BORDERS`(`undecorated_resizing.rs` · 약 4~6px)가 창 안쪽 끝을

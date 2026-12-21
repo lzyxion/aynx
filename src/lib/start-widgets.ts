@@ -11,10 +11,15 @@ import {
   type ClockOptions,
 } from "$lib/start-clock";
 
-export type StartWidgetKind = "clock" | "hosts" | "projects" | "shells";
+export const START_WIDGET_KINDS = ["clock", "launcher"] as const;
+export type StartWidgetKind = (typeof START_WIDGET_KINDS)[number];
 
-/** 시계만 고를 줄이 없는 위젯이다 — 키보드 선택은 그 위를 건너뛴다. 정리 · 처음 배치에서 시계는 늘 혼자 한 줄이다(`packRows`) */
-export const START_WIDGET_KINDS: readonly StartWidgetKind[] = ["clock", "hosts", "projects", "shells"];
+export interface LauncherOptions {
+  /** 없으면 검색과 빠른 실행을 함께 표시한다. */
+  only?: "search" | "actions";
+  /** 실행할 명령은 이 창에서 감지한 목록에서만 찾는다. 여기에는 순서대로 식별자만 둔다. */
+  actions?: string[];
+}
 
 /** 판 위의 사각형 — 판 가운데가 (0, 0), x · y 는 왼쪽 위 모서리(px, 축소 배율 적용 전) */
 export interface Box {
@@ -24,7 +29,7 @@ export interface Box {
   h: number;
 }
 
-export interface StartWidget extends Box {
+export interface StartWidget extends Box, LauncherOptions {
   kind: StartWidgetKind;
 }
 
@@ -38,47 +43,23 @@ export const FIT_PADDING = 16;
  */
 export const MIN_FIT_SCALE = 0.5;
 
-// ── 위젯 안의 치수 — `StartWidgetFrame.svelte` 의 CSS 와 같은 값이다(같이 바꾼다) ─────────────
-export const WIDGET_HEADER_H = 40;
-export const WIDGET_ROW_H = 32;
-/** 폰 — 손가락으로 누르는 줄 */
-export const WIDGET_PHONE_ROW_H = 44;
-export const WIDGET_PAD = 8;
-export const WIDGET_COL_GAP = 8;
-export const TWO_COLUMN_MIN_W = 384;
-
 /** 시계 값은 저장값 검증용 바닥이다 */
 export const WIDGET_MIN: Readonly<Record<StartWidgetKind, { w: number; h: number }>> = {
   clock: { w: 64, h: 40 },
-  hosts: { w: 176, h: 112 },
-  projects: { w: 200, h: 112 },
-  shells: { w: 176, h: 112 },
+  launcher: { w: 240, h: 80 },
 };
 export const WIDGET_MAX_W = 960;
 export const WIDGET_MAX_H = 720;
-export const WIDGET_DEFAULT_SIZE = { w: 240, h: 208 };
+export const WIDGET_DEFAULT_SIZE = { w: 520, h: 104 };
 /** 언어 · 표시가 다르면 `StartPage` 가 곧바로 그 박스로 다시 맞춘다 */
 export function widgetDefaultSize(kind: StartWidgetKind): { w: number; h: number } {
   return kind === "clock" ? clockBoxSize("ko", DEFAULT_CLOCK_OPTIONS) : { ...WIDGET_DEFAULT_SIZE };
 }
 
-/** 위젯이 늘 때의 그물 — 지금 처음 배치는 닿지 않는다 */
-export const LAYOUT_MAX_ROW_W = 1024;
 export const LAYOUT_LIFT = 48;
 
 export const snapToGrid = (v: number): number => Math.round(v / GRID) * GRID;
 
-export function widgetColumns(w: number): 1 | 2 {
-  return w >= TWO_COLUMN_MIN_W ? 2 : 1;
-}
-
-export function widgetRowsPerColumn(h: number): number {
-  return Math.max(0, Math.floor((h - WIDGET_HEADER_H - WIDGET_PAD) / WIDGET_ROW_H));
-}
-
-export function widgetCapacity(w: number, h: number): number {
-  return widgetRowsPerColumn(h) * widgetColumns(w);
-}
 
 // ── 부딪힘 · 빈자리 ──
 
@@ -265,40 +246,18 @@ export function readingOrder<T extends Box>(list: readonly T[]): T[] {
   return bands.flatMap((band) => band.sort((a, b) => a.x - b.x));
 }
 
-/** 시계는 혼자 한 줄이다 — 낮은 글자 줄이 목록 카드 옆에 위 맞춤으로 붙으면 들쭉날쭉하다 */
+/** 시계 아래에 런처를 둔다. 시계만 있을 때와 시계 중심을 같은 높이에 맞춘다. */
 function packRows(list: readonly StartWidget[]): StartWidget[] {
-  const rows: StartWidget[][] = [];
-  let width = 0;
-  for (const w of list) {
-    const row = rows[rows.length - 1];
-    const alone = w.kind === "clock" || row?.[0]?.kind === "clock";
-    if (row && !alone && width + WIDGET_GAP + w.w <= LAYOUT_MAX_ROW_W) {
-      row.push(w);
-      width += WIDGET_GAP + w.w;
-    } else {
-      rows.push([w]);
-      width = w.w;
-    }
-  }
-  const heights = rows.map((r) => Math.max(...r.map((w) => w.h)));
-  const total = heights.reduce((a, h) => a + h, 0) + WIDGET_GAP * Math.max(0, rows.length - 1);
-  let y = snapToGrid(-total / 2 - LAYOUT_LIFT);
-  const out: StartWidget[] = [];
-  rows.forEach((row, i) => {
-    const rowW = row.reduce((a, w) => a + w.w, 0) + WIDGET_GAP * (row.length - 1);
-    let x = snapToGrid(-rowW / 2);
-    for (const w of row) {
-      out.push({ ...w, x, y });
-      x += w.w + WIDGET_GAP;
-    }
-    y += heights[i] + WIDGET_GAP;
+  let y = snapToGrid(-(list[0]?.h ?? 0) / 2 - LAYOUT_LIFT);
+  return list.map((widget) => {
+    const box = { ...widget, x: snapToGrid(-widget.w / 2), y };
+    y += widget.h + WIDGET_GAP;
+    return box;
   });
-  return out;
 }
 
-/** 저장된 배치가 없을 때와 [레이아웃 리셋]의 배치 — 목록 위젯은 사람이 [위젯 추가]로 더한다 */
 export function defaultStartWidgets(): StartWidget[] {
-  return startWidgetLayout(["clock"]);
+  return startWidgetLayout(START_WIDGET_KINDS);
 }
 
 export function startWidgetLayout(kinds: readonly StartWidgetKind[]): StartWidget[] {
@@ -364,7 +323,7 @@ export function clampClockResize(
 }
 
 export function withWidgetBox(list: readonly StartWidget[], kind: StartWidgetKind, box: Box): StartWidget[] {
-  return list.map((w) => (w.kind === kind ? { kind, x: box.x, y: box.y, w: box.w, h: box.h } : w));
+  return list.map((w) => (w.kind === kind ? { ...w, x: box.x, y: box.y, w: box.w, h: box.h } : w));
 }
 
 // ── 작은 창 — 통째로 줄인다 ──
@@ -413,22 +372,6 @@ export function narrowStack(
   return stackBoxes(sized, boardW, boardH, pad);
 }
 
-/** 폰의 쌓기 — 카드는 폭을 채우고 높이는 줄 수(`rowsOf`)만큼이다. 시계는 제 크기. 저장된 배치는 그대로 */
-export function phoneStack(
-  list: readonly StartWidget[],
-  boardW: number,
-  boardH: number,
-  rowsOf: (kind: StartWidgetKind) => number,
-  pad = FIT_PADDING,
-): { boxes: StartWidget[]; height: number } {
-  const avail = Math.max(0, boardW - 2 * pad);
-  const sized = readingOrder(list).map((w) =>
-    w.kind === "clock"
-      ? { ...w, w: Math.min(w.w, avail) }
-      : { ...w, w: avail, h: WIDGET_HEADER_H + WIDGET_PAD + Math.max(1, rowsOf(w.kind)) * WIDGET_PHONE_ROW_H },
-  );
-  return stackBoxes(sized, boardW, boardH, pad);
-}
 
 function stackBoxes(sized: readonly StartWidget[], boardW: number, boardH: number, pad: number): { boxes: StartWidget[]; height: number } {
   if (sized.length === 0) return { boxes: [], height: 0 };
@@ -482,16 +425,37 @@ export function parseStartWidgetList(widgets: unknown): StartWidget[] | null {
   const list: StartWidget[] = [];
   for (const item of widgets) {
     if (typeof item !== "object" || item === null) return null;
-    const { kind, x, y, w, h } = item as Record<string, unknown>;
+    const { kind, x, y, w, h, only, actions } = item as Record<string, unknown>;
+    if (kind === "hosts" || kind === "projects" || kind === "shells") continue;
     if (!isKind(kind) || !num(x) || !num(y) || !num(w) || !num(h)) return null;
-    list.push({ kind, x, y, w, h });
+    list.push({ kind, x, y, w, h, ...launcherOptions(kind, only, actions) });
   }
-  return layoutValid(list) ? list : null;
+  if (!layoutValid(list)) return null;
+  // 예전 목록은 런처 하나로 바꾼다. 옮긴 시계와 일부러 비워 둔 판은 그대로 둔다.
+  if (widgets.length !== list.length && !list.some((w) => w.kind === "launcher")) {
+    const clock = list[0];
+    return withNewWidget(list, "launcher", {
+      x: clock ? clock.x + clock.w / 2 : 0,
+      y: clock ? clock.y + clock.h + WIDGET_GAP + WIDGET_DEFAULT_SIZE.h / 2 : -LAYOUT_LIFT,
+    });
+  }
+  return list;
+}
+
+function launcherOptions(kind: unknown, only: unknown, actions: unknown): LauncherOptions {
+  if (kind !== "launcher") return {};
+  const options: LauncherOptions = {};
+  if (only === "search" || only === "actions") options.only = only;
+  if (Array.isArray(actions)) {
+    const ids = actions.filter((id): id is string => typeof id === "string" && /^(terminal|folder|ai:[\w-]+)$/.test(id));
+    if (ids.length) options.actions = [...new Set(ids)];
+  }
+  return options;
 }
 
 /** 칸 순서 고정 — 같은 배치면 같은 글자 */
 export const plainStartWidgets = (list: readonly StartWidget[]): StartWidget[] =>
-  list.map(({ kind, x, y, w, h }) => ({ kind, x, y, w, h }));
+  list.map(({ kind, x, y, w, h, only, actions }) => ({ kind, x, y, w, h, ...launcherOptions(kind, only, actions) }));
 
 // ── 시작 화면 한 벌 ──
 
@@ -506,7 +470,8 @@ export function sameStartBoard(a: StartBoardSnapshot, b: StartBoardSnapshot): bo
     a.widgets.length === b.widgets.length &&
     a.widgets.every((w, i) => {
       const o = b.widgets[i];
-      return w.kind === o.kind && w.x === o.x && w.y === o.y && w.w === o.w && w.h === o.h;
+      return w.kind === o.kind && w.x === o.x && w.y === o.y && w.w === o.w && w.h === o.h &&
+        w.only === o.only && w.actions?.join(",") === o.actions?.join(",");
     }) &&
     a.clock.hour12 === b.clock.hour12 &&
     a.clock.seconds === b.clock.seconds &&
@@ -555,6 +520,6 @@ export function plainStartBoard(b: StartBoardSnapshot): StartBoardSnapshot {
 export function serializeStartWidgets(list: readonly StartWidget[]): string {
   return JSON.stringify({
     v: FORMAT_VERSION,
-    widgets: list.map(({ kind, x, y, w, h }) => ({ kind, x, y, w, h })),
+    widgets: plainStartWidgets(list),
   });
 }

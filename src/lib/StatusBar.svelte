@@ -36,6 +36,7 @@
     position,
     barStyle = "flat",
     blocked = false,
+    favoritesHint = false,
     dockOpen,
     usageOpen = false,
     resourcesOpen = false,
@@ -64,6 +65,7 @@
     barStyle?: StatusBarStyle;
     /** 모달 · 가림막 동안 — 하단 가운데 즐겨찾기 독을 숨긴다 */
     blocked?: boolean;
+    favoritesHint?: boolean;
     dockOpen: DockKind | null;
     usageOpen?: boolean;
     resourcesOpen?: boolean;
@@ -375,7 +377,7 @@
   감지가 메뉴 줄을 누르는 순간 독을 접는다).
   `data-chrome-toggle` — 독의 바깥 누르기 감지가 물러나는 표식이다. 없으면 `pointerdown` 에 닫히고 뒤따르는 `click` 에 다시 열린다.
 -->
-<FloatingStatusDock busy={favoritesBusy} {blocked} oncollapse={() => { dockFavorites?.closeMenu(); dockFavorites?.clearDrop(); dockFavorites?.endEdit(); }}
+<FloatingStatusDock busy={favoritesBusy} {blocked} {favoritesHint} oncollapse={() => { dockFavorites?.closeMenu(); dockFavorites?.clearDrop(); dockFavorites?.endEdit(); }}
   bottomInset={position !== "bottom" ? "0px" : barStyle === "panel"
     ? "calc(var(--sb-h) + var(--space-2))" : "var(--sb-h)"}>
   <div class="floating-menu glass-raised" role="group" aria-label={t("app.start.favorites.aria")}

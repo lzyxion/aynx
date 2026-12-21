@@ -299,6 +299,9 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
     a.web.page_theme === b.web.page_theme &&
     a.web.reuse_tile === b.web.reuse_tile &&
     a.dock.layout === b.dock.layout &&
+    a.dock.hint_left === b.dock.hint_left &&
+    a.dock.hint_right === b.dock.hint_right &&
+    a.dock.hint_bottom === b.dock.hint_bottom &&
     a.plans.exec_sort === b.plans.exec_sort &&
     a.updates.auto_check === b.updates.auto_check &&
     a.messenger.when === b.messenger.when &&
@@ -504,7 +507,12 @@ export function normalizeSettings(raw: unknown): AppSettings {
       page_theme: webPageThemeSetting((src.web ?? {}).page_theme),
       reuse_tile: typeof (src.web ?? {}).reuse_tile === "boolean" ? (src.web ?? {}).reuse_tile : undefined,
     },
-    dock: { layout: known((src.dock ?? {}).layout, DOCK_LAYOUTS) },
+    dock: {
+      layout: known(src.dock?.layout, DOCK_LAYOUTS),
+      hint_left: src.dock?.hint_left === false ? false : undefined,
+      hint_right: src.dock?.hint_right === false ? false : undefined,
+      hint_bottom: src.dock?.hint_bottom === false ? false : undefined,
+    },
     plans: { exec_sort: known((src.plans ?? {}).exec_sort, EXEC_SORTS) },
     updates: { auto_check: typeof (src.updates ?? {}).auto_check === "boolean" ? (src.updates ?? {}).auto_check : undefined },
     messenger: normalizeMessenger(src.messenger),

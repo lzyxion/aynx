@@ -259,6 +259,10 @@ export interface WebPrefs {
 }
 
 export interface DockPrefs {
+  /** 시작 화면 안내는 기본 켬. 독 배치를 바꿔도 좌우 표시는 각 위치에 남는다. */
+  hint_left?: boolean;
+  hint_right?: boolean;
+  hint_bottom?: boolean;
   layout?: string;
 }
 

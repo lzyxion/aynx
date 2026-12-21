@@ -152,6 +152,8 @@
     side: () => (dockRight ? "right" : "left"),
     blocked: () => dockKind() !== null || anyModalOpen() || veilVisible() || mobileLayout(),
     open: () => revealLauncherDock(),
+    previewPanel: () => isLauncherKind(dockKind()) ? dockEl : null,
+    closePreview: () => closeDock(),
   });
 
   /** 반대쪽 끝의 띠는 채팅 독(`ChatDock.svelte`)의 것이다 */

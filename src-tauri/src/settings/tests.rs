@@ -209,6 +209,7 @@ fn sample() -> AppSettings {
         },
         dock: DockPrefs {
             layout: Some("launcher-right".to_string()),
+            ..Default::default()
         },
         plans: PlansPrefs {
             exec_sort: Some("oldest".to_string()),
@@ -2175,6 +2176,14 @@ fn status_bar_is_kept_verbatim_and_absent_when_unset() {
 #[test]
 fn dock_layout_is_kept_verbatim_and_absent_when_unset() {
     let tmp = TempDir::new("독배치");
+
+    let mut hidden = AppSettings::default();
+    hidden.dock.hint_left = Some(false);
+    hidden.dock.hint_right = Some(false);
+    hidden.dock.hint_bottom = Some(false);
+    let path = tmp.path("hidden.toml");
+    save_at(&path, &hidden).expect("저장");
+    assert_eq!(load_at(&path).dock, hidden.dock);
 
     let path = tmp.path("right.toml");
     std::fs::write(&path, "[dock]\nlayout = \" launcher-right \"\n").expect("쓰기");

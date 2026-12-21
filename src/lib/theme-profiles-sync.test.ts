@@ -62,7 +62,7 @@ import {
 
 const boardA = { widgets: [], clock: { hour12: true, seconds: false, date: true, size: 88 } };
 const boardB = {
-  widgets: [{ kind: "hosts", x: 0, y: 0, w: 240, h: 208 }],
+  widgets: [{ kind: "launcher", x: 0, y: 0, w: 400, h: 104 }],
   clock: { hour12: false, seconds: true, date: false, size: 60 },
 };
 const prof = (id: string, name: string, startBoard?: unknown) => ({

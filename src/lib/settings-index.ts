@@ -83,6 +83,9 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("theme", "settings.theme.statusbar.label", "status-bar"),
   row("theme", "settings.theme.statusbar.style.label", "status-bar-style"),
   row("theme", "settings.theme.dock.label", "dock-layout"),
+  row("theme", "settings.theme.dock.hint_left", "dock-hint_left"),
+  row("theme", "settings.theme.dock.hint_right", "dock-hint_right"),
+  row("theme", "settings.theme.dock.hint_bottom", "dock-hint_bottom"),
   row("theme", "settings.theme.tile.tiling.label", "tiling"),
   row("theme", "settings.theme.tile.header.label", "tile-header"),
   // 아바타 하위 화면 — 열기는 `AppThemeSection.expandForAnchor`

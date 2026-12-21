@@ -869,6 +869,10 @@ export const settings: Record<keyof typeof koSettings, string> = {
   "theme.statusbar.style.label": "Status bar style",
   "theme.statusbar.style.summary": "Whether the strip sits flush with the window, floats as a panel, or hugs the tiles with rounded corners",
   "theme.dock.label": "Dock layout",
+  "theme.dock.hint_left": "Left dock indicator",
+  "theme.dock.hint_right": "Right dock indicator",
+  "theme.dock.hint_bottom": "Favorites dock indicator",
+  "theme.dock.hint_note": "Show where to find this dock on the start screen. Hovering at the window edge still works when hidden.",
   "theme.dock.summary": "Which window edge holds the launcher dock and which the chat dock — they are always on opposite sides",
   // Theme › Avatars row · sub-view head (docs/log/2026-10-31-avatars.md §4)
   "theme.avatars.label": "Avatars",

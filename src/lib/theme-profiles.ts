@@ -60,7 +60,7 @@ export const APPEARANCE_TERM_KEYS = [
 ] as const satisfies readonly (keyof TermPrefs)[];
 
 /** 옛 프로필에는 `dock` 이 없다(적용하면 기본 배치) */
-export const APPEARANCE_DOCK_KEYS = ["layout"] as const satisfies readonly (keyof DockPrefs)[];
+export const APPEARANCE_DOCK_KEYS = ["layout", "hint_left", "hint_right", "hint_bottom"] as const satisfies readonly (keyof DockPrefs)[];
 
 export const APPEARANCE_WALLPAPER_KEYS = [
   "file",
@@ -244,7 +244,10 @@ export function parseAppearance(raw: unknown): AppearanceSnapshot {
 
   const rawDock = (src.dock ?? {}) as Record<string, unknown>;
   const dock = {} as AppearanceDock;
-  for (const key of APPEARANCE_DOCK_KEYS) put(dock, key, text(rawDock[key]));
+  for (const key of APPEARANCE_DOCK_KEYS) {
+    if (key === "layout") put(dock, key, text(rawDock[key]));
+    else if (rawDock[key] === false) dock[key] = false;
+  }
 
   return { app, terminal, wallpaper, dock };
 }

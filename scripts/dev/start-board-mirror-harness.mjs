@@ -71,19 +71,17 @@ const importApp = (file) =>
   `(async () => { const e = performance.getEntriesByType('resource').map(r => r.name).find(u => u.includes('${file}')); if (!e) throw new Error('module not loaded: ${file}'); return await import(e); })()`;
 
 const CLOCK = { hour12: true, seconds: false, date: false, size: 72 };
-/** 메인 PC 배치 — 시계 없음 + 프로젝트가 호스트 왼쪽(기본 배치와 다르다). 폭이 넓어 폰에서는 좁은 판(쌓기)이 된다 */
+/** 시계 없이 왼쪽 위에 놓은 런처 — 폰에서는 폭을 줄여 쌓는다. */
 const BOARD_A = {
   widgets: [
-    { kind: "projects", x: -520, y: -200, w: 320, h: 160 },
-    { kind: "hosts", x: 200, y: -200, w: 320, h: 160 },
-    { kind: "shells", x: -160, y: 152, w: 320, h: 120 },
+    { kind: "launcher", x: -520, y: -200, w: 520, h: 104 },
   ],
   clock: CLOCK,
 };
 const BOARD_B = {
   widgets: [
-    { kind: "shells", x: -160, y: -60, w: 320, h: 120 },
-    { kind: "hosts", x: -160, y: 76, w: 320, h: 120 },
+    { kind: "launcher", x: -160, y: -60, w: 320, h: 120 },
+    { kind: "clock", x: -160, y: 76, w: 320, h: 120 },
   ],
   clock: CLOCK,
 };
@@ -191,18 +189,18 @@ const NO_EDIT = { menu: 0, editing: false, bar: false, remove: 0, resize: 0, gri
 await ev(`(() => { sessionStorage.removeItem('h.home'); sessionStorage.removeItem('h.profiles'); localStorage.removeItem('aynx:start-widgets'); localStorage.removeItem('aynx:start-clock'); })()`);
 await setMirror(snapshot(BOARD_A));
 check("① 폰 시작 화면이 선다", await boot(400, 844, true), true);
-check("① 쌓기 순서 = 메인 PC 읽는 순서", await order(), ["projects", "hosts", "shells"]);
+check("① 쌓기 순서 = 메인 PC 읽는 순서", await order(), ["launcher"]);
 check("① 시계 없음 = 메인 PC 와 같음", (await shown()).includes("clock"), false);
 check("① 좁은 판", await ev(`!!document.querySelector('[data-start-narrow]')`), true);
-check("① 이 브라우저에도 남음", JSON.parse(await stored()).widgets.map((w) => w.kind), ["projects", "hosts", "shells"]);
+check("① 이 브라우저에도 남음", JSON.parse(await stored()).widgets.map((w) => w.kind), ["launcher"]);
 const cards = () => ev(`JSON.stringify([...document.querySelectorAll('[data-start-widget]')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }))`).then(JSON.parse);
-check("① 카드가 폭을 채운다(양옆 16)", await cards(), [[16, 368], [16, 368], [16, 368]]);
-check("① 줄 높이 44", await ev(`Math.round(document.querySelector('[data-start-widget] [data-launch-key]').getBoundingClientRect().height)`), 44);
+check("① 런처가 폰 폭에 맞는다", await cards(), [[16, 368]]);
+check("① 원격에는 로컬 폴더 선택기가 없다", await ev(`!!document.querySelector('[data-quick-start] [data-action="folder"]')`), false);
 await shot("board-phone.png");
 
 // ── ② 편집 없음 ─────────────────────────────────────────────────────────
 check("② 평소 편집 요소 없음", await noEditUi(), NO_EDIT);
-check("② 위젯 우클릭 = 메뉴 없음", await rightClick('[data-start-widget="hosts"]'), true);
+check("② 위젯 우클릭 = 메뉴 없음", await rightClick('[data-start-widget="launcher"]'), true);
 await sleep(200);
 check("② 위젯 우클릭 뒤", await noEditUi(), NO_EDIT);
 check("② 빈 자리 우클릭 = 메뉴 없음", await rightClick("[data-launcher]"), true);
@@ -212,12 +210,12 @@ check("② 편집 판정", await ev(`(async () => (await ${W}).startBoardEditabl
 
 // ── ③ 메인 PC 변경 · 망가진 값 · 칸 없음 ─────────────────────────────────────
 await emitLayout(snapshot(BOARD_B));
-check("③ 메인 PC 변경이 곧바로 반영", await order(), ["shells", "hosts"]);
-check("③ 메인 PC 배치가 좁아도 줄이지 않고 쌓는다", [await cards(), await ev(`document.querySelector('[data-start-scale]').dataset.startScale`)], [[[16, 368], [16, 368]], "1"]);
+check("③ 메인 PC 변경이 곧바로 반영", await order(), ["launcher", "clock"]);
+check("③ 저장한 런처 폭을 넘기지 않고 쌓는다", [(await cards())[0], await ev(`document.querySelector('[data-start-scale]').dataset.startScale`)], [[40, 320], "1"]);
 await emitLayout(snapshot({ widgets: [{ kind: "nope", x: 0, y: 0, w: 1, h: 1 }], clock: CLOCK }));
-check("③ 망가진 값은 무시", await order(), ["shells", "hosts"]);
+check("③ 망가진 값은 무시", await order(), ["launcher", "clock"]);
 await emitLayout(snapshot(undefined));
-check("③ 칸이 없으면 마지막 값 그대로", await order(), ["shells", "hosts"]);
+check("③ 칸이 없으면 마지막 값 그대로", await order(), ["launcher", "clock"]);
 
 // ── ④ 프로필 — 원격은 스스로 입히지 않는다 ───────────────────────────────
 const profileFile = JSON.stringify({
@@ -229,7 +227,7 @@ await ev(`sessionStorage.setItem('h.profiles', ${JSON.stringify(profileFile)})`)
 await ev(`(async () => { const p = await ${P}; await p.loadThemeProfiles(); })()`);
 await ev(`window.__emit('theme-profiles-changed', null)`);
 await sleep(500);
-check("④ 원격이 프로필 배치를 스스로 입히지 않음", await order(), ["shells", "hosts"]);
+check("④ 원격이 프로필 배치를 스스로 입히지 않음", await order(), ["launcher", "clock"]);
 await ev(`sessionStorage.removeItem('h.profiles')`);
 
 // ── ⑤ 다시 읽어도 — 메인 PC 창이 없으면 마지막 값 ─────────────────────────────
@@ -237,29 +235,29 @@ await setMirror(null);
 await send("Page.reload", { ignoreCache: true });
 await waitFor(`performance.getEntriesByType('resource').some(r => r.name.includes('start-widgets.svelte.ts'))`, 25000);
 await sleep(1500);
-check("⑤ 메인 PC 창 없음 = 마지막으로 받은 값", await ev(`(async () => JSON.stringify((await ${W}).startWidgets().map((w) => w.kind)))()`), JSON.stringify(["shells", "hosts"]));
+check("⑤ 메인 PC 창 없음 = 마지막으로 받은 값", await ev(`(async () => JSON.stringify((await ${W}).startWidgets().map((w) => w.kind)))()`), JSON.stringify(["launcher", "clock"]));
 
 // ── ⑥ 넓은 원격 창 — 메인 PC 좌표 ────────────────────────────────────────────
 await setMirror(snapshot(BOARD_A));
 check("⑥ 넓은 창이 선다", await boot(1280, 860, false), true);
 check("⑥ 좁은 판 아님", await ev(`!!document.querySelector('[data-start-narrow]')`), false);
-check("⑥ 위젯 셋", await shown(), ["hosts", "projects", "shells"]);
+check("⑥ 런처만 보인다", await shown(), ["launcher"]);
 const stage = JSON.parse(
   await ev(
     `(() => { const r = document.querySelector('[data-launcher]').getBoundingClientRect(); const o = {}; for (const e of document.querySelectorAll('[data-start-widget]')) { const b = e.getBoundingClientRect(); o[e.dataset.startWidget] = [Math.round(b.left - (r.left + r.width / 2)), Math.round(b.top - (r.top + r.height / 2))]; } return JSON.stringify({ o, scale: document.querySelector('.stage').dataset.startScale }); })()`,
   ),
 );
-check("⑥ 메인 PC 좌표(판 가운데 기준 · 배율 1)", [stage.scale, stage.o.projects[0], stage.o.projects[1]], ["1", -520, -200]);
+check("⑥ 메인 PC 좌표(판 가운데 기준 · 배율 1)", [stage.scale, stage.o.launcher[0], stage.o.launcher[1]], ["1", -520, -200]);
 check("⑥ 편집 요소 없음", await noEditUi(), NO_EDIT);
-await rightClick('[data-start-widget="hosts"]');
+await rightClick('[data-start-widget="launcher"]');
 await sleep(200);
 check("⑥ 우클릭 뒤", await noEditUi(), NO_EDIT);
 await shot("board-wide.png");
 
-// ── ⑦ 줄 고르기 — 셸 줄을 누르면 연다 ─────────────────────────────────────
+// ⑦ 런처에서 기본 터미널 열기
 await ev(`window.__calls.length = 0`);
-const row = '[data-start-widget="shells"] [data-launch-key]';
-check("⑦ 셸 줄이 있다", await waitFor(`!!document.querySelector(${JSON.stringify(row)})`), true);
+const row = '[data-start-widget="launcher"] [data-action="terminal"]';
+check("⑦ 터미널 버튼이 있다", await waitFor(`!!document.querySelector(${JSON.stringify(row)})`), true);
 await ev(`document.querySelector(${JSON.stringify(row)}).click()`);
 await sleep(600);
 check("⑦ 줄을 누르면 여는 길로 간다", await ev(`window.__calls.some(([c]) => c === 'mirror_request')`), true);
@@ -277,13 +275,13 @@ await ev(`(async () => { const w = await ${W}; w.setClockOptions({ ...w.clockOpt
 check("⑧ 시계 표시 변경이 재발행", await waitFor(`window.__calls.filter(([c]) => c === 'mirror_publish').length > ${before}`), true);
 await sleep(600);
 const n2 = (await publishes()).length;
-await ev(`(async () => { const w = await ${W}; w.setStartWidgets(w.startWidgets().filter((x) => x.kind !== 'shells')); })()`);
+await ev(`(async () => { const w = await ${W}; w.setStartWidgets(w.startWidgets().filter((x) => x.kind !== 'launcher')); })()`);
 check("⑧ 배치 변경이 재발행", await waitFor(`window.__calls.filter(([c]) => c === 'mirror_publish').length > ${n2}`), true);
 const lastBoard = (await publishes()).at(-1);
 check("⑧ 실린 칸 = 배치 · 시계만", Object.keys(lastBoard).sort(), ["clock", "widgets"]);
-check("⑧ 빼낸 위젯이 반영", lastBoard.widgets.some((w) => w.kind === "shells"), false);
+check("⑧ 빼낸 위젯이 반영", lastBoard.widgets.some((w) => w.kind === "launcher"), false);
 check("⑧ 메인 PC 는 편집 가능", await ev(`(async () => (await ${W}).startBoardEditable())()`), true);
-await rightClick('[data-start-widget="hosts"]');
+await rightClick('[data-start-widget="clock"]');
 await sleep(200);
 check("⑧ 메인 PC 위젯 우클릭 = 메뉴", await ev(`document.querySelectorAll('[role="menu"]').length > 0`), true);
 await ev(`(() => { sessionStorage.removeItem('h.home'); localStorage.removeItem('aynx:start-widgets'); localStorage.removeItem('aynx:start-clock'); })()`);

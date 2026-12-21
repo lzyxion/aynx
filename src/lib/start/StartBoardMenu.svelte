@@ -43,9 +43,7 @@
 
   const KIND_LABEL = {
     clock: "app.start.col.clock",
-    hosts: "app.start.col.hosts",
-    projects: "app.start.col.projects",
-    shells: "app.start.col.shells",
+    launcher: "app.start.col.launcher",
   } as const;
 
   let menuEl = $state<HTMLElement | null>(null);

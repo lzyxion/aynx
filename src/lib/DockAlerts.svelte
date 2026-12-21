@@ -306,10 +306,10 @@
           >{@render words(row, wordsOf(row, source, child))}</span
         >{/if}
       <span class="when">{whenOf(row)}</span>
-      <span class="xgap" aria-hidden="true"></span>
       {#if ghost > 0}<span class="cnt ghost" aria-hidden="true"
           >{ghost}<UiIcon name="chevron-down" size={14} /></span
         >{/if}
+      <span class="xgap" aria-hidden="true"></span>
     </span>
     {#if source}<span class="name">{@render words(row, wordsOf(row, source, child))}</span>{/if}
     {#if run && hasRunDetail(row, alarm)}
@@ -453,20 +453,11 @@
           style:--lift="{liftOf(source, hasRunDetail(head, alarm) || prev !== null)}px"
           data-notify-entry={head.key}
           data-notify-resolved={head.type === "agent" ? head.entry.resolution : undefined}
+          class:grouped={many}
           class:fresh={many ? view.rows.some(isFresh) : isFresh(head)}
         >
           {@render rowPick(head, source, false, alarm, prev, many ? view.rows.length : 0)}
           <span class="tools">
-            <button
-              type="button"
-              class="side"
-              data-notify-remove
-              title={t(many ? "app.notify.group.remove" : "app.notify.remove")}
-              aria-label={t(many ? "app.notify.group.remove" : "app.notify.remove")}
-              onclick={() => (many ? removeGroup(view) : remove(head))}
-            >
-              <UiIcon name="close" size={12} />
-            </button>
             {#if many}
               <button
                 type="button"
@@ -482,6 +473,16 @@
                 >{view.rows.length}<UiIcon name="chevron-down" size={14} /></button
               >
             {/if}
+            <button
+              type="button"
+              class="side"
+              data-notify-remove
+              title={t(many ? "app.notify.group.remove" : "app.notify.remove")}
+              aria-label={t(many ? "app.notify.group.remove" : "app.notify.remove")}
+              onclick={() => (many ? removeGroup(view) : remove(head))}
+            >
+              <UiIcon name="close" size={12} />
+            </button>
           </span>
         </div>
         {#if unfolded}
@@ -603,6 +604,7 @@
 
   /* 줄은 호버 층의 모양만 쥔다 — 바탕 · 테두리는 `.card` */
   .row {
+    --dismiss-size: 24px;
     position: relative;
     display: flex;
     align-items: center;
@@ -612,7 +614,7 @@
     border-radius: var(--card-r) var(--card-r) 0 0;
   }
 
-  /* 오른쪽 여백 = `.tools` 의 `right` — 시간의 오른쪽 끝과 × 의 오른쪽 끝이 겹친다 */
+  /* 줄 안의 시간과 빈자리가 줄 밖 도구와 같은 오른쪽 끝을 쓴다. */
   .row > .pick {
     flex: 1;
     padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
@@ -671,7 +673,7 @@
     color: var(--fg-3);
   }
 
-  /* 줄 끝 도구(× · 개수 알약)는 줄 단추의 형제다 — 단추 안에 단추를 둘 수 없다. 윗줄 높이에 맞춰 앉는다(`liftOf`) */
+  /* 개수 · × 는 줄 단추 밖에 두고 윗줄 높이에 맞춘다(`liftOf`). × 는 항상 오른쪽 끝이다. */
   .tools {
     position: absolute;
     top: 50%;
@@ -941,8 +943,8 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 24px;
-    height: 24px;
+    width: var(--dismiss-size);
+    height: var(--dismiss-size);
     padding: 0;
     color: var(--fg-2);
     background: transparent;
@@ -951,46 +953,43 @@
     cursor: pointer;
   }
 
+  /* 묶음은 × 가 숨어 있을 때도 자리를 비워 개수 버튼이 포인터 아래에서 움직이지 않게 한다. */
   .xgap {
-    display: none;
+    flex: none;
+    width: var(--dismiss-size);
   }
 
-  /* × 는 호버 · 키보드 포커스 때만(사용자 결정), 시간 자리에 대신 선다 — 자리가 그대로라 옆이 밀리지 않는다.
-     `:focus-within` 이 아니다 — 알약을 누른 뒤 포커스가 남아 시간이 계속 가려진다 */
+  /* 단일 알림은 호버 · 키보드 포커스 때 시간 자리에 × 를 보인다. */
   @media (hover: hover) {
+    .row:not(.grouped) .xgap {
+      display: none;
+    }
     .tools > .side {
       opacity: 0;
       transition: opacity 120ms ease;
     }
-    .row:has(> .tools) .when {
+    .row:not(.grouped):has(> .tools) .when {
       transition: opacity 120ms ease;
     }
     .row:hover > .tools > .side,
     .row:has(:focus-visible) > .tools > .side {
       opacity: 1;
     }
-    .row:has(> .tools):hover .when,
-    .row:has(> .tools):has(:focus-visible) .when {
+    .row:not(.grouped):has(> .tools):hover .when,
+    .row:not(.grouped):has(> .tools):has(:focus-visible) .when {
       opacity: 0;
     }
   }
   @media (hover: hover) and (prefers-reduced-motion: reduce) {
     .tools > .side,
-    .row:has(> .tools) .when {
+    .row:not(.grouped):has(> .tools) .when {
       transition: none;
     }
   }
-  /* 호버가 없는 기기에서는 누르기 전에 보일 길이 없어 × 가 늘 보인다 — 시간은 `.xgap` 만큼 왼쪽으로 비킨다.
-     보이는 크기는 윗줄에 맞추고 누르는 넓이만 키운다 */
+  /* 호버 없는 기기에서는 × 가 항상 보이고, 버튼 사이의 간격까지 누를 수 있다. */
   @media (hover: none) {
-    .xgap {
-      display: block;
-      flex: none;
-      width: 28px;
-    }
-    .tools > .side {
-      width: 28px;
-      height: 28px;
+    .row {
+      --dismiss-size: 28px;
     }
     .tools > .side::before,
     button.cnt::before {

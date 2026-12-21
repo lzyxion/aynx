@@ -272,7 +272,7 @@ describe("startBoard", () => {
   const board = {
     widgets: [
       { kind: "clock" as const, x: -100, y: -200, w: 300, h: 120 },
-      { kind: "hosts" as const, x: -100, y: 0, w: 300, h: 200 },
+      { kind: "launcher" as const, x: -100, y: 0, w: 300, h: 200, actions: ["terminal", "folder"] },
     ],
     clock: { hour12: true, seconds: true, date: false, size: 96 },
   };

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
+  import DockHint from "$lib/chrome/DockHint.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { dockPinned, noteDockHeight } from "$lib/floating-dock-pin.svelte.js";
   import { inDockHover } from "$lib/floating-dock";
@@ -11,12 +12,14 @@
     children,
     busy = false,
     blocked = false,
+    favoritesHint = false,
     bottomInset = "0px",
     oncollapse,
   }: {
     children: Snippet;
     busy?: boolean;
     blocked?: boolean;
+    favoritesHint?: boolean;
     /** 하단 상태바가 차지하는 높이(바깥 여백 포함) */
     bottomInset?: string;
     oncollapse: () => void;
@@ -60,7 +63,8 @@
   function hoverAt(x: number, y: number, target: EventTarget | null): void {
     const zone = root?.getBoundingClientRect() ?? null;
     const showing = !!panel && (expanded || getComputedStyle(panel).visibility === "visible");
-    hovered = inDockHover(x, y, window.innerWidth, zone, showing ? panel!.getBoundingClientRect() : null)
+    hovered = (favoritesHint && target instanceof Element && target.getAttribute("data-dock-hint") === "bottom")
+      || inDockHover(x, y, window.innerWidth, zone, showing ? panel!.getBoundingClientRect() : null)
       || (expanded && target instanceof Node && !!root?.contains(target));
     if (!hovered) dismissed = false;
     else reveal();
@@ -157,6 +161,9 @@
   style:--floating-status-inset={bottomInset}
   role="toolbar" tabindex={blocked ? -1 : 0} aria-label={t("app.start.favorites.aria")}
   hidden={blocked} bind:this={root} onfocusin={focusIn} onfocusout={focusOut}>
+  {#if favoritesHint && !pinned && !expanded}
+    <DockHint side="bottom" label={t("app.start.favorites.aria")} onclick={() => { dismissed = false; reveal(); }} />
+  {/if}
   <div class="floating-status-panel" class:expanded aria-hidden={!expanded} inert={!expanded} data-float bind:this={panel} bind:offsetHeight={panelH}>
     {@render children()}
   </div>

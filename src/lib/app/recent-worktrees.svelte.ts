@@ -1,11 +1,9 @@
-import { invoke } from "../ipc";
 import { projects } from "$lib/app/project-list.svelte.js";
 import { remoteHomeOf } from "$lib/app/remote-home.svelte.js";
 import { worktreesOf } from "$lib/app/worktrees.svelte.js";
 import { folderKeyFor } from "$lib/dock-dots";
 import { isRemote, projectTail, type Project } from "$lib/projects";
 import {
-  forgetOpen,
   parseRecentOpens,
   recordOpen,
   RECENT_OPENS_KEY,
@@ -93,19 +91,5 @@ export function noteFolderOpened(host: string | null, folder: string): void {
       recordProjectFolderOpen(p, known.worktree, known.label);
       return;
     }
-  }
-}
-
-const checked = new Set<string>();
-
-export function checkLocalRecentWorktrees(list: readonly { project: Project; path: string }[]): void {
-  for (const { project, path } of list) {
-    if (isRemote(project)) continue;
-    const id = `${project.id}\n${path}`;
-    if (checked.has(id)) continue;
-    checked.add(id);
-    invoke("local_stat", { path }).catch(() => {
-      writeStore(forgetOpen(opens, project.id, path, keyOf));
-    });
   }
 }

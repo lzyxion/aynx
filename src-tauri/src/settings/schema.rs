@@ -150,6 +150,13 @@ impl WebPrefs {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct DockPrefs {
+    // 시작 화면에서만 보이는 안내. 끄더라도 창 끝에서 독을 여는 동작은 그대로다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_left: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_right: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint_bottom: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<String>,
 }

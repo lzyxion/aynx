@@ -312,8 +312,8 @@ export function lastShellMenuAi(): string | null {
 
 // ── 로컬 파일 ──
 
-export function openLocalFsPaneHere(): void {
-  openPaneHere(withLastFileUi(newLocalFsPane()));
+export function openLocalFsPaneHere(path?: string): void {
+  openPaneHere(withLastFileUi(newLocalFsPane(path)));
 }
 
 // ── 브라우저 타일 ──

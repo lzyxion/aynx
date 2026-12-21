@@ -12,6 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-21
+
+If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server.
+
+### What's new
+
+- **Start screen** — Search for commands and projects or launch an AI agent, a terminal or a folder from the new Launcher widget. Choose which actions to show and in what order. The Launcher replaces the Projects, Recent hosts and Shells widgets.
+- **Dock indicators** — Thin markers show where to find the left, right and favorites docks. Hide each marker independently in Settings. Moving the pointer to the edge still opens the dock.
+- **Notifications** — The close button stays in the same place for single and grouped alerts. Select the count beside it to expand the group.
+- **Browser tiles** — AI works in a fixed 1280 × 800 view. Watch the page in the tile and take control when you need to. An animated border shows when AI is in control.
+- **Remote browsing** — Tabs follow the order on your main PC. Use its bookmarks, start with a blank tab or open a link in your device’s own browser.
+- **Usage charts** — Select one provider to compare daily usage by model. Select a model in the legend to focus on it.
+- **Swarm cleanup** — Merging or discarding a swarm clears its Git recovery records. Deleting a conversation also removes its finished swarms and their worker conversations.
+
 ## [0.1.25] - 2026-12-20
 
 If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server. Open a new AI tile to use the updated browser tools.
