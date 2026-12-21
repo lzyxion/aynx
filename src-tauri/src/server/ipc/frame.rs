@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 69;
+pub(crate) const PROTOCOL_MAX: u32 = 70;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -202,6 +202,8 @@ pub(crate) const CHAT_TILE_COMPACT_AT_PROTOCOL: u32 = 67;
 pub(crate) const SIDE_CHAT_ROOM_NEW_TALK_PROTOCOL: u32 = 68;
 /// 판 69 — 브라우저 사건의 권한 재확인과 답은 GUI Rust 만 보낸다.
 pub(crate) const BROWSER_READ_PROTOCOL: u32 = 69;
+/// 판 70 — 대화 삭제 시 연결된 종결 스웜 기록 · 워커 대화 조회(`orchestration_delete_targets`)와 종결 스웜 영구 삭제(`orchestration_delete_run`).
+pub(crate) const ALBUM_DELETE_PROTOCOL: u32 = 70;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 
@@ -389,8 +391,10 @@ pub(crate) fn required_grade(op: &str) -> Option<Grade> {
         "orchestration_pause" | "orchestration_resume" | "orchestration_stop" | "orchestration_set_task_state"
         | "orchestration_stop_worker"
         | "orchestration_wt_remove" => Some(Grade::Write),
-        "orchestration_archive_list" => Some(Grade::Read),
-        "orchestration_archive" | "orchestration_restore" | "orchestration_delete_archived" => Some(Grade::Write),
+        "orchestration_archive_list" | "orchestration_delete_targets" => Some(Grade::Read),
+        "orchestration_archive" | "orchestration_restore" | "orchestration_delete_archived" | "orchestration_delete_run" => {
+            Some(Grade::Write)
+        }
         "orchestration_review_task" => Some(Grade::Write),
         "orchestration_board_post" => Some(Grade::Write),
         "orchestration_worker_activity" | "orchestration_worker_transcript" => Some(Grade::Read),

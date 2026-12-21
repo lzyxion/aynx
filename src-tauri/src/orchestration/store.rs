@@ -293,8 +293,10 @@ pub(super) struct Slot {
     /// 한 번에 하나 · 메모리만.
     pub merging: bool,
     pub ref_sig: Option<(usize, usize)>,
-    /// 서버 시계 · 사람 [정리] 가 겹치지 않게.
+    /// 서버 임시 자리 폐기가 겹치지 않게.
     pub sweeping: bool,
+    /// 작업 폴더 판정부터 Git ref 정리 결과를 저장 줄에 넣을 때까지 다른 정리 · 보관을 막는다.
+    pub cleaning: bool,
     /// 병합했거나 버린 앨범의 자동 정리(`cleanup::settle_sweep`) — 메모리만 · **서버가 다시 뜨면 다시 본다**.
     pub settle: super::cleanup::SettleSweep,
     /// 정리는 검증 자리를 "아직 쓰는 중" 으로 본다. 남은 손잡이가 모두 확인되면 내린다.
@@ -336,6 +338,7 @@ impl Slot {
             merging: false,
             ref_sig: None,
             sweeping: false,
+            cleaning: false,
             settle: super::cleanup::SettleSweep::default(),
             verify_unconfirmed: false,
             verify_leftovers: Vec::new(),
@@ -528,7 +531,12 @@ impl Orchestration {
         self.publish(inner, run_id, true, false)
     }
 
-    /// 재시작 복구가 판정을 남길 때만 — 평소의 orphaned 는 바뀌지 않아 다시 쓰지 않는다.
+    /// Git 복구 ref 를 지우기 전의 병합 · 버림 결정은 orphaned 도 저장을 확인한다.
+    pub(super) fn save_cleanup_confirmed(&self, inner: &Inner, run_id: &str) -> SaveWait {
+        self.publish(inner, run_id, true, true)
+    }
+
+    /// 복구 · 병합 · 정리의 판정을 남긴다. 평소의 orphaned 는 바뀌지 않아 다시 쓰지 않는다.
     pub(super) fn save_orphaned(&self, inner: &Inner, run_id: &str) {
         let _ = self.publish(inner, run_id, false, true);
     }

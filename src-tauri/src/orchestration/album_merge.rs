@@ -440,7 +440,7 @@ impl Orchestration {
     fn claim_merge(&self, run_id: &str) -> bool {
         let mut g = self.lock();
         match g.runs.get_mut(run_id) {
-            Some(slot) if !slot.merging => {
+            Some(slot) if !slot.merging && !slot.archiving && !slot.cleaning && !slot.settle.running => {
                 slot.merging = true;
                 true
             }
@@ -455,9 +455,19 @@ impl Orchestration {
     }
 
     /// 자리를 쥔 뒤에만 — 사람과 서버가 같은 길이다.
-    fn merge_claimed(&self, run_id: &str, repo: &Path, integ: &Integration, actor: Actor) -> Result<Outcome, OrchError> {
+    fn merge_claimed(&self, run_id: &str, repo: &Path, integ: &Integration, actor: Actor, cleanup: bool) -> Result<Outcome, OrchError> {
         let check = self.merge_inspect(run_id, repo, integ, false)?;
         if check.merged {
+            // 밖에서 병합한 머리도 사람이 실행하거나 자동 병합이 확인한 뒤에는 정리한다. 앱이 만든 병합 커밋으로 적지는 않는다.
+            let mut g = self.lock();
+            let slot = g.runs.get_mut(run_id).ok_or_else(not_found_run)?;
+            if !super::store::merged_current(&slot.run) {
+                slot.run.confirmed_merge_head.clone_from(&integ.exported_head);
+            }
+            slot.run.auto_cleanup_off = !cleanup;
+            slot.settle = Default::default();
+            let state = slot.run.state;
+            self.persist_merge(&g, run_id, state);
             return Ok(Outcome::Already);
         }
         if check.refusal().is_some() {
@@ -480,18 +490,21 @@ impl Orchestration {
             .ok_or_else(|| git_err("the target branch is gone"))?;
         match run_merge(repo, &integ.export_branch, &target, &head, &target_head) {
             Ok(commit) => {
-                let seq = self.record_merged(run_id, &commit, &head, &target, actor);
+                let seq = self.record_merged(run_id, &commit, &head, &target, actor, cleanup);
                 Ok(Outcome::Merged { commit, target, head, seq })
             }
             Err(f) => Ok(Outcome::Failed(f)),
         }
     }
 
-    fn record_merged(&self, run_id: &str, commit: &str, head: &str, target: &str, actor: Actor) -> u64 {
+    fn record_merged(&self, run_id: &str, commit: &str, head: &str, target: &str, actor: Actor, cleanup: bool) -> u64 {
         let now = self.now();
         let (seq, gen, state) = {
             let mut g = self.lock();
             let Some(slot) = g.runs.get_mut(run_id) else { return 0 };
+            slot.run.auto_cleanup_off = !cleanup;
+            slot.run.confirmed_merge_head = None;
+            slot.settle = Default::default();
             slot.run.merge = Some(RunMerge {
                 merged: Some(MergedRecord {
                     commit: commit.to_string(),
@@ -534,8 +547,8 @@ impl Orchestration {
         self.merge_album_with(run_id, expect_head, expect_target, false)
     }
 
-    /// 사람만. `expect_*` = 창에서 본 값 — 그사이 바뀌었으면 하지 않는다. `cleanup` 은 병합이 선 뒤에만 돌고 그 실패는 병합 결과를 바꾸지 않는다
-    /// (답의 `cleanup` 칸). 블로킹(git).
+    /// 사람만. `expect_*` = 창에서 본 값 — 그사이 바뀌었으면 하지 않는다. `cleanup` 은 작업 폴더와 트랙 브랜치 선택이다.
+    /// 병합 성공 뒤 Git 복구 ref 는 항상 정리하며, 정리 실패가 병합 결과를 바꾸지 않는다. 블로킹(git).
     pub(crate) fn merge_album_with(&self, run_id: &str, expect_head: &str, expect_target: &str, cleanup: bool) -> Result<Value, OrchError> {
         let (repo, integ) = self.merge_material(run_id)?;
         if integ.exported_head.as_deref() != Some(expect_head) || integ.base_branch.as_deref() != Some(expect_target) {
@@ -545,11 +558,7 @@ impl Orchestration {
         if !self.claim_merge(run_id) {
             return Ok(json!({ "merged": false, "reason": "merge-busy" }));
         }
-        // 사람이 끈 정리는 서버의 자동 정리도 따른다 — 병합이 장부에 서기 전에 적는다(시계가 그 사이에 지우지 않게).
-        if let Some(slot) = self.lock().runs.get_mut(run_id) {
-            slot.run.auto_cleanup_off = !cleanup;
-        }
-        let out = self.merge_claimed(run_id, &repo, &integ, Actor::Human).map(|out| match out {
+        let out = self.merge_claimed(run_id, &repo, &integ, Actor::Human, cleanup).map(|out| match out {
             Outcome::Merged { commit, target, head, seq } => {
                 json!({ "merged": true, "commit": commit, "target": target, "head": head, "latestSeq": seq })
             }
@@ -562,8 +571,11 @@ impl Orchestration {
         });
         // 정리가 끝날 때까지 자리를 쥔다 — 서버의 자동 정리(`settle_sweep`)가 같은 폴더를 동시에 잡지 않게.
         let out = out.map(|mut v| {
-            if cleanup && v["merged"] == true {
-                v["cleanup"] = self.cleanup_after_merge(run_id, Actor::Human);
+            if v["merged"] == true {
+                let cleaned = self.cleanup_after_merge(run_id, Actor::Human);
+                if cleanup {
+                    v["cleanup"] = cleaned;
+                }
             }
             v
         });
@@ -640,7 +652,7 @@ impl Orchestration {
         if !self.claim_merge(run_id) {
             return Some(self.stop_auto_merge(run_id, "merge-busy", None));
         }
-        let out = self.merge_claimed(run_id, &repo, &integ, Actor::Server);
+        let out = self.merge_claimed(run_id, &repo, &integ, Actor::Server, true);
         // 자동 병합도 확인 창의 정리 기본값(켬)을 쓴다 — 지우지 못한 것은 서버의 자동 정리가 다시 본다. 자리는 정리 뒤에 푼다.
         let cleaned = matches!(out, Ok(Outcome::Merged { .. } | Outcome::Already)).then(|| self.cleanup_after_merge(run_id, Actor::Server));
         self.release_merge(run_id);

@@ -117,7 +117,7 @@ export function reportFiles(runId: string, taskId: string, reportId: string | nu
   return invoke<ReportFilesView>("orchestration_report_files", { runId, taskId, reportId });
 }
 
-/** 답의 `serverTemp` 는 서버 임시 자리만 센다 — 작업자 worktree · 브랜치는 남는다([정리]) */
+/** `serverTemp` 는 서버 임시 자리만 센다. 자동 병합 뒤 작업 폴더 정리는 `autoMerge.cleanup` 에 따로 온다. */
 export function completeRun(runId: string): Promise<unknown> {
   return invoke("orchestration_complete_run", { runId });
 }
@@ -172,7 +172,7 @@ export function removeAlbumAllow(runId: string, approvalId: string): Promise<{ r
 }
 
 /** 사람만(원격은 재확인) — 창에서 본 값과 다르면 서버가 하지 않는다 */
-/** `cleanup` = 병합이 선 뒤 통합 확인된 작업 폴더 · 트랙 브랜치 지우기(복구 ref 는 남김) — 그 실패는 병합 결과를 바꾸지 않는다(`MergeResult.cleanup`) */
+/** `cleanup` 은 병합 뒤 통합된 작업 폴더 · 작업 브랜치를 지울지 정한다. Git 복구 ref 는 이 선택과 별개로 정리한다. */
 /** `exportFirst` — 내보내지 않았으면 같은 op 안에서 내보낸 뒤 병합한다. 병합이 막혀도 내보낸 것은 남는다 */
 export function mergeAlbum(runId: string, expectHead: string, expectTarget: string, cleanup = false, exportFirst = false): Promise<MergeResult> {
   return invoke("orchestration_merge", { runId, expectHead, expectTarget, cleanup, exportFirst });
@@ -233,7 +233,7 @@ export function cleanupPreview(runId: string): Promise<CleanupPreview> {
   return invoke<CleanupPreview>("orchestration_cleanup_preview", { runId });
 }
 
-/** 사람만 — 고른 worktree · ref 만. 브랜치는 `deleteBranches` 가 아니면 남긴다. `discard` = [앨범 버리기](장부에 버림을 적는다) */
+/** 사람만. `discard` = [스웜 버리기]. 병합 · 버리기 뒤에는 서버가 고른 폴더와 브랜치부터 처리하고 복구 ref 를 자동 정리한다. */
 export function cleanupRun(runId: string, worktrees: string[], refs: string[], deleteBranches: boolean, discard = false): Promise<CleanupResult> {
   return invoke<CleanupResult>("orchestration_cleanup", { runId, worktrees, refs, deleteBranches, discard });
 }

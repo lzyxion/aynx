@@ -302,3 +302,98 @@ fn real_codex_deletes_threads() {
     let err = delete_in(t, &roots, &parent, now_ms(), &[]).unwrap_err();
     eprintln!("again → {err}");
 }
+
+fn claude_convo_with_id(root: &Path, cwd: &Path, id: &str) -> (PathBuf, PathBuf) {
+    let dir = root.join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let cwd_s = cwd.to_string_lossy();
+    let body = [
+        json!({"type": "user", "cwd": cwd_s, "sessionId": id, "timestamp": "2026-09-20T01:02:03.000Z",
+               "message": {"role": "user", "content": "hi"}}),
+        json!({"type": "assistant", "cwd": cwd_s, "timestamp": "2026-09-20T01:05:00.000Z",
+               "message": {"id": "m1", "model": "m", "content": [],
+                           "usage": {"input_tokens": 10, "output_tokens": 5}}, "requestId": "r1"}),
+    ]
+    .iter()
+    .map(|v| v.to_string() + "\n")
+    .collect::<String>();
+    let p = dir.join(format!("{id}.jsonl"));
+    std::fs::write(&p, body).unwrap();
+    let comp = dir.join(id);
+    std::fs::create_dir_all(&comp).unwrap();
+    age(&p, 10 * 60_000);
+    (p, comp)
+}
+
+#[test]
+fn cascade_plan_orders_workers_then_children_then_parents_without_duplicates() {
+    let runs = vec![RunDeleteTarget {
+        run_id: "run-1".into(),
+        blocker: None,
+        worker_convs: vec![
+            ConvRef { cli: Some("claude".into()), id: "W1".into() },
+            ConvRef { cli: Some("claude".into()), id: "w1".into() },
+            ConvRef { cli: Some("codex".into()), id: "w2".into() },
+        ],
+        chat_convs: vec![
+            ConvRef { cli: Some("agy".into()), id: "c2".into() },
+            ConvRef { cli: Some("agy".into()), id: "c1".into() },
+        ],
+        producer_convs: vec![ConvRef { cli: Some("agy".into()), id: "p1".into() }],
+    }];
+    let plan = build_cascade_plan("agy", "C2", &runs);
+    let pairs: Vec<(&str, &str, bool)> = plan.iter().map(|e| (e.cli.as_str(), e.id.as_str(), e.primary)).collect();
+    assert_eq!(
+        pairs,
+        vec![
+            ("claude", "w1", false),
+            ("codex", "w2", false),
+            ("agy", "c2", true),
+            ("agy", "c1", false),
+            ("agy", "p1", false),
+        ]
+    );
+}
+
+#[test]
+fn cascade_delete_removes_workers_and_hidden_convs_skips_missing_and_aborts_when_busy() {
+    let d = temp_dir("cascade");
+    let root = d.join("config").join("projects");
+    let w1 = "11111111-1111-4111-8111-111111111111";
+    let w_missing = "22222222-2222-4222-8222-222222222222";
+    let p1 = "33333333-3333-4333-8333-333333333333";
+    let c1 = "44444444-4444-4444-8444-444444444444";
+    let (pw1, cw1) = claude_convo_with_id(&root, &d, w1);
+    let (pp1, cp1) = claude_convo_with_id(&root, &d, p1);
+    let (pc1, cc1) = claude_convo_with_id(&root, &d, c1);
+
+    let plan = build_cascade_plan(
+        "claude",
+        c1,
+        &[RunDeleteTarget {
+            run_id: "run-1".into(),
+            blocker: None,
+            worker_convs: vec![
+                ConvRef { cli: Some("claude".into()), id: w1.into() },
+                ConvRef { cli: Some("claude".into()), id: w_missing.into() },
+            ],
+            chat_convs: vec![ConvRef { cli: Some("claude".into()), id: c1.into() }],
+            producer_convs: vec![ConvRef { cli: Some("claude".into()), id: p1.into() }],
+        }],
+    );
+
+    // 워커 대화가 열려 있으면(linked) 어느 파일도 지우지 않고 거절한다.
+    let busy_links = vec![ConvoLinkRow { agent: "claude".into(), id: w1.into(), streams: vec!["s1".into()], released_at: None }];
+    assert!(delete_cascade_in(&plan, now_ms(), &busy_links, |_| vec![root.clone()]).is_err());
+    assert!(pw1.is_file() && pp1.is_file() && pc1.is_file(), "사전 검사에서 막혀 아무것도 지우지 않는다");
+
+    // 정상 삭제 — 이미 없는 워커(w_missing)는 건너뛰고 나머지를 모두 지운다.
+    delete_cascade_in(&plan, now_ms(), &[], |_| vec![root.clone()]).unwrap();
+    assert!(!pw1.exists() && !cw1.exists());
+    assert!(!pp1.exists() && !cp1.exists());
+    assert!(!pc1.exists() && !cc1.exists());
+
+    // 본 대화가 이미 없으면 거절한다.
+    assert!(delete_cascade_in(&plan, now_ms(), &[], |_| vec![root.clone()]).is_err());
+    let _ = std::fs::remove_dir_all(&d);
+}

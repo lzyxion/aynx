@@ -4,10 +4,10 @@
 //! - **만들기**: Run 의 worktree 자리 **안**만(링크로 밖을 가리키면 거절) · **Git 훅 끔**(`-c core.hooksPath=<빈 폴더>` — post-checkout 이
 //!   작업자 권한 모드 전에 서버 권한으로 돌지 않게) · 프로젝트 설정 스크립트는 돌리지 않는다 · 새 브랜치(`-b`)만(있는 브랜치 · 폴더는 거절 —
 //!   단독 자리는 한 worktree 한 작성자). 곁 파일(`worktrees.json`)에 `run` 칸을 적는다. 공유는 같은 Run 의 전용 자리 하나만 허용한다.
-//! - **지우기는 보수적**: 곁 파일의 `run` 이 그 Run 인 worktree 만(사람 것 · 다른 Run 것은 `not-run-worktree` — 줄이 아예 없을 때만 사람 [정리]의
-//!   [`LedgerClaim`]) · 미커밋 변경이 있으면 거절 · 브랜치 삭제는 병합됐거나 고유 커밋이 없을 때만(아니면 아무것도 안 하고 `branch-has-unmerged`) ·
+//! - **지우기는 보수적**: 곁 파일의 `run` 이 그 Run 인 worktree 만(사람 것 · 다른 Run 것은 `not-run-worktree` — 줄이 아예 없을 때만 Run 정리의
+//!   [`LedgerClaim`]) · 미커밋 변경이 있으면 거절 · 개별 브랜치 삭제는 병합됐거나 고유 커밋이 없을 때만(아니면 `branch-has-unmerged`) ·
 //!   **지우기 전에 그 안의 정션 · 심볼릭 링크는 링크만 걷는다**([`unlink_links`] — 재귀 삭제가 정션 대상을 지우지 않게, 노트 저장소 사고와
-//!   같은 원리) · **쓰는 중인 파일이 있으면 아무것도 건드리지 않는다**([`in_use_inside`]) · `--force` 없음. 사람의 [정리]만 [`BranchRule::Lenient`](브랜치를 못 지우면 worktree 만 지운다).
+//!   같은 원리) · **쓰는 중인 파일이 있으면 아무것도 건드리지 않는다**([`in_use_inside`]) · `--force` 없음. Run 정리만 [`BranchRule::Lenient`](브랜치를 못 지우면 worktree 만 지운다).
 //! - 곁 파일의 쓰기는 `crate::worktree::modify_sidecar` 하나(프로세스 간 파일 잠금 — 쓰기 주인이 하나).
 
 use std::path::{Path, PathBuf};
@@ -458,7 +458,7 @@ fn remove_link(p: &Path, meta: &std::fs::Metadata) -> std::io::Result<()> {
 pub(crate) struct Removed {
     pub branch: Option<String>,
     pub branch_deleted: bool,
-    /// 사람 [정리]([`BranchRule::Lenient`])가 브랜치를 남긴 까닭.
+    /// Run 정리([`BranchRule::Lenient`])가 브랜치를 남긴 까닭.
     pub branch_kept: Option<&'static str>,
     pub unlinked: usize,
 }
@@ -481,12 +481,12 @@ pub(crate) enum BranchRule<'a> {
     Keep,
     /// 병합이 확인되지 않으면 **아무것도 지우지 않고** 거절(`branch-has-unmerged`).
     Strict,
-    /// 사람 [정리] — 못 지우면 worktree 만 지우고 브랜치는 남긴다(정리의 실패가 아니다). `preserved` = 보존 ref `accepted/<task>` 가 지키는 통합된
-    /// 보고 커밋 OID — 통합은 squash 라 작업자 브랜치가 통합 ref 의 조상이 될 수 없어, 끝이 이 OID 면 그 OID 조건으로 지운다.
+    /// Run 정리 — 못 지우면 worktree 만 지우고 브랜치는 남긴다. `preserved` 는 `accepted/<task>` 가 지키는 통합된 보고 커밋 OID 다.
+    /// 통합은 squash 라 끝이 이 OID 면 그 OID 조건으로 지운다. 병합 · 버리기는 이 확인이 끝난 뒤에만 보존 ref 를 회수한다.
     Lenient { preserved: Option<&'a str> },
 }
 
-/// 곁 기록에 그 폴더의 줄이 **아예 없을 때만** 받는 두 번째 소유 근거 — 사람의 [정리](`cleanup_run`)만 넘긴다(부른 쪽이 Run 장부의 Attempt
+/// 곁 기록에 그 폴더의 줄이 **아예 없을 때만** 받는 두 번째 소유 근거 — Run 정리(`cleanup_run_by`)만 넘긴다(부른 쪽이 Run 장부의 Attempt
 /// 경로라고 보증한다). 곁 기록에 다른 Run · 사람의 줄이 있으면 거절. 조건: Run 의 worktree 자리 안 · git 목록의 브랜치가 장부의 브랜치와 같음.
 pub(crate) struct LedgerClaim<'a> {
     pub worktree_dir: &'a str,

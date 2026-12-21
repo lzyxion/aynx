@@ -63,6 +63,12 @@ fn request_timeout(op: &str) -> Duration {
         "vault_create" | "vault_unlock" | "vault_set_master" | "vault_store" | "vault_status" | "vault_list" => {
             Duration::from_secs(20)
         }
+        // 작업 폴더 지우기는 블로킹이고 `node_modules` 가 있으면 몇 분 걸린다. 5초에 끊으면 서버는 끝까지 지우고 "버림" 까지 적는데
+        // 화면에는 timeout 만 뜬다.
+        "orchestration_cleanup" | "orchestration_merge" | "orchestration_wt_remove" | "orchestration_discard_temp" => {
+            Duration::from_secs(600)
+        }
+        "orchestration_cleanup_preview" | "orchestration_merge_preview" => Duration::from_secs(30),
         _ => Duration::from_secs(5),
     }
 }

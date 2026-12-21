@@ -11,6 +11,15 @@ export function keptBranchCount(r: Pick<CleanupResult, "worktrees">): number {
   return r.worktrees.filter((w) => w.branchKept != null).length;
 }
 
+/** [스웜 버리기] 뒤 알림 — 팔레트로 지울 수 있는 폴더, 자동으로 다시 정리할 ref, 남긴 브랜치를 구분한다. */
+export function discardNotice(r: Pick<CleanupResult, "worktrees" | "failed">, tr: Tr): string {
+  const folders = r.failed.filter((f) => f.ref == null).length;
+  const base = folders > 0 ? tr("orch.discard.doneKept", { n: folders }) : tr("orch.discard.done");
+  const pending = folders < r.failed.length ? tr("orch.discard.refsPending") : "";
+  const kept = keptBranchCount(r);
+  return base + pending + (kept > 0 ? tr("orch.discard.branchesKept", { n: kept }) : "");
+}
+
 /** 서버가 다시 판정한다 */
 export function cleanupAvailable(d: Pick<RunDetail, "state" | "cleanable">): boolean {
   return d.cleanable ?? (d.state === "done" || d.state === "stopped" || d.state === "orphaned");
@@ -31,6 +40,7 @@ export const CLEANUP_BLOCKER_KEY: Record<string, Key> = {
   "task-open": "orch.cleanup.blocker.task-open",
   "not-exported": "orch.cleanup.blocker.not-exported",
   "export-behind": "orch.cleanup.blocker.export-behind",
+  "worktree-left": "orch.cleanup.blocker.worktree-left",
 };
 
 export type CleanupGroupId = "safe" | "review" | "blocked";
@@ -93,12 +103,13 @@ export function cleanupBranchCounts(
 
 /** 브랜치는 작업 폴더를 지울 때만 함께 지워지므로 그때만 · 실제로 지워질 수만 적는다 */
 export function cleanupFootText(
-  picked: { worktrees: readonly string[]; refs: readonly string[]; branches: boolean },
+  picked: { worktrees: readonly string[]; refs: readonly string[]; branches: boolean; discard?: boolean },
   tr: Tr,
   rows: readonly Pick<CleanupWorktreeRow, "path" | "branch" | "branchDeletes">[] = [],
 ): string {
   const wt = picked.worktrees.length;
   const refs = picked.refs.length;
+  if (wt === 0 && picked.discard) return tr("orch.discard.foot.none");
   if (wt === 0) return refs === 0 ? tr("orch.cleanup.foot.none") : tr("orch.cleanup.foot.refsOnly", { n: refs });
   const gone = cleanupBranchCounts(rows, picked).gone;
   return (

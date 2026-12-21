@@ -332,7 +332,7 @@ fn skipped_archived_file_logs_once_per_server() {
     assert_eq!(count("skipped archived"), 2);
 }
 
-/// 통합 ref 규칙(A) — 시작 커밋 그대로면 내보내지 않아도 지울 수 있다(기본 해제 그대로 · 지우는 길도 같은 판정). 통합 결과가 있으면 `not-exported` 그대로.
+/// 병합 · 버리기 전의 [정리] — 시작 커밋 그대로면 내보내지 않아도 지울 수 있다(기본 해제). 통합 결과가 있으면 `not-exported` 그대로.
 #[test]
 #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn int_at_base_commit_has_no_blocker_but_real_results_still_do() {
@@ -403,7 +403,18 @@ fn archive_has_no_mcp_path() {
     );
     for path in files {
         let src = std::fs::read_to_string(&path).unwrap();
-        for word in ["archive_run", "archived_list", "restore_archived", "delete_archived", "orchestration_archive", "orchestration_restore"] {
+        for word in [
+            "archive_run",
+            "archived_list",
+            "restore_archived",
+            "delete_archived",
+            "delete_targets_for_conv",
+            "delete_settled_run",
+            "orchestration_archive",
+            "orchestration_restore",
+            "orchestration_delete_targets",
+            "orchestration_delete_run",
+        ] {
             assert!(!src.contains(word), "{}: {word}", path.display());
         }
     }
@@ -416,7 +427,18 @@ fn archive_has_no_mcp_path() {
         Caller::Worker { run_id: "run".into(), gen: 1, attempt_id: "w".into() },
         Caller::Reviewer { run_id: "run".into(), gen: 1, attempt_id: "r".into() },
     ];
-    for name in ["archive_run", "archive_album", "orchestration_archive", "orchestration_archive_list", "orchestration_restore", "orchestration_delete_archived", "delete_archived"] {
+    for name in [
+        "archive_run",
+        "archive_album",
+        "orchestration_archive",
+        "orchestration_archive_list",
+        "orchestration_restore",
+        "orchestration_delete_archived",
+        "orchestration_delete_targets",
+        "orchestration_delete_run",
+        "delete_archived",
+        "delete_settled_run",
+    ] {
         for caller in &callers {
             assert!(!super::is_tool_for(caller, name), "{name}");
         }
@@ -425,4 +447,82 @@ fn archive_has_no_mcp_path() {
     for command in ["orchestration_archive,", "orchestration_archive_list,", "orchestration_restore,", "orchestration_delete_archived,"] {
         assert_eq!(lib.matches(command).count(), 1, "{command}");
     }
+}
+
+/// 대화 삭제 연쇄 대상 조회 — 진행 중 · 미정리 · 남은 폴더를 차례로 차단하고, 종결된 스웜의 워커 · 숨겨진 대화 목록을 돌려준다.
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn delete_targets_for_conv_checks_blockers_and_collects_convs() {
+    let _g = super::tests_stage4::serial();
+    let h = harness("del-targets");
+    let (run, c) = start(&h, None, &[]);
+    let t = create_task(&h.o, &c, "one");
+    let wt = fake_worker(&h, &run, &t, "w1", &head(&h.o, &run), &[("a.txt", "a\n")]);
+    let p1 = "11111111-1111-4111-8111-111111111111";
+    let c1 = "22222222-2222-4222-8222-222222222222";
+    let w1 = "33333333-3333-4333-8333-333333333333";
+    {
+        let mut g = h.o.lock();
+        let r = &mut g.runs.get_mut(&run).unwrap().run;
+        r.origin.producer_config = Some(ProducerConfig { cli: "agy".into(), model: "m".into(), effort: None });
+        r.producer_convs = vec![p1.into()];
+        r.chat_convs = vec![c1.into()];
+        r.attempts[0].cli = WorkerCli::Claude;
+        r.attempts[0].conversation_id = Some(w1.to_uppercase());
+    }
+    // 1) 진행 중 → run-active
+    let v = h.o.delete_targets_for_conv(c1);
+    assert_eq!(v["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(v["runs"][0]["blocker"], "run-active");
+    // 2) 끝났지만 병합/버림 전 → run-unsettled
+    stop_settled(&h, &run);
+    assert_eq!(h.o.delete_targets_for_conv(c1)["runs"][0]["blocker"], "run-unsettled");
+    // 3) 버렸지만 작업 폴더가 남아 있음 → worktrees-left
+    h.o.cleanup_run_by(&run, &[], &[], true, Actor::Human, true).unwrap();
+    assert_eq!(h.o.delete_targets_for_conv(c1)["runs"][0]["blocker"], "worktrees-left");
+    // 4) 작업 폴더까지 정리 → 차단 없음 · 워커/채팅/조정자 대화 목록 확인
+    h.o.cleanup_run(&run, std::slice::from_ref(&wt), &[], true).unwrap();
+    let ok = h.o.delete_targets_for_conv(&c1.to_uppercase());
+    let row = &ok["runs"][0];
+    assert_eq!(row["runId"], run.as_str());
+    assert!(row["blocker"].is_null(), "{row}");
+    assert_eq!(row["workerConvs"], json!([{ "cli": "claude", "id": w1 }]));
+    assert_eq!(row["chatConvs"], json!([{ "cli": "agy", "id": c1 }]));
+    assert_eq!(row["producerConvs"], json!([{ "cli": "agy", "id": p1 }]));
+    assert_eq!(h.o.delete_targets_for_conv("99999999-9999-4999-8999-999999999999")["runs"], json!([]));
+}
+
+/// 종결된 스웜 영구 삭제 — 미정리 · 남은 폴더는 거절하고, 버리거나 병합한 뒤에는 Run 파일 · 잔여 ref 를 지우되 내보낸 브랜치는 남긴다.
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn delete_settled_run_removes_file_and_leftover_refs_only_when_settled_and_clean() {
+    let _g = super::tests_stage4::serial();
+    let h = harness("del-settled");
+    let (run, c) = start(&h, None, &[]);
+    one_integrated(&h, &run, &c, "one");
+    // 진행 중 거절
+    assert_eq!(h.o.delete_settled_run(&run).unwrap_err().code, reason::INVALID_STATE);
+    // 완료만(미병합 · 미버림) 거절
+    h.o.complete_run(&run).unwrap();
+    assert_eq!(h.o.delete_settled_run(&run).unwrap_err().code, reason::INVALID_STATE);
+    let integ = run_of(&h.o, &run).integration.unwrap();
+    let branch = format!("refs/heads/{}", integ.export_branch);
+    let tip = rev(&h.repo, &branch).unwrap();
+    // 버림(작업 폴더 남김) → worktrees-left 거절
+    h.o.cleanup_run_by(&run, &[], &[], true, Actor::Human, true).unwrap();
+    assert_eq!(h.o.delete_settled_run(&run).unwrap_err().code, reason::WORKTREES_LEFT);
+    // 작업 폴더 정리 뒤 잔여 ref 를 하나 더 심어도 함께 지운다
+    h.o.cleanup_run(&run, &worker_wts(&h, &run), &[], true).unwrap();
+    let stray = refs::diverged(&refs::new_base(&run), 9);
+    git(&h.repo, &["update-ref", &stray, &tip]);
+    let res = h.o.delete_settled_run(&run).unwrap();
+    assert_eq!(res["runId"], run.as_str());
+    assert_eq!(res["refsRemoved"], 1);
+    assert_eq!(refs_of(&h, &run), "");
+    assert!(!main_file(&h, &run).exists());
+    assert_eq!(h.o.snapshot(), json!([]));
+    assert_eq!(rev(&h.repo, &branch).as_deref(), Some(tip.as_str()), "내보낸 브랜치는 남는다");
+    // 재시작해도 돌아오지 않는다
+    let (o2, _rx) = orch_at(&h.data, &h.side);
+    assert_eq!(o2.snapshot(), json!([]));
 }

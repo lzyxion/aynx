@@ -1,8 +1,9 @@
 //! 통합 설계 6단계 시험(docs/log/2026-10-15-orchestration-integration-design.md 6-2 · 6-3 · 8절 정리 · 10절 6단계 행) — **정리**.
 //!
 //! - 끝에서 끝: 가짜 작업자 셋(깨끗 · 충돌 · 검증 실패 — 진짜 worktree · 진짜 git · 진짜 `cmd.exe` 검증) → 통합 하나 · 충돌 하나 · 검증
-//!   실패 하나 → ref 회수(candidate · conflict) → [Run 완료](서버 임시 자리 폐기) → [정리](통합된 worktree 기본 체크 · 미커밋 거절 ·
-//!   브랜치 남김 · 보존 ref 기본 남김 · 통합 ref 는 내보낸 브랜치가 품을 때만).
+//!   실패 하나 → ref 회수(candidate · conflict) → [Run 완료](서버 임시 자리 폐기) → 병합 전 [정리](통합된 worktree 기본 체크 ·
+//!   미커밋 거절 · 브랜치 남김 · 보존 ref 기본 남김 · 통합 ref 는 내보낸 브랜치가 품을 때만).
+//! - 버리기는 트랙 브랜치부터 확인한 뒤 내보내지 않은 통합 ref 까지 회수한다.
 //! - 예상 밖 변경은 지우지 않고 남긴다(`cleanup-pending` 알림 · 보류 표시) → [그래도 지우기].
 //! - 재시작 뒤 재정리(orphaned) — Run 장부에 없는 자리(곁 파일 `role` · 서버 데이터의 빈 cwd)까지. 남긴 자리가 있으면 [보관] 거절.
 //! - 정션 있는 자리 정리 — 정션 대상의 파일은 무사(링크만 먼저 걷는다 — 10-15 노트 저장소 사고와 같은 원리).
@@ -50,7 +51,8 @@ pub(super) fn git_out(dir: &Path, args: &[&str]) -> (i32, String) {
         }
     }
     let out = cmd.arg("-C").arg(dir).args(args).output().expect("git");
-    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let message = if out.status.success() { &out.stdout } else { &out.stderr };
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(message).trim().to_string())
 }
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> String {
@@ -62,6 +64,19 @@ pub(super) fn git(dir: &Path, args: &[&str]) -> String {
 pub(super) fn rev(repo: &Path, name: &str) -> Option<String> {
     let (c, o) = git_out(repo, &["rev-parse", "--verify", "--quiet", name]);
     (c == 0).then_some(o)
+}
+
+pub(super) fn run_refs(h: &H, run: &str) -> String {
+    git(&h.repo, &["for-each-ref", "--format=%(refname)", &refs::run_prefix(run)])
+}
+
+pub(super) fn assert_no_run_refs(h: &H, run: &str) {
+    assert_eq!(run_refs(h, run), "", "Run 전용 ref 가 남았다");
+    let i = run_of(&h.o, run).integration.unwrap();
+    assert!(i.work_ref_removed);
+    if let Some(head) = i.exported_head {
+        assert_eq!(rev(&h.repo, &format!("refs/heads/{}", i.export_branch)), Some(head), "내보낸 브랜치는 남긴다");
+    }
 }
 
 /// 저장소 하나 — `f.txt`(세 줄) · `.gitignore`(`node_modules/`) 첫 커밋.
@@ -365,7 +380,7 @@ fn end_to_end_three_fake_workers_then_cleanup() {
     }
     h.o.tick();
     assert_eq!(rev(&h.repo, &refs::conflict(&refs::new_base(&run), &b)), None, "종결된 Task 의 conflict ref 회수");
-    // 보존 ref · 완료 증거는 서버 시계로 지우지 않는다(R13).
+    // 아직 진행 중이므로 보존 ref · 완료 증거는 서버 시계로 지우지 않는다.
     let art = run_of(&h.o, &run).valid_artifact(&a).unwrap().clone();
     assert!(rev(&h.repo, &refs::accepted(&refs::new_base(&run), &a)).is_some());
     assert!(rev(&h.repo, &refs::done(&refs::new_base(&run), art.job_id.as_deref().unwrap())).is_some());
@@ -720,6 +735,188 @@ fn cleanup_delete_branches_keeps_unmerged_without_failing() {
     assert!(!Path::new(&wb).exists());
     assert!(rev(&h.repo, "refs/heads/orch-b").is_some(), "보존 ref 를 같이 지우면 브랜치는 남긴다");
     assert_eq!(rev(&h.repo, &refs::accepted(&refs::new_base(&run), &b)), None);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn discard_reclaims_unexported_result_after_squash_branch_check_and_keeps_history() {
+    let _g = super::tests_stage4::serial();
+    let h = harness("discard-no-export");
+    let (run, c) = start(&h, None, &[]);
+    let t = one_integrated(&h, &run, &c, "worker");
+    let base = refs::new_base(&run);
+    let accepted = refs::accepted(&base, &t);
+    let int = refs::int(&run);
+    let expected = head(&h.o, &run);
+    let report = rev(&h.repo, &accepted).unwrap();
+    let refs_before = run_refs(&h, &run);
+    assert!(h.o.cleanup_run_by(&run, &[], &[], true, Actor::Human, true).is_err(), "진행 중 버리기 거절");
+    assert_eq!(run_refs(&h, &run), refs_before);
+    stop_settled(&h, &run);
+    h.o.cleanup_tick();
+    assert_eq!(run_refs(&h, &run), refs_before, "중단만으로는 보존 ref 를 지우지 않는다");
+    let preview = h.o.cleanup_preview(&run).unwrap();
+    let wt = preview["worktrees"][0]["path"].as_str().unwrap().to_string();
+    assert!(preview["refs"].as_array().unwrap().iter().any(|r| r["name"] == int && r["blocker"] == "not-exported"));
+    let refused = h.o.cleanup_run(&run, &[], std::slice::from_ref(&int), true).unwrap();
+    assert_eq!(refused["failed"][0]["reason"], "not-exported");
+    for name in [refs::diverged(&base, 2), refs::candidate(&base, "job-z"), refs::conflict(&base, "task-z")] {
+        git(&h.repo, &["update-ref", &name, &expected]);
+    }
+    // 구버전 창에서 accepted 까지 고른 경우에도 지우기 순서는 같다.
+    let v = h.o.cleanup_run_by(&run, std::slice::from_ref(&wt), &[accepted, int], true, Actor::Human, true).unwrap();
+    assert_eq!(v["failed"], json!([]), "{v}");
+    assert_eq!(v["worktrees"][0]["branchDeleted"], true, "{v}");
+    assert!(!Path::new(&wt).exists());
+    assert_eq!(rev(&h.repo, "refs/heads/worker"), None);
+    assert_no_run_refs(&h, &run);
+    h.o.flush_saves();
+    let (o2, _rx) = orch_at(&h.data, &h.side);
+    let saved = run_of(&o2, &run);
+    assert!(saved.discarded_at.is_some());
+    assert_eq!(saved.valid_artifact(&t).unwrap().commit_oid, report);
+    let i = saved.integration.unwrap();
+    assert!(i.work_ref_removed && i.exported_head.is_none());
+    assert_eq!(i.expected_head, expected);
+    o2.recover_jobs();
+    assert!(run_of(&o2, &run).hold.is_none());
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn discard_without_ref_picks_ignores_a_behind_export_and_retries_after_restart() {
+    let _g = super::tests_stage4::serial();
+    let h = harness("discard-behind");
+    let (run, c) = start(&h, None, &[]);
+    one_integrated(&h, &run, &c, "first");
+    stop_settled(&h, &run);
+    let i = run_of(&h.o, &run).integration.unwrap();
+    let branch = format!("refs/heads/{}", i.export_branch);
+    git(&h.repo, &["update-ref", &branch, &i.base_commit]);
+    let preview = h.o.cleanup_preview(&run).unwrap();
+    let int_row = |p: &Value| p["refs"].as_array().unwrap().iter().find(|r| r["kind"] == "int").unwrap().clone();
+    assert_eq!(int_row(&preview)["blocker"], "export-behind");
+    let wt = preview["worktrees"][0]["path"].as_str().unwrap().to_string();
+    let lock = h.repo.join(".git").join(format!("{}.lock", i.work_ref));
+    std::fs::write(&lock, "").unwrap();
+    let v = h.o.cleanup_run_by(&run, &[wt], &[], true, Actor::Human, true).unwrap();
+    assert_eq!(v["failed"], json!([{ "ref": i.work_ref, "reason": "git-failed" }]), "{v}");
+    assert_eq!(v["worktrees"][0]["branchDeleted"], true, "{v}");
+    assert_eq!(run_refs(&h, &run), i.work_ref);
+    let row = int_row(&h.o.cleanup_preview(&run).unwrap());
+    assert_eq!(row["eligible"], true, "버린 뒤에는 export-behind 로 막지 않는다");
+    assert_eq!(row["blocker"], Value::Null);
+    std::fs::remove_file(lock).unwrap();
+    h.o.flush_saves();
+    let (o2, _rx) = orch_at(&h.data, &h.side);
+    let sweep = o2.settle_sweep(&run).unwrap();
+    assert_eq!((sweep.removed, sweep.refs_removed, sweep.left), (0, 1, 0));
+    assert_eq!(run_refs(&h, &run), "");
+    assert_eq!(rev(&h.repo, &branch), Some(i.base_commit));
+    assert!(run_of(&o2, &run).integration.unwrap().work_ref_removed);
+    assert!(o2.settle_sweep(&run).is_none());
+    o2.flush_saves();
+    let (o3, _rx) = orch_at(&h.data, &h.side);
+    assert!(run_of(&o3, &run).integration.unwrap().work_ref_removed, "orphaned 의 정리 결과도 저장한다");
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn discard_with_locked_worktree_keeps_its_guard_until_the_sweep() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let _g = super::tests_stage4::serial();
+    let h = harness("discard-locked");
+    let (run, c) = start(&h, None, &[]);
+    let task = one_integrated(&h, &run, &c, "locked");
+    stop_settled(&h, &run);
+    let wt = run_of(&h.o, &run).attempts[0].worktree.clone().unwrap();
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(Path::new(&wt).join("locked.txt")).unwrap();
+    let v = h.o.cleanup_run_by(&run, std::slice::from_ref(&wt), &[], true, Actor::Human, true).unwrap();
+    assert_eq!(v["failed"][0]["path"], wt, "{v}");
+    assert_eq!(run_refs(&h, &run), refs::accepted(&refs::new_base(&run), &task));
+    assert!(rev(&h.repo, "refs/heads/locked").is_some());
+    assert!(!run_of(&h.o, &run).auto_cleanup_off);
+    drop(held);
+    let sweep = h.o.settle_sweep(&run).unwrap();
+    assert_eq!((sweep.removed, sweep.refs_removed, sweep.left), (1, 1, 0));
+    assert!(!Path::new(&wt).exists());
+    assert_eq!(rev(&h.repo, "refs/heads/locked"), None);
+    assert_no_run_refs(&h, &run);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn discard_keeps_only_the_shared_branch_tip_when_the_git_file_is_locked() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let _g = super::tests_stage4::serial();
+    let h = harness("discard-shared-lock");
+    let (run, c) = start(&h, None, &[]);
+    let tip = one_integrated(&h, &run, &c, "shared");
+    one_integrated(&h, &run, &c, "other");
+    stop_settled(&h, &run);
+    let r = run_of(&h.o, &run);
+    let path = r.attempts[0].worktree.clone().unwrap();
+    let other = r.attempts[1].worktree.clone().unwrap();
+    assert_eq!(h.o.cleanup_run(&run, &[other], &[], true).unwrap()["failed"], json!([]));
+    // 두 보고가 같은 공유 폴더를 쓴 장부. 마지막에 띄운 시도와 실제 브랜치 끝이 다르다.
+    {
+        let mut g = h.o.lock();
+        let r = &mut g.runs.get_mut(&run).unwrap().run;
+        for a in &mut r.attempts {
+            a.workspace = WorkspaceMode::Shared;
+            a.worktree = Some(path.clone());
+            a.branch = Some("shared".into());
+        }
+    }
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(Path::new(&path).join(".git")).unwrap();
+    let v = h.o.cleanup_run_by(&run, std::slice::from_ref(&path), &[], true, Actor::Human, true).unwrap();
+    assert_eq!(v["failed"][0]["reason"], "unreadable", "{v}");
+    assert_eq!(run_refs(&h, &run), refs::accepted(&refs::new_base(&run), &tip));
+    assert_eq!(h.o.settle_sweep(&run).unwrap().left, 1);
+    drop(held);
+    h.o.cleanup_tick();
+    assert_no_run_refs(&h, &run);
+    assert_eq!(rev(&h.repo, "refs/heads/shared"), None);
+    assert!(!Path::new(&path).exists());
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn discard_keeps_refs_until_the_decision_is_saved_and_recovers_a_missing_final_write() {
+    let _g = super::tests_stage4::serial();
+    let h = harness("discard-save");
+    let (run, c) = start(&h, None, &[]);
+    one_integrated(&h, &run, &c, "worker");
+    stop_settled(&h, &run);
+    let before = run_refs(&h, &run);
+    h.o.flush_saves();
+    h.o.set_save_fault(true);
+    let v = h.o.cleanup_run_by(&run, &[], &[], true, Actor::Human, true).unwrap();
+    assert_eq!(v["failed"][0]["reason"], "persist-failed", "{v}");
+    assert_eq!(run_refs(&h, &run), before, "버림 결정이 저장되지 않았으면 복구 ref 를 지우지 않는다");
+    h.o.flush_saves();
+    h.o.set_save_fault(false);
+    // 버림 결정까지만 영속된 뒤 Git 은 int 를 지웠고, 결과 기록 전에 서버가 멈춘 상태.
+    {
+        let g = h.o.lock();
+        h.o.after_change(&g, &run);
+    }
+    h.o.flush_saves();
+    git(&h.repo, &["update-ref", "-d", &refs::int(&run)]);
+    let (o2, _rx) = orch_at(&h.data, &h.side);
+    assert!(!run_of(&o2, &run).integration.unwrap().work_ref_removed);
+    o2.recover_jobs();
+    let r = run_of(&o2, &run);
+    assert!(r.hold.is_none() && r.integration.unwrap().work_ref_removed);
+    o2.flush_saves();
+    let (o3, _rx) = orch_at(&h.data, &h.side);
+    assert!(run_of(&o3, &run).integration.unwrap().work_ref_removed);
+    o3.cleanup_tick();
+    let wt = run_of(&o3, &run).attempts[0].worktree.clone().unwrap();
+    super::ops::wt_remove(&o3, &run, &wt, false).unwrap();
+    o3.cleanup_tick();
+    assert_eq!(run_refs(&h, &run), "", "개별 폴더 지우기도 마지막 보존 ref 를 해제한다");
+    assert!(rev(&h.repo, "refs/heads/worker").is_some(), "브랜치 지우기를 끈 선택은 지킨다");
 }
 
 /// E2E 10-16 #10 — 사람이 [정리]로 지운 통합 ref 의 부재는 재시작 복구 · 내보내기가 보류하지 않는다(장부 `workRefRemoved`). 정리 없이 사라진

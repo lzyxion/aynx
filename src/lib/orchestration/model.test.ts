@@ -4,6 +4,7 @@ import { ko } from "$lib/i18n/ko/index";
 import { en } from "$lib/i18n/en/index";
 import type { Key } from "$lib/i18n/keys";
 import {
+  discardNotice,
   reviewLine,
   reviewTurnLine,
   REVIEW_TURN_KEY,
@@ -894,7 +895,7 @@ describe("정리(통합 설계 6단계)", () => {
     expect(cleanupAvailable({ state: "done", cleanable: false })).toBe(false);
   });
 
-  it("기본 고름 = 지울 수 있고 기본 체크인 것만(통합된 worktree · 남은 서버 임시 ref) — 보존 ref · 통합 ref 는 남김", () => {
+  it("병합 · 버리기 전의 일반 정리는 통합된 worktree · 남은 서버 임시 ref 만 기본으로 고른다", () => {
     const p: Pick<CleanupPreview, "worktrees" | "refs"> = {
       worktrees: [
         { path: "a", attemptId: "1", taskId: "t1", taskTitle: "A", taskState: "accepted", exists: true, inUse: false, dirty: false, integrated: true, eligible: true, defaultChecked: true },
@@ -940,6 +941,17 @@ describe("정리(통합 설계 6단계)", () => {
     expect(keptBranchCount(r)).toBe(1);
     expect(tr("orch.cleanup.done.branchesKept", { n: 1 })).toContain("브랜치 1개");
     expect(trEn("orch.cleanup.done.branchesKept", { n: 1 })).toContain("1 branch");
+  });
+
+  it("[스웜 버리기] 알림 — 남긴 브랜치를 실패와 따로 덧붙인다", () => {
+    const wt = (branchKept: string | null) => ({ path: "p", removed: true, branchDeleted: branchKept === null, branchKept });
+    expect(discardNotice({ worktrees: [wt(null)], failed: [] }, tr)).toBe(tr("orch.discard.done"));
+    const kept = discardNotice({ worktrees: [wt(null), wt("preserve-ref-removed")], failed: [] }, tr);
+    expect(kept.startsWith(tr("orch.discard.done"))).toBe(true);
+    expect(kept).toContain("브랜치 1개");
+    const both = discardNotice({ worktrees: [wt("unmerged")], failed: [{ path: "q", reason: "dirty" }] }, trEn);
+    expect(both.startsWith(trEn("orch.discard.doneKept", { n: 1 }))).toBe(true);
+    expect(both).toContain("Kept 1 branch");
   });
 });
 

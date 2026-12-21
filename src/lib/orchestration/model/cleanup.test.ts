@@ -7,6 +7,7 @@ import {
   albumBranches,
   albumGraph,
   albumRowPicked,
+  CLEANUP_BLOCKER_KEY,
   CLEANUP_REF_KEY,
   cleanupCount,
   cleanupBranchCounts,
@@ -16,6 +17,7 @@ import {
   CLEANUP_REF_TIP,
   cleanupFirstTab,
   cleanupWorktreeChip,
+  discardNotice,
   keyText,
   pickedScope,
   type CleanupRefRow,
@@ -77,6 +79,28 @@ describe("작업 폴더 묶음", () => {
 });
 
 describe("복구용 기록", () => {
+  it("병합 · 버리기는 기록을 자동 정리하고 남은 작업 브랜치 확인에 필요한 기록만 미룬다", () => {
+    for (const t of [tr, trEn]) {
+      const note = t("orch.merge.cleanup.note", { branch: "main" });
+      expect(note).toContain("main");
+      expect(note).toContain("Git");
+      expect(t("orch.cleanup.refs.auto")).toContain("Git");
+      expect(keyText(CLEANUP_BLOCKER_KEY, "worktree-left", t)).not.toBe("worktree-left");
+      expect(cleanupFootText({ worktrees: [], refs: [], branches: true, discard: true }, t)).toBe(t("orch.discard.foot.none"));
+    }
+    expect(tr("orch.merge.cleanup.note")).toContain("자동으로 지우");
+    expect(trEn("orch.merge.cleanup.note")).toContain("removes Git recovery refs");
+  });
+
+  it("버리기 뒤 Git 정리 실패를 팔레트로 지울 폴더 수에 넣지 않는다", () => {
+    const failed = [{ ref: "refs/aynx/orch/r/int", reason: "git-failed" }];
+    for (const t of [tr, trEn]) {
+      expect(discardNotice({ worktrees: [], failed }, t)).toBe(t("orch.discard.done") + t("orch.discard.refsPending"));
+      expect(discardNotice({ worktrees: [], failed: [...failed, { path: "p", reason: "in-use" }] }, t))
+        .toBe(t("orch.discard.doneKept", { n: 1 }) + t("orch.discard.refsPending"));
+    }
+  });
+
   it("서버의 ref 종류 전부에 쉬운 이름 · 모르는 종류는 날 낱말", () => {
     for (const kind of ["int", "done", "accepted", "diverged", "candidate", "conflict"]) {
       for (const t of [tr, trEn]) expect(keyText(CLEANUP_REF_KEY, kind, t)).not.toBe(kind);

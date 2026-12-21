@@ -27,7 +27,7 @@
   let dialogEl = $state<HTMLElement | null>(null);
   let firstEl = $state<HTMLButtonElement | null>(null);
   let alive = true;
-  /** 병합한 뒤 정리 — 기본 켬(자동 병합도 같은 기본값). 통합 확인된 것만 서버가 다시 판정해 지운다 */
+  /** 작업 폴더 · 작업 브랜치만 고른다. 이 줄이 없거나 꺼져 있어도 서버는 병합 뒤 Git 복구 ref 를 정리한다. */
   let clean = $state(true);
   let counts = $state<{ wt: number; br: number } | null>(null);
 
@@ -157,8 +157,11 @@
     {#if ready && counts && counts.wt + counts.br > 0}
       <label class="clean" data-merge-cleanup>
         <input type="checkbox" bind:checked={clean} disabled={busy} data-merge-cleanup-check />
-        <span><b>{t("orch.merge.cleanup", { wt: counts.wt, br: counts.br })}</b><small>{t("orch.merge.cleanup.note", { branch: target })}</small></span>
+        <b>{t("orch.merge.cleanup", { wt: counts.wt, br: counts.br })}</b>
       </label>
+    {/if}
+    {#if ready}
+      <p class="foot" data-merge-cleanup-note>{t("orch.merge.cleanup.note", { branch: target })}</p>
     {/if}
 
     {#if error}<p class="error" role="alert" data-merge-error>{error}</p>{/if}
@@ -216,7 +219,6 @@
   .clean { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-hover); font-size: var(--t-sm); cursor: pointer; }
   .clean input { flex: none; margin: 2px 0 0; accent-color: var(--accent); }
   .clean b { font-weight: 500; color: var(--fg-1); }
-  .clean small { display: block; margin-top: 2px; font-size: var(--t-xs); color: var(--fg-3); }
   .error { margin: 0; padding: var(--space-1) var(--space-2); font-size: var(--t-sm); color: var(--fg-1); background: var(--err-soft); border-radius: var(--radius-sm); user-select: text; overflow-wrap: anywhere; }
   .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .acts .left { margin-right: auto; }

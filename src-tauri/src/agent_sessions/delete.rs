@@ -5,6 +5,9 @@
 //! Antigravity(`agy`): `agy conversations clean --yes <id>` 가 `conversations/<id>.db` 만 지우고 `brain/<id>/` 를 남기므로,
 //! `brain/<id>/` 안 링크를 먼저 검사한 뒤 DB 가 있을 때만 CLI 로 지우고 `brain/<id>/` 와 남은 `annotations/<id>.pbtxt` 를 링크 안전하게 걷는다.
 
+use std::collections::HashSet;
+
+use serde::Deserialize;
 use serde_json::json;
 
 use super::edit::{self, now_ms, Located};
@@ -12,6 +15,159 @@ use crate::agent_state::convo::ConvoLinkRow;
 use super::*;
 
 pub(crate) type Delete = fn(&Located) -> Result<(), String>;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RunDeleteTargets {
+    #[serde(default)]
+    pub(crate) runs: Vec<RunDeleteTarget>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RunDeleteTarget {
+    pub(crate) run_id: String,
+    #[serde(default)]
+    pub(crate) blocker: Option<String>,
+    #[serde(default)]
+    pub(crate) worker_convs: Vec<ConvRef>,
+    #[serde(default)]
+    pub(crate) chat_convs: Vec<ConvRef>,
+    #[serde(default)]
+    pub(crate) producer_convs: Vec<ConvRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ConvRef {
+    #[serde(default)]
+    pub(crate) cli: Option<String>,
+    pub(crate) id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CascadeEntry {
+    pub(crate) cli: String,
+    pub(crate) id: String,
+    pub(crate) primary: bool,
+}
+
+pub(crate) fn swarm_blocker_error(code: &str) -> String {
+    match code {
+        "run-active" => tr!(
+            ko: "연결된 스웜이 아직 진행 중입니다 — 먼저 끝내거나 버린 뒤 삭제하세요",
+            en: "A linked swarm is still active — finish or discard it first"
+        ),
+        "run-unsettled" => tr!(
+            ko: "병합하거나 버리지 않은 스웜이 연결되어 있습니다 — 먼저 병합하거나 버린 뒤 삭제하세요",
+            en: "A linked swarm has not been merged or discarded yet — merge or discard it first"
+        ),
+        "worktrees-left" => tr!(
+            ko: "연결된 스웜의 워커 작업 폴더가 남아 있습니다 — 먼저 정리한 뒤 삭제하세요",
+            en: "Worker work folders remain for a linked swarm — clean them up first"
+        ),
+        "cleanup-pending" => tr!(
+            ko: "연결된 스웜의 서버 임시 폴더가 남아 있습니다 — 진행 칸에서 먼저 정리하세요",
+            en: "Server temp folders remain for a linked swarm — clean them up in the progress pane first"
+        ),
+        "run-busy" => tr!(
+            ko: "연결된 스웜을 정리하는 중입니다 — 잠시 뒤 다시 시도하세요",
+            en: "A linked swarm is currently being cleaned up — try again in a moment"
+        ),
+        _ => tr!(
+            ko: "연결된 스웜을 삭제할 수 없는 상태입니다",
+            en: "A linked swarm cannot be deleted right now"
+        ),
+    }
+}
+
+/// 워커 대화(독립) → 채팅 대화(자식/최신) → 조정자 대화(부모) 순으로 중복 없이 묶는다.
+/// 워커 삭제가 실패하면 본 대화와 스웜 기록(`run-*.json`)을 건드리지 않아 워커 대화가 목록에 노출되지 않는다.
+pub(crate) fn build_cascade_plan(primary_agent: &str, primary_id: &str, runs: &[RunDeleteTarget]) -> Vec<CascadeEntry> {
+    let p_cli = primary_agent.to_ascii_lowercase();
+    let p_id = primary_id.to_ascii_lowercase();
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut workers = Vec::new();
+    let mut chats = Vec::new();
+    let mut producers = Vec::new();
+    let mut primary_placed = false;
+
+    for run in runs {
+        for w in &run.worker_convs {
+            let cli = w.cli.as_deref().unwrap_or(primary_agent).to_ascii_lowercase();
+            let id = w.id.to_ascii_lowercase();
+            if (cli == p_cli && id == p_id) || !seen.insert((cli.clone(), id.clone())) {
+                continue;
+            }
+            workers.push(CascadeEntry { cli, id, primary: false });
+        }
+    }
+    for run in runs {
+        for c in &run.chat_convs {
+            let cli = c.cli.as_deref().unwrap_or(primary_agent).to_ascii_lowercase();
+            let id = c.id.to_ascii_lowercase();
+            if !seen.insert((cli.clone(), id.clone())) {
+                continue;
+            }
+            let primary = cli == p_cli && id == p_id;
+            primary_placed |= primary;
+            chats.push(CascadeEntry { cli, id, primary });
+        }
+    }
+    for run in runs {
+        for p in &run.producer_convs {
+            let cli = p.cli.as_deref().unwrap_or(primary_agent).to_ascii_lowercase();
+            let id = p.id.to_ascii_lowercase();
+            if !seen.insert((cli.clone(), id.clone())) {
+                continue;
+            }
+            let primary = cli == p_cli && id == p_id;
+            primary_placed |= primary;
+            producers.push(CascadeEntry { cli, id, primary });
+        }
+    }
+    if !primary_placed {
+        chats.insert(0, CascadeEntry { cli: p_cli, id: p_id, primary: true });
+    }
+    workers.extend(chats);
+    workers.extend(producers);
+    workers
+}
+
+/// 모든 대상의 열림 · 최근 쓰임을 먼저 확인한 뒤 순서대로 지운다.
+/// 보조(워커 · 숨겨진) 대화가 이미 디스크에 없으면(`NotFound`) 건너뛰고, 본 대화가 없거나 어느 대화든 열려 있으면 아무것도 지우지 않고 거절한다.
+pub(crate) fn delete_cascade_in(
+    plan: &[CascadeEntry],
+    now_ms: i64,
+    links: &[ConvoLinkRow],
+    roots_for: impl Fn(&'static SessionTarget) -> Vec<PathBuf>,
+) -> Result<(), String> {
+    let mut ready: Vec<(&'static SessionTarget, Located, Delete)> = Vec::with_capacity(plan.len());
+    for entry in plan {
+        let t = target(&entry.cli)?;
+        let Some(delete) = t.delete else {
+            return Err(tr!(
+                ko: "{name} 대화는 지울 수 없습니다",
+                en: "{name} conversations cannot be deleted",
+                name = t.display
+            ));
+        };
+        let roots = roots_for(t);
+        match edit::check_idle(t, &roots, &entry.id, now_ms, links) {
+            Ok(at) => ready.push((t, at, delete)),
+            Err(edit::Refusal::NotFound(_)) if !entry.primary => {}
+            Err(e) => return Err(e.message()),
+        }
+    }
+    for (t, at, delete) in ready {
+        let out = delete(&at);
+        let companion = companion_dir(t, &at);
+        edit::forget_cached(t.id, &at.id, &at.path, Some(&companion));
+        crate::agent_usage::forget(&at.path, Some(&companion));
+        out?;
+    }
+    Ok(())
+}
 
 pub(crate) fn delete_in(
     t: &'static SessionTarget,
@@ -292,9 +448,29 @@ pub(crate) fn agy_delete_with(at: &Located, clean_db: impl FnOnce(&str) -> Resul
 pub async fn agent_session_delete(agent: String, id: String) -> Result<(), String> {
     let t = target(&agent)?;
     let links = crate::server::proxy::conversation_links_now().await;
-    tauri::async_runtime::spawn_blocking(move || delete_in(t, &(t.roots)(), &id, now_ms(), &links))
+    let runs = match crate::server::orchestration_proxy::delete_targets_for_conv(&id).await? {
+        Some(v) => serde_json::from_value::<RunDeleteTargets>(v)
+            .map_err(|e| e.to_string())?
+            .runs,
+        None => Vec::new(),
+    };
+    if runs.is_empty() {
+        return tauri::async_runtime::spawn_blocking(move || delete_in(t, &(t.roots)(), &id, now_ms(), &links))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(code) = runs.iter().find_map(|r| r.blocker.as_deref()) {
+        return Err(swarm_blocker_error(code));
+    }
+    let plan = build_cascade_plan(&agent, &id, &runs);
+    let run_ids: Vec<String> = runs.into_iter().map(|r| r.run_id).collect();
+    tauri::async_runtime::spawn_blocking(move || delete_cascade_in(&plan, now_ms(), &links, |target| (target.roots)()))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??;
+    for run_id in run_ids {
+        crate::server::orchestration_proxy::delete_settled_run(&run_id).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

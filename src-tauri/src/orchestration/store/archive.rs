@@ -8,12 +8,13 @@
 //! 불변식: 이 파일의 길은 사람의 Tauri 명령뿐이고 MCP 에는 없다(시험 `archive_has_no_mcp_path`). id 는 [`is_id`] 를 지난 것만 파일 이름이 된다(경로 탈출 없음).
 //! 문구 · 로그 · 감사에 경로 · 비밀을 싣지 않는다.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{json, Value};
 
 use super::{human_detail, not_found_run, persist, reason, OrchError, Orchestration, Slot, EVT_CHANGED};
-use crate::orchestration::cleanup::{cleanable_state, worker_worktree_paths, worktrees_left};
+use crate::orchestration::cleanup::{cleanable_state, settle_due, worker_worktree_paths, worktrees_left};
 use crate::orchestration::integrate::{refs, IntegrationGit, TxOutcome};
 use crate::orchestration::merge::RefOp;
 use crate::orchestration::model::*;
@@ -33,7 +34,7 @@ fn check_id(run_id: &str) -> Result<(), OrchError> {
 
 fn has_unexported(git: Option<&dyn IntegrationGit>, run: &Run) -> bool {
     let Some(i) = &run.integration else { return false };
-    // 사람이 [정리]로 지운 통합 ref — 내보낸 브랜치가 품거나 시작 커밋 그대로일 때만 지워진다.
+    // [정리] · 병합 · 버리기로 통합 ref 를 지웠다면 보관함에서 내보내기를 권하지 않는다.
     if i.work_ref_removed || i.expected_head == i.base_commit {
         return false;
     }
@@ -113,7 +114,7 @@ impl Orchestration {
             if !cleanable_state(slot.run.state) {
                 return Err(not_ended());
             }
-            if slot.sweeping || !slot.wt_busy.is_empty() {
+            if slot.sweeping || slot.cleaning || slot.merging || !slot.wt_busy.is_empty() {
                 return Err(OrchError::new(reason::INVALID_STATE, "a cleanup of this album is running — try again in a moment"));
             }
             if !slot.run.temp_pending.is_empty() {
@@ -206,16 +207,9 @@ impl Orchestration {
         Ok(json!({ "runId": run_id, "state": state }))
     }
 
-    /// 블로킹(git).
-    pub(crate) fn delete_archived(&self, run_id: &str) -> Result<Value, OrchError> {
-        let _ops = self.archive_guard();
-        let (dir, run) = self.archived_run(run_id)?;
-        if self.lock().runs.contains_key(run_id) {
-            return Err(OrchError::new(reason::INVALID_STATE, "this album is in the library"));
-        }
+    fn remove_all_run_refs(&self, run_id: &str, repo: &Path, integ: Option<&Integration>) -> Result<usize, OrchError> {
         let mut removed = 0usize;
-        let repo = Path::new(&run.repo);
-        if let Some(integ) = run.integration.as_ref().filter(|_| repo.join(".git").exists()) {
+        if let Some(integ) = integ.filter(|_| repo.join(".git").exists()) {
             let git = self
                 .integrator()
                 .ok_or_else(|| OrchError::new(reason::INTEGRATION_FAILED, "this server has no integration git"))?;
@@ -228,6 +222,192 @@ impl Orchestration {
                 }
             }
         }
+        Ok(removed)
+    }
+
+    /// 대화 삭제와 함께 지울 연결 Run 목록과 CLI 대화(워커 · 숨겨진 조정자/채팅 대화) · 차단 까닭을 돌려준다.
+    /// `conv_id` 가 `producer_convs` 나 `chat_convs` 에 들어 있는 모든 Run 을 잡는다. 블로킹(디스크 worktree 확인).
+    pub(crate) fn delete_targets_for_conv(&self, conv_id: &str) -> Value {
+        let want = conv_id.trim();
+        if want.is_empty() {
+            return json!({ "runs": [] });
+        }
+        struct Raw {
+            run_id: String,
+            name: String,
+            blocker: Option<&'static str>,
+            wt_paths: Vec<String>,
+            worker_convs: Vec<(String, String)>,
+            chat_convs: Vec<(Option<String>, String)>,
+            producer_convs: Vec<(Option<String>, String)>,
+        }
+        let raw: Vec<Raw> = {
+            let g = self.lock();
+            let mut out = Vec::new();
+            for slot in g.runs.values() {
+                let r = &slot.run;
+                let matched = r.producer_convs.iter().chain(r.chat_convs.iter()).any(|c| c.eq_ignore_ascii_case(want));
+                if !matched {
+                    continue;
+                }
+                let blocker = if !cleanable_state(r.state) {
+                    Some("run-active")
+                } else if !settle_due(r) {
+                    Some("run-unsettled")
+                } else if slot.merging || slot.cleaning || slot.archiving || slot.sweeping || slot.settle.running || !slot.wt_busy.is_empty() {
+                    Some("run-busy")
+                } else if !r.temp_pending.is_empty() {
+                    Some("cleanup-pending")
+                } else {
+                    None
+                };
+                let mut seen_workers = HashSet::new();
+                let mut worker_convs = Vec::new();
+                for a in &r.attempts {
+                    let Some(cid) = a.conversation_id.as_deref() else { continue };
+                    let cli = a.cli.as_str().to_string();
+                    let lower = cid.to_ascii_lowercase();
+                    if seen_workers.insert((cli.clone(), lower.clone())) {
+                        worker_convs.push((cli, lower));
+                    }
+                }
+                let producer_cli = r.origin.producer_config.as_ref().map(|p| p.cli.clone());
+                // 자식(최신)부터 지워 Codex 분기 제약을 지킨다.
+                let chat_convs = r.chat_convs.iter().rev().map(|c| (producer_cli.clone(), c.to_ascii_lowercase())).collect();
+                let producer_convs = r.producer_convs.iter().rev().map(|c| (producer_cli.clone(), c.to_ascii_lowercase())).collect();
+                out.push(Raw {
+                    run_id: r.id.clone(),
+                    name: r.name.clone(),
+                    blocker,
+                    wt_paths: worker_worktree_paths(r),
+                    worker_convs,
+                    chat_convs,
+                    producer_convs,
+                });
+            }
+            out
+        };
+        let mut rows = Vec::with_capacity(raw.len());
+        for mut item in raw {
+            if item.blocker.is_none() && worktrees_left(&item.wt_paths) > 0 {
+                item.blocker = Some("worktrees-left");
+            }
+            rows.push(json!({
+                "runId": item.run_id,
+                "name": item.name,
+                "blocker": item.blocker,
+                "workerConvs": item.worker_convs.into_iter().map(|(cli, id)| json!({ "cli": cli, "id": id })).collect::<Vec<_>>(),
+                "chatConvs": item.chat_convs.into_iter().map(|(cli, id)| json!({ "cli": cli, "id": id })).collect::<Vec<_>>(),
+                "producerConvs": item.producer_convs.into_iter().map(|(cli, id)| json!({ "cli": cli, "id": id })).collect::<Vec<_>>(),
+            }));
+        }
+        json!({ "runs": rows })
+    }
+
+    /// 병합 · 버리기로 종결되고 작업 폴더 · 임시 자리가 없는 Run 을 영구 삭제한다(대화 삭제 연쇄 전용).
+    /// 내보낸 브랜치 · 병합된 커밋(`refs/heads`)엔 닿지 않는다. 블로킹(git · 디스크).
+    pub(crate) fn delete_settled_run(&self, run_id: &str) -> Result<Value, OrchError> {
+        check_id(run_id)?;
+        let _ops = self.archive_guard();
+        {
+            let g = self.lock();
+            let slot = g.runs.get(run_id).ok_or_else(not_found_run)?;
+            if !cleanable_state(slot.run.state) {
+                return Err(not_ended());
+            }
+            if !settle_due(&slot.run) {
+                return Err(OrchError::new(reason::INVALID_STATE, "only a merged or discarded swarm can be deleted"));
+            }
+            if slot.merging || slot.cleaning || slot.archiving || slot.sweeping || slot.settle.running || !slot.wt_busy.is_empty() {
+                return Err(OrchError::new(reason::INVALID_STATE, "this swarm is busy — try again in a moment"));
+            }
+        }
+        let left = self.sweep_temps(run_id);
+        if left.kept + left.busy > 0 {
+            return Err(OrchError::new(
+                reason::CLEANUP_PENDING,
+                format!("{} server temp folder(s) of this run were kept", left.kept + left.busy),
+            ));
+        }
+        let paths = worker_worktree_paths(&self.lock().runs.get(run_id).ok_or_else(not_found_run)?.run);
+        let n = worktrees_left(&paths);
+        if n > 0 {
+            return Err(OrchError::new(reason::WORKTREES_LEFT, n.to_string()));
+        }
+        let (wait, repo, integ, gen, state, seq) = {
+            let mut g = self.lock();
+            let slot = g.runs.get_mut(run_id).ok_or_else(not_found_run)?;
+            if !cleanable_state(slot.run.state) {
+                return Err(not_ended());
+            }
+            if !settle_due(&slot.run) {
+                return Err(OrchError::new(reason::INVALID_STATE, "only a merged or discarded swarm can be deleted"));
+            }
+            if slot.merging || slot.cleaning || slot.archiving || slot.sweeping || slot.settle.running || !slot.wt_busy.is_empty() {
+                return Err(OrchError::new(reason::INVALID_STATE, "this swarm is busy — try again in a moment"));
+            }
+            if !slot.run.temp_pending.is_empty() {
+                let kept = slot.run.temp_pending.len();
+                return Err(OrchError::new(reason::CLEANUP_PENDING, format!("{kept} server temp folder(s) of this run were kept")));
+            }
+            let (repo, integ, gen, state, seq) = (
+                slot.run.repo.clone(),
+                slot.run.integration.clone(),
+                slot.run.gen,
+                slot.run.state,
+                slot.run.seq,
+            );
+            let wait = self.publish(&g, run_id, true, true);
+            if let Some(slot) = g.runs.get_mut(run_id) {
+                slot.archiving = true;
+            }
+            (wait, repo, integ, gen, state, seq)
+        };
+        let reset = || {
+            if let Some(slot) = self.lock().runs.get_mut(run_id) {
+                slot.archiving = false;
+            }
+        };
+        if self.dir.is_some() {
+            if let Err(e) = wait.wait() {
+                log::line(format!("orchestration — {run_id}: could not flush run before delete: {e}"));
+                reset();
+                return Err(OrchError::new(reason::INTERNAL, "could not delete the swarm file"));
+            }
+        }
+        let removed = match self.remove_all_run_refs(run_id, Path::new(&repo), integ.as_ref()) {
+            Ok(n) => n,
+            Err(e) => {
+                reset();
+                return Err(e);
+            }
+        };
+        if let Some(dir) = &self.dir {
+            if let Err(e) = persist::remove_live(dir, run_id) {
+                log::line(format!("orchestration — {run_id}: could not delete the run file: {e}"));
+                reset();
+                return Err(OrchError::new(reason::INTERNAL, "could not delete the swarm file"));
+            }
+            let _ = std::fs::remove_dir(dir.join(run_id));
+        }
+        self.lock().runs.remove(run_id);
+        self.emit_archive(run_id, seq, true);
+        self.audit(
+            "run_deleted",
+            run_id,
+            crate::audit::OrchestrationAudit { cleaned: Some(removed as u32), ..human_detail(gen, state) },
+        );
+        Ok(json!({ "runId": run_id, "refsRemoved": removed }))
+    }
+
+    /// 블로킹(git).
+    pub(crate) fn delete_archived(&self, run_id: &str) -> Result<Value, OrchError> {
+        let _ops = self.archive_guard();
+        let (dir, run) = self.archived_run(run_id)?;
+        if self.lock().runs.contains_key(run_id) {
+            return Err(OrchError::new(reason::INVALID_STATE, "this album is in the library"));
+        }
+        let removed = self.remove_all_run_refs(run_id, Path::new(&run.repo), run.integration.as_ref())?;
         persist::remove_archived(dir, run_id).map_err(|e| {
             log::line(format!("orchestration — {run_id}: could not delete the archived file: {e}"));
             OrchError::new(reason::INTERNAL, "could not delete the archived album file")

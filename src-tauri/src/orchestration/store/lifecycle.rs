@@ -122,6 +122,7 @@ impl Orchestration {
                 producer_convs: Vec::new(),
                 chat_convs: Vec::new(),
                 discarded_at: None,
+                confirmed_merge_head: None,
                 auto_cleanup_off: false,
                 wakes: Vec::new(),
                 wake_handled_to: 0,

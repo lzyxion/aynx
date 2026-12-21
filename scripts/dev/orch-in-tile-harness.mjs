@@ -1088,15 +1088,16 @@ await ev(`(() => { const S = window.__orch; S.agentConfig = [];
   S.mergeKept = 1; return 1; })()`);
 await clickAt(`document.querySelector('${mergeButton(runPane2)}')`);
 await waitFor(`document.querySelector('[data-merge-dialog]')?.dataset.mergeState === 'ready' && !!document.querySelector('[data-merge-cleanup]')`, 5000);
-check("병합 확인 정리 줄 — 기본 켬 · 작업 폴더 3 · 작업 브랜치 3 · 복구용 기록은 남긴다는 덧줄",
-  await evj(`(() => { const r = document.querySelector('[data-merge-cleanup]'); return JSON.stringify([r.querySelector('[data-merge-cleanup-check]').checked, r.querySelector('b')?.textContent.trim(), r.querySelector('small')?.textContent.trim()]); })()`),
-  [true, "병합한 뒤 작업 폴더 3 · 작업 브랜치 3 지우기", "결과는 main에 남습니다. 복구용 기록은 남깁니다."]);
+check("병합 확인 정리 줄 — 기본 켬 · 작업 폴더 3 · 작업 브랜치 3 · Git 복구용 기록 자동 정리 안내",
+  await evj(`(() => { const r = document.querySelector('[data-merge-cleanup]'); const note = document.querySelector('[data-merge-cleanup-note]')?.textContent;
+    return JSON.stringify([r.querySelector('[data-merge-cleanup-check]').checked, r.querySelector('b')?.textContent.trim(), note?.includes('main에'), note?.includes('Git 복구용 기록은 자동으로 지우')]); })()`),
+  [true, "병합한 뒤 작업 폴더 3 · 작업 브랜치 3 지우기", true, true]);
 await sleep(200);
 await shot("s4-merge-cleanup.png");
 await clickAt(`document.querySelector('[data-merge-dialog] [data-merge-ok]')`);
-await waitFor(`[...document.querySelectorAll('.toasts .toast')].some((x) => x.textContent.includes('사용 중이라 남았습니다'))`, 5000);
+await waitFor(`[...document.querySelectorAll('.toasts .toast')].some((x) => x.textContent.includes('작업 폴더 1개가 남았습니다'))`, 5000);
 check("병합 + 정리 — 병합 op 하나(cleanup 켬) · 창 닫힘 · 남은 폴더 문구",
-  [(await callsOf("orchestration_merge")).map((a) => a.cleanup), await ev(`!document.querySelector('[data-merge-dialog]')`), (await toasts()).some((x) => x.includes("병합했습니다. 작업 폴더 1개는 사용 중이라 남았습니다."))],
+  [(await callsOf("orchestration_merge")).map((a) => a.cleanup), await ev(`!document.querySelector('[data-merge-dialog]')`), (await toasts()).some((x) => x.includes("병합했습니다. 작업 폴더 1개가 남았습니다."))],
   [[true], true, true]);
 const checkMerged = async (pane, state) => {
   await waitFor(`document.querySelector('${mergeButton(pane)}')?.dataset.mergeState === 'merged'`, 4000);
@@ -1365,7 +1366,10 @@ await ev(`(() => { const S = window.__orch; const base = S.details['${RUN}'];
   S.details['${RUN2}'] = { ...structuredClone(base), runId: '${RUN2}', name: '버릴 스웜', state: 'running', endedAt: null, merged: false, discarded: false, worktreesLeft: 2, coordinatorChat: 'pc-run2', integration: null, workerApprovals: [], latestSeq: 1 };
   const w = (id, integrated) => ({ path: 'C:/src/proj-wt/' + id, attemptId: id, taskId: 't-' + id, taskTitle: '작업 ' + id, taskState: integrated ? 'accepted' : 'reported', branch: 'orch-' + id,
     exists: true, inUse: false, dirty: false, integrated, branchDeletes: integrated, eligible: true, defaultChecked: integrated });
-  S.cleanPreview['${RUN2}'] = { runId: '${RUN2}', state: 'stopped', worktrees: [w('b1', true), w('b2', false)], refs: [], tempPending: [] };
+  S.cleanPreview['${RUN2}'] = { runId: '${RUN2}', state: 'stopped', worktrees: [w('b1', true), w('b2', false)], refs: [
+    { name: 'refs/aynx/orch/r/int', kind: 'int', oid: 'abc', eligible: false, blocker: 'not-exported', defaultChecked: false },
+    { name: 'refs/aynx/orch/r/candidate/j', kind: 'candidate', oid: 'def', eligible: true, defaultChecked: true },
+  ], tempPending: [] };
   // 그래프 — 두 작업 브랜치(b1 통합 · b2 통합 안 됨)
   const N = Math.floor(Date.now() / 1000);
   const cm = (hash, subject, parents, ago) => ({ hash, parents, subject, time: N - ago, added: 1, deleted: 0 });
@@ -1403,6 +1407,9 @@ const dropFoot = await evj(`(() => { const d = document.querySelector('[data-run
   d.querySelector('[data-cleanup-branches-note]')?.dataset.cleanupBranchesNote, d.querySelector('[data-cleanup-branches-note]')?.textContent.trim()]); })()`);
 check("버리기 창 발 문구 — 실제로 지울 작업 브랜치 수 · 통합 안 된 브랜치는 남는다는 줄(브랜치 줄의 설명 자리)",
   dropFoot, ["작업 폴더 2개를 지웁니다 · 작업 브랜치 1개", "kept", "통합되지 않은 작업 브랜치 1개는 되찾기용으로 남습니다."]);
+check("버리기 — 복구용 기록은 자동 정리 안내만 · 선택 탭과 버튼 개수에서는 제외",
+  await evj(`(() => { const d = document.querySelector('[data-run-cleanup]'); return JSON.stringify([!!d.querySelector('[data-cleanup-refs-auto]'),
+    !!d.querySelector('[role="tablist"]'), d.querySelector('[data-cleanup-ok]')?.textContent.trim()]); })()`), [true, false, "버리고 작업 폴더 2개 지우기"]);
 const dropView = await evj(`(() => { const d = document.querySelector('[data-run-cleanup][data-cleanup-discard]'); return JSON.stringify([d.querySelector('h2')?.textContent.trim(),
   [...d.querySelectorAll('[data-cleanup-group]')].map((g) => g.dataset.cleanupGroup), d.querySelector('[data-cleanup-group="review"] .group-head small')?.textContent.trim(),
   [...d.querySelectorAll('[data-cleanup-wt] input')].map((i) => i.checked), d.querySelector('[data-cleanup-branches]')?.checked, d.querySelector('[data-cleanup-ok]')?.textContent.trim().startsWith('버리고')]); })()`);
@@ -1431,8 +1438,8 @@ await clickAt(`document.querySelector('[data-run-cleanup][data-cleanup-discard] 
 await waitFor(`[...document.querySelectorAll('.toasts .toast')].some((x) => x.textContent.includes('스웜을 버렸습니다'))`, 5000);
 const dropCall = (await callsOf("orchestration_cleanup")).pop();
 check("버리기 — 사람 op 하나(discard · 브랜치 포함 · 고른 폴더 둘) · 못 지운 것은 팔레트 정리로 다시 지울 수 있다는 문구",
-  [dropCall?.runId, dropCall?.discard, dropCall?.deleteBranches, dropCall?.worktrees?.length, (await toasts()).some((x) => x.includes("1개는 지우지 못했습니다") && x.includes("남은 스웜 작업 폴더 정리…"))],
-  [RUN2, true, true, 2, true]);
+  [dropCall?.runId, dropCall?.discard, dropCall?.deleteBranches, dropCall?.worktrees?.length, dropCall?.refs, (await toasts()).some((x) => x.includes("1개는 지우지 못했습니다") && x.includes("남은 스웜 작업 폴더 정리…"))],
+  [RUN2, true, true, 2, [], true]);
 await waitFor(`(async () => (await ${PULSE}).runSummaryOf('${RUN2}')?.discarded === true)()`, 5000);
 check("버린 뒤 — 대화 줄 표식 사라짐(작업 폴더가 남아도)", await markOf(RUN2), null);
 const stoppedEmpty = { state: "stopped", actions: [["merge", true]], merge: ["stopped", "main에 병합", "main에 병합 · 수락된 작업이 없어 병합할 것이 없습니다", false] };

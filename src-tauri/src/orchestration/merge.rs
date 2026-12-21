@@ -295,7 +295,8 @@ pub(crate) fn ref_script(ops: &[RefOp]) -> Result<String, String> {
                 if !hex40(old) {
                     return Err(bad_oid());
                 }
-                s.push_str(&format!("delete {name} {old}\n"));
+                // Run 아래의 이름이 심볼릭 ref 여도 그 대상(내보낸 브랜치 등)은 지우지 않는다.
+                s.push_str(&format!("option no-deref\ndelete {name} {old}\n"));
             }
         }
     }
@@ -406,7 +407,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             s,
-            format!("start\ncreate refs/heads/x {A}\nupdate refs/a {B} {A}\nupdate refs/b {B}\ndelete refs/c {C}\nprepare\ncommit\n")
+            format!("start\ncreate refs/heads/x {A}\nupdate refs/a {B} {A}\nupdate refs/b {B}\noption no-deref\ndelete refs/c {C}\nprepare\ncommit\n")
         );
         assert!(ref_script(&[RefOp::Create { name: "refs/x y".into(), new: A.into() }]).is_err());
         assert!(ref_script(&[RefOp::Create { name: "HEAD".into(), new: A.into() }]).is_err());

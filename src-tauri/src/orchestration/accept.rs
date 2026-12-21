@@ -792,7 +792,7 @@ impl Orchestration {
         };
         let head = integ.expected_head.clone();
         let current = git.read_ref(&repo, &integ.work_ref).map_err(git_failed)?;
-        // [정리]로 지운 통합 ref 의 부재는 기대한 상태다 — 내보낸 브랜치가 그 머리를 품을 때만 지울 수 있었다.
+        // [정리] · 병합 · 버리기로 지운 통합 ref 의 부재는 기대한 상태다. 머리 OID 는 장부에 남는다.
         if !integ.head_matches(current.as_deref()) {
             if orphaned {
                 return Err(OrchError::new(reason::RUN_ON_HOLD, "the integration ref moved"));

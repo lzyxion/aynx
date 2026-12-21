@@ -46,7 +46,7 @@
     oncancel: () => void;
     /** 여러 앨범을 차례로 정리할 때(설정 › 아티스트) 지금 앨범을 적는 줄 */
     album?: string | null;
-    /** [앨범 버리기] — 같은 창 · 같은 묶음. 고른 것이 없어도 버릴 수 있다(장부의 "버림") */
+    /** [스웜 버리기] — 고른 폴더가 없어도 버리고 Git 복구 ref 를 정리한다. */
     discard?: boolean;
   } = $props();
 
@@ -65,7 +65,7 @@
 
   const groups = $derived(clean ? cleanupGroups(clean.worktrees) : []);
   // 읽기 전에는 지난번 고름이 남아 있을 수 있다 — 재료가 선 뒤에만 센다.
-  const picked = $derived(clean ? { worktrees: cleanWt, refs: cleanRefs, branches: cleanBranches } : { worktrees: [], refs: [], branches: false });
+  const picked = $derived(clean ? { worktrees: cleanWt, refs: cleanRefs, branches: cleanBranches, discard } : { worktrees: [], refs: [], branches: false });
   const count = $derived(cleanupCount(picked));
   const branchFate = $derived(clean ? cleanupBranchCounts(clean.worktrees, picked) : { gone: 0, kept: 0 });
   let tabPick = $state<string | null>(null);
@@ -102,6 +102,7 @@
       <h2 id="run-clean-title">{t(discard ? "orch.discard.title" : "orch.cleanup.title")}</h2>
       {#if album}<p class="album" data-cleanup-album>{album}</p>{/if}
       <p>{t(discard ? "orch.discard.lead" : "orch.cleanup.lead")}</p>
+      {#if discard || album !== null}<p data-cleanup-refs-auto>{t("orch.cleanup.refs.auto")}</p>{/if}
     </div>
 
     {#if !clean}
@@ -119,7 +120,7 @@
         {/if}
 
         {#if tab === "worktrees"}
-        <div class="panel" id="cleanup-worktrees" role="tabpanel" aria-labelledby="cleanup-worktrees-tab">
+        <div class="panel" id="cleanup-worktrees" role={clean.refs.length ? "tabpanel" : undefined} aria-labelledby={clean.refs.length ? "cleanup-worktrees-tab" : undefined}>
         {#if clean.worktrees.length === 0}
           <p class="small">{t("orch.cleanup.worktrees.empty")}</p>
         {:else}

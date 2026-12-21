@@ -40,7 +40,7 @@ export interface MergeResult {
   detail?: string;
   unchanged?: boolean;
   preview?: MergePreview;
-  /** 병합 뒤 정리(`cleanup` 을 켠 병합만) — `kept` = 지우지 못해 남은 작업 폴더 · 브랜치(사용 중 등) */
+  /** 작업 폴더 정리를 켠 병합만. `kept` 는 지우지 못한 작업 폴더 수다. 자동으로 정리하는 Git ref 는 세지 않는다. */
   cleanup?: { removed: number; kept: number; error?: string };
 }
 
@@ -209,5 +209,5 @@ export function mergeTimelineWhat(e: Pick<LogEntry, "action" | "target">, tr: Tr
 /** 병합 확인 창의 정리 줄 — 서버 `cleanup_after_merge` 의 대상과 같다(통합된 작업 폴더 · 그 작업 브랜치). 잠겨 못 지운 것은 답의 `kept` */
 export function mergeCleanupCounts(c: Pick<CleanupPreview, "worktrees">): { wt: number; br: number } {
   const rows = c.worktrees.filter((w) => w.integrated && w.exists);
-  return { wt: rows.length, br: rows.filter((w) => !!w.branch).length };
+  return { wt: rows.length, br: rows.filter((w) => !!w.branch && w.branchDeletes !== false).length };
 }

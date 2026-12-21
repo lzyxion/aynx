@@ -59,11 +59,15 @@ fn clean_merge_makes_a_no_ff_commit_runs_no_hooks_and_pushes_nothing() {
     let h = harness("merge-clean");
     let run = done_album(&h);
     let before = main_tip(&h);
-    // 원격이 있어도 push 하지 않는다.
+    // 전송용 셸 없이 시험 저장소의 객체만 빌린다. 원격과 추적 ref 는 따로 두고 병합 뒤 두 곳 모두 그대로인지 본다.
     let bare = h.root.join("origin.git");
     git(&h.root, &["init", "-q", "--bare", &bare.to_string_lossy()]);
+    let objects = h.repo.join(".git/objects").to_string_lossy().replace('\\', "/");
+    std::fs::write(bare.join("objects/info/alternates"), format!("{objects}\n")).unwrap();
+    git(&bare, &["update-ref", "refs/heads/main", &before]);
     git(&h.repo, &["remote", "add", "origin", &bare.to_string_lossy()]);
-    git(&h.repo, &["push", "-q", "origin", "main"]);
+    git(&h.repo, &["update-ref", "refs/remotes/origin/main", &before]);
+    assert_eq!(rev(&bare, "refs/heads/main").as_deref(), Some(before.as_str()));
     // 사용자 훅은 돌지 않는다(공용 실행기의 빈 훅 폴더).
     let marker = h.root.join("hook-ran");
     let hook = format!("#!/bin/sh\necho x > '{}'\n", marker.to_string_lossy().replace('\\', "/"));
@@ -109,32 +113,108 @@ fn worker_wt(h: &H, run: &str) -> String {
     run_of(&h.o, run).attempts.iter().find_map(|a| a.worktree.clone()).expect("작업자 worktree")
 }
 
-/// 병합 때 정리 — 통합된 작업 폴더 · 트랙 브랜치를 지우고 복구용 ref(보존 · 통합)는 남긴다.
+fn assert_only_guard(h: &H, run: &str, task: &str) {
+    let accepted = refs::accepted(&refs::new_base(run), task);
+    assert_eq!(run_refs(h, run), accepted);
+    let r = run_of(&h.o, run);
+    assert_eq!(rev(&h.repo, &accepted), Some(r.valid_artifact(task).unwrap().commit_oid.clone()));
+    assert!(r.integration.unwrap().work_ref_removed);
+}
+
+/// 병합 때 통합된 작업 폴더 · 트랙 브랜치부터 지우고 복구용 ref 를 회수한다.
 #[test]
 #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
-fn merge_with_cleanup_removes_integrated_worktrees_and_keeps_recovery_refs() {
+fn merge_with_cleanup_removes_integrated_worktrees_branches_then_refs() {
     let _g = super::tests_stage4::serial();
     let h = harness("merge-cleanup");
     let run = done_album(&h);
     let wt = worker_wt(&h, &run);
     assert!(std::path::Path::new(&wt).is_dir());
-    let head = run_of(&h.o, &run).integration.unwrap().exported_head.unwrap();
+    let i = run_of(&h.o, &run).integration.unwrap();
+    let head = i.exported_head.unwrap();
+    let base = refs::new_base(&run);
+    for name in [refs::diverged(&base, 1), refs::candidate(&base, "job-x"), refs::conflict(&base, "task-x"), refs::accepted(&base, "task-gone")] {
+        git(&h.repo, &["update-ref", &name, &head]);
+    }
+    // Run 아래 별칭만 지워야 한다. 심볼릭 ref 의 대상은 범위 밖이다.
+    git(&h.repo, &["symbolic-ref", &format!("{}alias", base.as_str()), &format!("refs/heads/{}", i.export_branch)]);
+    let other = refs::int("run-1111222233334444");
+    git(&h.repo, &["update-ref", &other, &head]);
     let v = h.o.merge_album_with(&run, &head, "main", true).unwrap();
     assert_eq!(v["merged"], true, "{v}");
     assert_eq!(v["cleanup"], json!({ "removed": 1, "kept": 0 }), "{v}");
     assert!(!std::path::Path::new(&wt).exists());
     assert_eq!(rev(&h.repo, "refs/heads/a"), None, "트랙 브랜치도 지운다");
-    assert!(rev(&h.repo, &refs::int(&run)).is_some(), "통합 ref 는 남긴다");
-    let task = run_of(&h.o, &run).tasks[0].id.clone();
-    assert!(rev(&h.repo, &refs::accepted(&refs::new_base(&run), &task)).is_some(), "보존 ref 는 남긴다");
+    assert_no_run_refs(&h, &run);
+    assert_eq!(rev(&h.repo, &other), Some(head.clone()), "다른 Run 의 ref 는 범위 밖이다");
+    h.o.flush_saves();
+    let (o2, _rx) = orch_at(&h.data, &h.side);
+    let saved = run_of(&o2, &run);
+    let i = saved.integration.unwrap();
+    assert!(i.work_ref_removed);
+    assert_eq!(i.expected_head, head);
+    assert!(!saved.jobs.is_empty());
+    o2.recover_jobs();
+    assert!(run_of(&o2, &run).hold.is_none());
     assert_eq!(actions(&h, &run, "run_cleaned").len(), 1);
     assert_eq!(actions(&h, &run, "worktree_removed").iter().map(|e| e.actor).collect::<Vec<_>>(), vec![Actor::Human], "사람의 [병합] 이 지운 것");
-    // 끄면 지금처럼 남긴다
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn merge_without_folder_cleanup_keeps_only_the_guard_until_manual_cleanup() {
+    let _g = super::tests_stage4::serial();
     let h2 = harness("merge-no-cleanup");
     let run2 = done_album(&h2);
     let v2 = merge(&h2, &run2);
     assert_eq!((v2["merged"].as_bool(), v2.get("cleanup")), (Some(true), None));
-    assert!(std::path::Path::new(&worker_wt(&h2, &run2)).is_dir());
+    let wt = worker_wt(&h2, &run2);
+    let task = run_of(&h2.o, &run2).tasks[0].id.clone();
+    assert_only_guard(&h2, &run2, &task);
+    assert_eq!(h2.o.settle_sweep(&run2), None, "남기기로 한 폴더는 재시도하지 않는다");
+    assert!(std::path::Path::new(&wt).is_dir());
+    assert!(rev(&h2.repo, "refs/heads/a").is_some());
+    let preview = h2.o.cleanup_preview(&run2).unwrap();
+    assert_eq!(preview["refs"][0]["blocker"], "worktree-left");
+    assert_eq!(preview["worktrees"][0]["branchDeletes"], true);
+    let v = h2.o.cleanup_run(&run2, &[wt], &[], true).unwrap();
+    assert_eq!(v["worktrees"][0]["branchDeleted"], true, "{v}");
+    assert_eq!(v["failed"], json!([]));
+    assert_no_run_refs(&h2, &run2);
+    assert_eq!(rev(&h2.repo, "refs/heads/a"), None);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn merge_without_worktrees_reclaims_refs_and_retries_only_the_locked_ref() {
+    let _g = super::tests_stage4::serial();
+    let h = harness("merge-refs-only");
+    let run = done_album(&h);
+    let task = run_of(&h.o, &run).tasks[0].id.clone();
+    let v = h.o.cleanup_run(&run, &[worker_wt(&h, &run)], &[], true).unwrap();
+    assert_eq!(v["worktrees"][0]["branchDeleted"], true, "{v}");
+    assert!(run_refs(&h, &run).contains(&refs::accepted(&refs::new_base(&run), &task)));
+    let lock = h.repo.join(".git").join(format!("{}.lock", refs::int(&run)));
+    std::fs::write(&lock, "").unwrap();
+    let merged = merge(&h, &run);
+    assert_eq!(merged["merged"], true, "{merged}");
+    assert_eq!(run_refs(&h, &run), refs::int(&run), "잠긴 ref 만 남긴다");
+    assert!(!run_of(&h.o, &run).integration.unwrap().work_ref_removed);
+    h.o.cleanup_tick();
+    {
+        let mut g = h.o.lock();
+        let st = &mut g.runs.get_mut(&run).unwrap().settle;
+        assert_eq!(st.tries, 1);
+        st.next_at = 0;
+    }
+    std::fs::remove_file(lock).unwrap();
+    h.o.cleanup_tick();
+    assert_no_run_refs(&h, &run);
+    assert_eq!(h.o.lock().runs[&run].settle.tries, u32::MAX);
+    let count = actions(&h, &run, "run_cleaned").len();
+    assert_eq!(h.o.settle_sweep(&run), None);
+    h.o.cleanup_tick();
+    assert_eq!(actions(&h, &run, "run_cleaned").len(), count, "아무것도 없으면 사건도 없다");
 }
 
 /// 병합 성공과 폴더 지우기는 따로 판정한다 — 파일이 잠겨 지우지 못해도 병합은 성공이고 남은 수를 싣는다.
@@ -153,6 +233,8 @@ fn merge_cleanup_failure_keeps_the_merge() {
     assert_eq!(v["merged"], true, "{v}");
     assert_eq!((v["cleanup"]["removed"].as_u64(), v["cleanup"]["kept"].as_u64()), (Some(0), Some(1)), "{v}");
     assert!(run_of(&h.o, &run).merge.unwrap().merged.is_some(), "병합 기록은 그대로");
+    let task = run_of(&h.o, &run).tasks[0].id.clone();
+    assert_only_guard(&h, &run, &task);
     // 잠긴 채로 자동 정리 — server.log 에 앨범마다 한 줄(수 · 까닭 코드 · 다음 차례만)
     h.o.cleanup_tick();
     let short: String = run.chars().take(12).collect();
@@ -167,16 +249,15 @@ fn merge_cleanup_failure_keeps_the_merge() {
     h.o.lock().runs.get_mut(&run).unwrap().settle = super::cleanup::SettleSweep::default();
     drop(held);
     assert!(std::path::Path::new(&wt).join("a.txt").exists());
-    // 잠김이 풀리면 서버의 자동 정리가 다시 본다 — 기본 고름 그대로 · 복구 ref 는 남긴다
+    // 잠김이 풀리면 서버의 자동 정리가 폴더 · 브랜치를 지운 뒤 마지막 보존 ref 도 회수한다.
     h.o.cleanup_tick();
     assert!(!std::path::Path::new(&wt).exists(), "남은 폴더는 자동 정리가 지운다");
-    assert_eq!(lines().last().map(String::as_str), Some(format!("[orch] auto-cleanup {short} · removed 1 · kept 0").as_str()));
+    assert_eq!(lines().last().map(String::as_str), Some(format!("[orch] auto-cleanup {short} · removed 1 · kept 0 · refs removed 1 · failed 0").as_str()));
     // 장부의 지운 사람 — 서버 자동 정리는 server(2026-12-14 실기 7: human 으로 적혔다)
     let removed = actions(&h, &run, "worktree_removed");
     assert_eq!(removed.iter().map(|e| e.actor).collect::<Vec<_>>(), vec![Actor::Server], "{removed:?}");
-    let task = run_of(&h.o, &run).tasks[0].id.clone();
-    assert!(rev(&h.repo, &refs::accepted(&refs::new_base(&run), &task)).is_some(), "보존 ref 는 남긴다");
-    assert!(rev(&h.repo, &refs::int(&run)).is_some(), "통합 ref 는 남긴다");
+    assert_no_run_refs(&h, &run);
+    assert_eq!(rev(&h.repo, "refs/heads/a"), None);
     let cleaned = actions(&h, &run, "run_cleaned").len();
     h.o.cleanup_tick();
     assert_eq!(actions(&h, &run, "run_cleaned").len(), cleaned, "지울 것이 없으면 장부에 적지 않는다");
@@ -190,8 +271,11 @@ fn locked_folder_stays_registered_until_the_next_sweep() {
     use std::os::windows::fs::OpenOptionsExt;
     let _g = super::tests_stage4::serial();
     let h = harness("merge-cleanup-locked-old");
-    let run = done_album(&h);
+    let (run, c) = album(&h, None);
     let wt = worker_wt(&h, &run);
+    let task = run_of(&h.o, &run).tasks[0].id.clone();
+    one_integrated(&h, &run, &c, "b");
+    h.o.complete_run(&run).unwrap();
     let file = std::path::Path::new(&wt).join("a.txt");
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(old).unwrap();
@@ -201,7 +285,9 @@ fn locked_folder_stays_registered_until_the_next_sweep() {
     assert_eq!(git(std::path::Path::new(&wt), &["status", "--porcelain"]), "", "잠겨 있어도 깨끗해 보인다");
     let head = run_of(&h.o, &run).integration.unwrap().exported_head.unwrap();
     let v = h.o.merge_album_with(&run, &head, "main", true).unwrap();
-    assert_eq!((v["cleanup"]["removed"].as_u64(), v["cleanup"]["kept"].as_u64()), (Some(0), Some(1)), "{v}");
+    assert_eq!((v["cleanup"]["removed"].as_u64(), v["cleanup"]["kept"].as_u64()), (Some(1), Some(1)), "{v}");
+    assert_eq!(rev(&h.repo, "refs/heads/b"), None);
+    assert_only_guard(&h, &run, &task);
     h.o.cleanup_tick();
     let listed = || git(&h.repo, &["worktree", "list", "--porcelain"]).contains("branch refs/heads/a");
     assert!(listed(), "등록이 남아야 다시 지울 수 있다");
@@ -217,9 +303,10 @@ fn locked_folder_stays_registered_until_the_next_sweep() {
     assert!(!std::path::Path::new(&wt).exists(), "잠금이 풀린 뒤의 차례가 지운다");
     assert!(!listed());
     assert_eq!(rev(&h.repo, "refs/heads/a"), None, "트랙 브랜치도 지운다");
+    assert_no_run_refs(&h, &run);
 }
 
-/// 자동 정리는 병합했거나 버린 앨범만 — 병합하지 않은 앨범 · 사람이 정리를 끄고 병합한 앨범은 서버가 시작할 때도 건드리지 않는다.
+/// 끝나기만 한 Run 의 복구 ref 는 남고, 병합할 때 남기기로 한 폴더는 서버가 시작할 때도 건드리지 않는다.
 #[test]
 #[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
 fn settle_sweep_never_touches_unmerged_or_kept_albums() {
@@ -228,6 +315,8 @@ fn settle_sweep_never_touches_unmerged_or_kept_albums() {
     let h = harness("settle-scope");
     let done = done_album(&h);
     let done_wt = worker_wt(&h, &done);
+    let before = run_refs(&h, &done);
+    assert!(before.contains("/int") && before.contains("/accepted/") && before.contains("/done/"));
     // 사람이 "지우기" 를 끄고 병합한 앨범(worktree 이름이 겹치지 않게 저장소를 따로 둔다)
     let h2 = harness("settle-kept");
     let kept = done_album(&h2);
@@ -235,6 +324,15 @@ fn settle_sweep_never_touches_unmerged_or_kept_albums() {
     let v = merge(&h2, &kept);
     assert_eq!(v["merged"], true, "{v}");
     assert!(run_of(&h2.o, &kept).auto_cleanup_off, "Run 에 그 선택을 적는다");
+    let mut r = run_of(&h2.o, &kept);
+    assert!(super::cleanup::settle_due(&r), "폴더를 남겨도 ref 는 정리한다");
+    for state in [RunState::Running, RunState::Paused, RunState::Stopping] {
+        r.state = state;
+        assert!(!super::cleanup::settle_due(&r), "진행 중인 Run 은 정리하지 않는다");
+    }
+    r.state = RunState::Done;
+    r.integration.as_mut().unwrap().expected_head = "a".repeat(40);
+    assert!(!super::cleanup::settle_due(&r), "지난 병합 뒤에 새 결과가 있으면 정리하지 않는다");
     for x in [&h, &h2] {
         x.o.cleanup_tick();
         x.o.flush_saves();
@@ -247,6 +345,8 @@ fn settle_sweep_never_touches_unmerged_or_kept_albums() {
     assert!(std::path::Path::new(&done_wt).is_dir(), "병합하지 않은 앨범은 절대 대상이 아니다");
     assert!(std::path::Path::new(&kept_wt).is_dir(), "정리를 끄고 병합한 앨범은 남긴다");
     assert!(o2.lock().runs[&kept].run.auto_cleanup_off, "영속 칸");
+    assert_eq!(run_refs(&h, &done), before);
+    assert_only_guard(&h2, &kept, &run_of(&h2.o, &kept).tasks[0].id);
 }
 
 /// 버린 앨범 — 사람이 버리기 창에서 기본 고름(통합된 폴더)을 뺐으면 자동 정리도 건너뛴다.
@@ -262,6 +362,18 @@ fn settle_sweep_respects_folders_left_out_of_discard() {
     assert!(r.discarded_at.is_some() && r.auto_cleanup_off, "고르지 않은 통합된 폴더");
     h.o.cleanup_tick();
     assert!(std::path::Path::new(&wt).is_dir(), "사람이 고르지 않은 폴더는 자동으로 지우지 않는다");
+    assert_only_guard(&h, &run, &r.tasks[0].id);
+    // 첫 자동 정리가 끝나고 나서 사람이 폴더를 지웠는데 마지막 ref 가 잠겨 있다.
+    assert_eq!(h.o.lock().runs[&run].settle.tries, u32::MAX);
+    let guard = refs::accepted(&refs::new_base(&run), &r.tasks[0].id);
+    let lock = h.repo.join(".git").join(format!("{guard}.lock"));
+    std::fs::write(&lock, "").unwrap();
+    let v = h.o.cleanup_run(&run, &[wt], &[], true).unwrap();
+    assert_eq!(v["worktrees"][0]["branchDeleted"], true, "{v}");
+    assert_eq!(v["failed"][0]["ref"], guard);
+    std::fs::remove_file(lock).unwrap();
+    h.o.cleanup_tick();
+    assert_no_run_refs(&h, &run);
     // 통합되지 않은 폴더는 원래 기본 고름 밖이다 — 버린 앨범이어도 자동 정리가 지우지 않는다
     let (run2, c2) = start(&h, None, &[]);
     let t = create_task(&h.o, &c2, "open");
@@ -272,6 +384,7 @@ fn settle_sweep_respects_folders_left_out_of_discard() {
     assert!(!run_of(&h.o, &run2).auto_cleanup_off, "기본 고름을 뺀 것이 아니다");
     h.o.cleanup_tick();
     assert!(std::path::Path::new(&open).is_dir());
+    assert_no_run_refs(&h, &run2);
 }
 
 #[test]
@@ -385,6 +498,7 @@ fn export_first_merge_exports_then_merges_and_keeps_the_export_when_refused() {
     assert_eq!(rev(&h.repo, "main^2").unwrap(), head);
     assert_eq!(actions(&h, &run, "integration_exported").len(), 1);
     assert_eq!(run_of(&h.o, &run).state, RunState::Stopped);
+    assert_only_guard(&h, &run, &run_of(&h.o, &run).tasks[0].id);
     // 한 번에 — 내보내고 병합하고 정리까지.
     let h2 = harness("merge-export-first-once");
     let (run2, _c) = album(&h2, None);
@@ -394,6 +508,7 @@ fn export_first_merge_exports_then_merges_and_keeps_the_export_when_refused() {
     assert_eq!((v["merged"].as_bool(), v["cleanup"]["kept"].as_u64()), (Some(true), Some(0)), "{v}");
     assert_eq!(run_of(&h2.o, &run2).integration.unwrap().exported_head.as_deref(), Some(head2.as_str()));
     assert_eq!(rev(&h2.repo, "main^2").unwrap(), head2);
+    assert_no_run_refs(&h2, &run2);
 }
 
 #[test]
@@ -439,11 +554,18 @@ fn already_contained_reads_as_merged_without_a_ledger_line() {
     let tip = main_tip(&h);
     assert_eq!(h.o.merge_preview(&run).unwrap()["state"], "merged");
     assert_eq!(h.o.run_detail_fresh(&run).unwrap()["mergedOutside"], true);
+    let before = run_refs(&h, &run);
+    assert_eq!(h.o.settle_sweep(&run), None, "미리 보기만으로는 정리하지 않는다");
+    assert!(before.contains("/int") && before.contains("/done/"));
     let v = merge(&h, &run);
     assert_eq!((v["merged"].as_bool(), v["already"].as_bool()), (Some(true), Some(true)));
     assert_eq!(main_tip(&h), tip);
     assert!(run_of(&h.o, &run).merge.is_none(), "앱이 한 병합이 아니다");
     assert!(actions(&h, &run, "integration_merged").is_empty());
+    assert_only_guard(&h, &run, &run_of(&h.o, &run).tasks[0].id);
+    assert_eq!(h.o.merge_album_with(&run, &head(&h.o, &run), "main", true).unwrap()["already"], true);
+    assert_no_run_refs(&h, &run);
+    assert_eq!(rev(&h.repo, "refs/heads/a"), None);
 }
 
 #[test]
@@ -534,6 +656,8 @@ fn auto_merge_merges_once_after_complete_when_every_condition_holds() {
     // 자동 병합도 확인 창의 정리 기본값(켬)
     assert_eq!(v["autoMerge"]["cleanup"], json!({ "removed": 1, "kept": 0 }), "{v}");
     assert_eq!(v["workerWorktrees"], "removedAfterMerge");
+    assert_no_run_refs(&h, &run);
+    assert_eq!(rev(&h.repo, "refs/heads/a"), None);
     let tip = main_tip(&h);
     assert_ne!(tip, before);
     assert_eq!(v["autoMerge"]["commit"], tip.as_str());
@@ -561,6 +685,7 @@ fn auto_merge_off_does_nothing() {
 
 /// 멈춤 공통 — 병합 없음 · 까닭이 Run 칸 · 장부 · 사람 알림에 · 재시도 없음.
 fn assert_stopped(h: &H, run: &str, before: &str, v: &Value, word: &str) {
+    assert!(rev(&h.repo, &refs::int(run)).is_some(), "병합이 막히면 복구 ref 도 남는다");
     assert_eq!((v["autoMerge"]["merged"].as_bool(), v["autoMerge"]["reason"].as_str()), (Some(false), Some(word)), "{v}");
     assert_eq!(main_tip(h), before, "병합하지 않는다");
     assert_eq!(run_of(&h.o, run).merge.unwrap().stopped.unwrap().reason, word);

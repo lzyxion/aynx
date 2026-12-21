@@ -403,11 +403,12 @@ await send('Emulation.clearDeviceMetricsOverride'); await sleep(200);
   check(previewed === 'r1', `leftover: unmerged and running albums are never previewed (${previewed})`);
   const cp = await ev(`(() => { const d = document.querySelector('[data-run-cleanup]'); if (!d) return null; return JSON.stringify({ groups: [...d.querySelectorAll('[data-cleanup-group]')].map((g) => g.dataset.cleanupGroup), wts: [...d.querySelectorAll('li[data-cleanup-wt]')].map((l) => l.dataset.cleanupWt), album: d.querySelector('[data-cleanup-album]')?.textContent.trim() ?? null }); })()`).then((v) => (v ? JSON.parse(v) : null));
   console.log('leftover dialog', JSON.stringify(cp));
-  check(cp && !cp.groups.includes('review') && !cp.wts.includes('C:/wt/review') && cp.wts.length === 2 && cp.album === 'Login fix', `leftover: dialog has only the merged album's default folders (${JSON.stringify(cp)})`);
+  check(cp && cp.groups.includes('review') && cp.wts.includes('C:/wt/review') && cp.wts.length === 3 && cp.album === 'Login fix', `leftover: dialog also lists the unintegrated folder for review (${JSON.stringify(cp)})`);
+  check(await ev(`!document.querySelector('[data-cleanup-group="review"] input').checked && !!document.querySelector('[data-cleanup-refs-auto]') && !document.querySelector('[data-run-cleanup] [role="tablist"]')`), 'leftover: review unchecked, automatic ref cleanup explained without a ref tab');
   await shot('leftover-cleanup-dialog.png');
   await ev(`document.querySelector('[data-run-cleanup] [data-cleanup-ok]').click()`); await sleep(500);
   const cleaned = await ev(`JSON.stringify((window.__cleaned ?? []).map((c) => [c.runId, c.worktrees.length, c.refs.length]))`);
-  check(cleaned === JSON.stringify([['r1', 2, 1]]), `leftover: [clean] removes only the merged album's default folders and refs (${cleaned})`);
+  check(cleaned === JSON.stringify([['r1', 2, 0]]), `leftover: only the two selected folders are sent, no ref picks (${cleaned})`);
   // 지운 뒤 다시 부르면 남은 것이 없다 → 창 없이 토스트만
   await ev(`(() => { window.__runs = window.__runs.map((r) => (r.runId === 'r1' ? { ...r, worktreesLeft: 0 } : r)); return true; })()`);
   await ev(`(async () => (await ${keysMod}).runAction('album-leftover-cleanup'))()`); await sleep(600);

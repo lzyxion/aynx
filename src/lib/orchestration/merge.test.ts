@@ -181,6 +181,7 @@ describe("병합 확인 창의 정리 줄", () => {
     const row = (integrated: boolean, eligible: boolean, branch: string | null, exists = true) =>
       ({ path: "p", attemptId: "a", taskId: "t", taskTitle: "t", taskState: "accepted", exists, inUse: !eligible, integrated, eligible, defaultChecked: integrated && eligible, branch }) as const;
     expect(mergeCleanupCounts({ worktrees: [row(true, true, "a"), row(true, false, "b"), row(false, true, "c"), row(true, true, null), row(true, true, "d", false)] })).toEqual({ wt: 3, br: 2 });
+    expect(mergeCleanupCounts({ worktrees: [{ ...row(true, true, "kept"), branchDeletes: false }] })).toEqual({ wt: 1, br: 0 });
     expect(mergeCleanupCounts({ worktrees: [] })).toEqual({ wt: 0, br: 0 });
   });
 });

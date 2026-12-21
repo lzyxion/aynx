@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { conversationsInFolder } from "$lib/project-start";
 import { flatConversations, type AgentConversation, type ConversationList } from "$lib/agent-sessions";
-import { albumConvos, albumMarkOf, albumNameOfConv, type TileAlbumConvs } from "./convo-albums";
+import { albumConvos, albumMarkOf, albumNameOfConv, linkedRunsOfConv, swarmDeleteInfo, type TileAlbumConvs } from "./convo-albums";
 import type { RunSummary } from "./model/types";
 
 const REPO = "C:/work/auth";
@@ -140,5 +140,39 @@ describe("작업자 · 검토자 대화는 숨긴다", () => {
     const titled = { ...convo(W, "C:/other", "claude"), title: "[Aynx · worker att-1 · Task task-1]" };
     const out = albumConvos(list(titled), [run()], []);
     expect(flatConversations(out.list!).map((s) => s.id)).toEqual([W]);
+  });
+});
+
+describe("대화 삭제 시 연결된 스웜 판정", () => {
+  const W1 = "0199eeee-1111-4222-8333-444444444444";
+  const W2 = "0199ffff-1111-4222-8333-444444444444";
+
+  it("연결된 스웜이 없으면 차단 없음 · 워커 수 0", () => {
+    expect(linkedRunsOfConv(ORIGIN, [run()])).toEqual([]);
+    expect(swarmDeleteInfo(ORIGIN, [run()])).toEqual({ runs: [], blocker: null, workerCount: 0 });
+  });
+
+  it("진행 중 · 미정리 · 남은 작업 폴더 순서로 차단한다", () => {
+    expect(swarmDeleteInfo(P1, [run({ state: "running" })]).blocker).toBe("active");
+    expect(swarmDeleteInfo(P1, [run({ state: "paused" })]).blocker).toBe("active");
+    expect(swarmDeleteInfo(P1, [run({ state: "done", merged: false, discarded: false, worktreesLeft: 0 })]).blocker).toBe("unsettled");
+    expect(swarmDeleteInfo(P1, [run({ state: "stopped", merged: false, discarded: false, worktreesLeft: 0 })]).blocker).toBe("unsettled");
+    expect(swarmDeleteInfo(P1, [run({ state: "done", merged: true, worktreesLeft: 1 })]).blocker).toBe("worktrees");
+    expect(swarmDeleteInfo(P1, [run({ state: "stopped", discarded: true, worktreesLeft: 2 })]).blocker).toBe("worktrees");
+  });
+
+  it("병합 · 버림이 끝나고 작업 폴더가 없으면 삭제 허용 · 고유 워커 수를 센다", () => {
+    const merged = run({ runId: "r1", state: "done", merged: true, worktreesLeft: 0, chatConvs: [Q], workerConvs: [W1, W1.toUpperCase()] });
+    const discarded = run({ runId: "r2", state: "stopped", discarded: true, worktreesLeft: 0, chatConvs: [Q], workerConvs: [W1, W2] });
+    const info = swarmDeleteInfo(Q.toUpperCase(), [merged, discarded]);
+    expect(info.blocker).toBeNull();
+    expect(info.runs.map((r) => r.runId)).toEqual(["r1", "r2"]);
+    expect(info.workerCount).toBe(2);
+  });
+
+  it("두 스웜 중 하나라도 진행 중이면 차단 우선순위가 높다", () => {
+    const settled = run({ runId: "r1", state: "done", merged: true, worktreesLeft: 0, chatConvs: [Q] });
+    const live = run({ runId: "r2", state: "running", chatConvs: [Q] });
+    expect(swarmDeleteInfo(Q, [settled, live]).blocker).toBe("active");
   });
 });

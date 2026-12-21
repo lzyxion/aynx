@@ -5,7 +5,7 @@
  */
 import type { CleanupPreview, RunSummary } from "$lib/orchestration/model";
 
-/** 앨범이 끝났고 결과를 더 볼 일이 없다 — 앱이 병합했거나 사람이 [앨범 버리기]로 버렸다 */
+/** 스웜이 끝나고 병합이 확인됐거나 사람이 [스웜 버리기]로 버렸다. */
 export function settledAlbum(run: Pick<RunSummary, "state" | "merged" | "discarded">): boolean {
   const ended = run.state === "done" || run.state === "stopped" || run.state === "orphaned";
   return ended && (run.merged === true || run.discarded === true);
@@ -18,13 +18,13 @@ export function cleanupCandidates(runs: readonly RunSummary[]): RunSummary[] {
 
 /**
  * 디스크에 남은 폴더만 남긴다(이미 지운 줄은 뺀다). 고를 수 없는 줄(사용 중 · 고친 것 있음 …)은 까닭을 보이게 남긴다.
- * ref 는 기본으로 고르는 서버 임시 기록만 — 복구용 기록은 이 창에서 지우지 않는다.
+ * 버리기 · 남은 폴더 정리 모두 브랜치를 확인한 뒤 서버가 ref 를 회수한다. 선택 탭과 지울 개수에는 넣지 않는다.
  */
 export function settledPreview(p: CleanupPreview): CleanupPreview {
   return {
     ...p,
     worktrees: p.worktrees.filter((w) => w.exists),
-    refs: p.refs.filter((r) => r.eligible && r.defaultChecked),
+    refs: [],
   };
 }
 
@@ -43,24 +43,24 @@ export function cleanupAlbums(rows: readonly { run: RunSummary; preview: Cleanup
       const discarded = run.discarded === true && run.merged !== true;
       return { runId: run.runId, name: run.name, repo: run.repo, preview: settledPreview(preview), discarded };
     })
-    .filter((a) => pickable(a).worktrees > 0 || pickable(a).refs > 0);
+    .filter((a) => pickable(a) > 0);
 }
 
 /** 정리 창의 기본 고름 — 통합된 폴더만. 버린 앨범은 고를 수 있는 작업 폴더 전부(버리기 창에서 사람이 본 묶음) */
 export function cleanupAlbumDefaults(a: CleanupAlbum): { worktrees: string[]; refs: string[] } {
   return {
     worktrees: a.preview.worktrees.filter((w) => w.eligible && (w.defaultChecked || a.discarded)).map((w) => w.path),
-    refs: a.preview.refs.filter((r) => r.eligible && r.defaultChecked).map((r) => r.name),
+    refs: [],
   };
 }
 
 /** 사람이 고를 수 있는 수 — 기본 꺼짐(통합 안 됨) 줄도 센다 */
-function pickable(a: CleanupAlbum): { worktrees: number; refs: number } {
-  return { worktrees: a.preview.worktrees.filter((w) => w.eligible).length, refs: a.preview.refs.length };
+function pickable(a: CleanupAlbum): number {
+  return a.preview.worktrees.filter((w) => w.eligible).length;
 }
 
 /** 고를 수 있는 작업 폴더 수 · 앨범 수 — 앨범이 없으면 `null`("남은 작업 폴더가 없습니다") */
 export function cleanupLine(albums: readonly CleanupAlbum[]): { worktrees: number; albums: number } | null {
   if (albums.length === 0) return null;
-  return { worktrees: albums.reduce((n, a) => n + pickable(a).worktrees, 0), albums: albums.length };
+  return { worktrees: albums.reduce((n, a) => n + pickable(a), 0), albums: albums.length };
 }

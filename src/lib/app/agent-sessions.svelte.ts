@@ -53,6 +53,8 @@ import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
 import { aiDisplayName } from "$lib/pane-icons";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { hasReason, stripReason } from "$lib/error-reason";
+import { swarmDeleteInfo } from "$lib/orchestration/convo-albums";
+import { runSummaries } from "$lib/app/orch-pulse.svelte.js";
 import { settings } from "$lib/settings.svelte.js";
 import { launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
 import { conversationTarget, type ConversationTarget } from "$lib/project-start";
@@ -231,6 +233,17 @@ export function deleteBlockedReason(
     case "forks":
       return t("board.convo.delete.blocked.forks", { n: forks });
     default:
+      break;
+  }
+  const swarm = swarmDeleteInfo(s.id, runSummaries());
+  switch (swarm.blocker) {
+    case "active":
+      return t("board.convo.delete.blocked.swarmActive");
+    case "unsettled":
+      return t("board.convo.delete.blocked.swarmUnsettled");
+    case "worktrees":
+      return t("board.convo.delete.blocked.swarmWorktrees");
+    default:
       return null;
   }
 }
@@ -249,14 +262,21 @@ export function renameBlockedReason(
   }
 }
 
-/** 그 CLI 의 기록에서 영구히 지운다 — 줄은 다시 읽기가 끝날 때까지 제자리에서 흐리다(칸이 뛰지 않게) */
+/** 그 CLI 의 기록에서 영구히 지운다 — 연결된 종결 스웜 기록과 워커 대화도 함께 지우며, 줄은 다시 읽기가 끝날 때까지 제자리에서 흐리다(칸이 뛰지 않게) */
 export async function deleteConversation(s: AgentConversation): Promise<void> {
   const key = convKey(s);
   if (deleting.has(key)) return;
   const agent = aiDisplayName(s.agent) ?? s.agent;
+  const swarm = swarmDeleteInfo(s.id, runSummaries());
+  const prompt =
+    swarm.runs.length === 0
+      ? t("board.convo.delete.confirm", { title: s.title, agent })
+      : swarm.workerCount > 0
+        ? t("board.convo.delete.confirmSwarmWorkers", { title: s.title, agent, workers: swarm.workerCount })
+        : t("board.convo.delete.confirmSwarm", { title: s.title, agent });
   let go = false;
   try {
-    go = await askConfirm(t("board.convo.delete.confirm", { title: s.title, agent }), {
+    go = await askConfirm(prompt, {
       title: t("board.convo.delete.title"),
       kind: "warning",
       okLabel: t("board.convo.delete.ok"),

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::ai_proxy::call;
 use super::client;
-use super::ipc::frame::{ALBUM_ARCHIVE_PROTOCOL, ALBUM_BOARD_PROTOCOL, ALBUM_MERGE_PROTOCOL};
+use super::ipc::frame::{ALBUM_ARCHIVE_PROTOCOL, ALBUM_BOARD_PROTOCOL, ALBUM_DELETE_PROTOCOL, ALBUM_MERGE_PROTOCOL};
 use super::ipc::Grade;
 use super::ssh_proxy::lang;
 
@@ -372,4 +372,25 @@ pub async fn orchestration_restore(run_id: String) -> Result<Value, String> {
 pub async fn orchestration_delete_archived(run_id: String) -> Result<Value, String> {
     archive_gate()?;
     ocall(Grade::Write, "orchestration_delete_archived", json!({ "runId": run_id })).await
+}
+
+/// 대화 삭제 연쇄 전용(Tauri 명령 아님 — `agent_sessions::delete` 만 부른다). 판 70 미만 서버면 `Ok(None)`.
+pub(crate) async fn delete_targets_for_conv(conv_id: &str) -> Result<Option<Value>, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < ALBUM_DELETE_PROTOCOL) {
+        return Ok(None);
+    }
+    ocall(Grade::Read, "orchestration_delete_targets", json!({ "convId": conv_id }))
+        .await
+        .map(Some)
+}
+
+/// 대화 삭제 연쇄 전용(Tauri 명령 아님 — 워커 · 숨겨진 대화 · 본 대화를 모두 지운 뒤에만 부른다).
+pub(crate) async fn delete_settled_run(run_id: &str) -> Result<Value, String> {
+    if client::negotiated_protocol().is_some_and(|p| p < ALBUM_DELETE_PROTOCOL) {
+        return Err(crate::errors::with_reason(
+            crate::errors::SERVER_OUTDATED,
+            crate::i18n::tr!(ko: "세션 서버를 다시 시작해야 쓸 수 있습니다", en: "Restart the session server to use this"),
+        ));
+    }
+    ocall(Grade::Write, "orchestration_delete_run", json!({ "runId": run_id })).await
 }

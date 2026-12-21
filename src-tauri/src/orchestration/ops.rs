@@ -30,6 +30,8 @@ pub(crate) fn is_op(op: &str) -> bool {
             | "orchestration_archive_list"
             | "orchestration_restore"
             | "orchestration_delete_archived"
+            | "orchestration_delete_targets"
+            | "orchestration_delete_run"
             | "orchestration_stop_worker"
             | "orchestration_wt_remove"
             | "orchestration_review_task"
@@ -118,6 +120,12 @@ struct NoticeAckBody {
 #[serde(rename_all = "camelCase")]
 struct RunIdBody {
     run_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConvIdBody {
+    conv_id: String,
 }
 
 /// `detail` = 작업자 상세가 열린 Attempt — 그 칸에만 작업 중 파일 목록을 더 싣는다.
@@ -466,6 +474,14 @@ pub(crate) fn handle(op: &str, b: Value, orch: &Orchestration) -> Result<Value, 
         "orchestration_delete_archived" => {
             let a: RunIdBody = body(b)?;
             orch.delete_archived(&a.run_id).map_err(fail)
+        }
+        "orchestration_delete_targets" => {
+            let a: ConvIdBody = body(b)?;
+            Ok(orch.delete_targets_for_conv(&a.conv_id))
+        }
+        "orchestration_delete_run" => {
+            let a: RunIdBody = body(b)?;
+            orch.delete_settled_run(&a.run_id).map_err(fail)
         }
         "orchestration_stop_worker" => {
             let a: AttemptBody = body(b)?;

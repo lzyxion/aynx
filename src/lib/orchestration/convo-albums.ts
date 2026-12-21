@@ -137,3 +137,45 @@ export function albumNameOfConv(conv: string | null, runs: readonly Pick<RunSumm
   const r = runs.find((x) => [...(x.producerConvs ?? []), ...(x.chatConvs ?? [])].some((c) => lower(c) === want));
   return r?.name?.trim() || null;
 }
+
+export type SwarmDeleteBlocker = "active" | "unsettled" | "worktrees";
+
+export interface SwarmDeleteInfo {
+  runs: Summary[];
+  blocker: SwarmDeleteBlocker | null;
+  /** 함께 삭제될 고유 워커 · 검토자 대화 수 */
+  workerCount: number;
+}
+
+/** 이 대화 id 에 연결된 모든 스웜(`producerConvs` · `chatConvs`). */
+export function linkedRunsOfConv(conv: string, runs: readonly Summary[]): Summary[] {
+  const want = lower(conv);
+  return runs.filter((r) => [...(r.producerConvs ?? []), ...(r.chatConvs ?? [])].some((c) => lower(c) === want));
+}
+
+/**
+ * 지난 대화 삭제 시 연결된 스웜의 삭제 가능 여부와 함께 지워질 워커 대화 수.
+ * 실제 삭제 직전 서버(`orchestration_delete_targets`)도 같은 조건을 다시 판정한다.
+ */
+export function swarmDeleteInfo(conv: string, runs: readonly Summary[]): SwarmDeleteInfo {
+  const linked = linkedRunsOfConv(conv, runs);
+  if (linked.length === 0) return { runs: [], blocker: null, workerCount: 0 };
+  let blocker: SwarmDeleteBlocker | null = null;
+  const workers = new Set<string>();
+  const self = lower(conv);
+  for (const r of linked) {
+    const state = shownRunState(r.state, r.previousState ?? null);
+    if (state === "running" || state === "paused" || state === "stopping") {
+      blocker = "active";
+    } else if (blocker !== "active" && !r.merged && !r.discarded) {
+      blocker = "unsettled";
+    } else if (blocker === null && (r.worktreesLeft ?? 0) > 0) {
+      blocker = "worktrees";
+    }
+    for (const w of r.workerConvs ?? []) {
+      const id = lower(w);
+      if (id && id !== self) workers.add(id);
+    }
+  }
+  return { runs: linked, blocker, workerCount: workers.size };
+}

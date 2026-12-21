@@ -664,7 +664,7 @@ export interface CleanupRefRow {
   kind: string;
   oid: string;
   eligible: boolean;
-  /** `not-exported` · `export-behind`(통합 ref 는 내보낸 브랜치가 품을 때만) */
+  /** 병합 · 버리기 전에는 `not-exported` · `export-behind`, 뒤에는 브랜치 확인용 `worktree-left` */
   blocker?: string | null;
   defaultChecked: boolean;
 }

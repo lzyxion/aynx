@@ -50,14 +50,26 @@ describe("남은 스웜 작업 폴더 정리(명령 팔레트)", () => {
     expect(cleanupCandidates(rows).map((r) => r.runId)).toEqual(["a"]);
   });
 
-  it("통합 안 됨(기본 꺼짐) 줄 · 막힌 줄은 남고 이미 지운 폴더 줄은 빠진다 · ref 는 기본 고름만", () => {
+  it("통합 안 됨(기본 꺼짐) · 막힌 폴더는 남기고, 사라진 폴더와 자동으로 정리할 ref 는 고름에서 뺀다", () => {
     const gone = { ...wt("gone", false, false), exists: false, blocker: "missing" };
     const p = settledPreview(preview([wt("safe", true, true), wt("review", true, false), wt("blocked", false, false), gone], [
       { name: "refs/aynx/orch/x/int", kind: "int", oid: "1", eligible: true, defaultChecked: true },
-      { name: "refs/aynx/orch/x/c", kind: "candidate", oid: "2", eligible: true, defaultChecked: false },
+      { name: "refs/aynx/orch/x/candidate/j", kind: "candidate", oid: "2", eligible: true, defaultChecked: true },
+      { name: "refs/aynx/orch/x/accepted/t", kind: "accepted", oid: "3", eligible: false, defaultChecked: false, blocker: "worktree-left" },
     ]));
     expect(p.worktrees.map((w) => w.path)).toEqual(["safe", "review", "blocked"]);
-    expect(p.refs.map((r) => r.kind)).toEqual(["int"]);
+    expect(p.refs).toEqual([]);
+  });
+
+  it("ref 만 남으면 정리 창을 열지 않고, 폴더가 있어도 ref 는 제출하거나 개수에 넣지 않는다", () => {
+    const refs = [{ name: "refs/aynx/orch/x/int", kind: "int", oid: "1", eligible: true, defaultChecked: true }];
+    const rows = cleanupAlbums([
+      { run: run({ runId: "zero" }), preview: preview([], refs) },
+      { run: run({ runId: "busy" }), preview: preview([wt("busy", false, false)], refs) },
+      { run: run({ runId: "one" }), preview: preview([wt("one", true, true)], refs) },
+    ]);
+    expect(cleanupLine(rows)).toEqual({ worktrees: 1, albums: 1 });
+    expect(cleanupAlbumDefaults(rows[0])).toEqual({ worktrees: ["one"], refs: [] });
   });
 
   it("부분 병합에서 빠진 작업(실기 10) — 병합한 중단 스웜의 통합 안 된 폴더만 남아도 창에 서고, 기본은 꺼짐(사람이 골라야 지운다)", () => {

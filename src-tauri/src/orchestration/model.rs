@@ -1397,7 +1397,7 @@ pub(crate) struct Integration {
     pub expected_head: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exported_head: Option<String>,
-    /// 사람이 [정리]로 통합 ref 를 지웠다 — 그 뒤 통합 ref 부재는 기대한 상태다(거짓 `integration-diverged` 를 걸지 않게).
+    /// [정리] · 병합 · 버리기로 통합 ref 를 지웠다. 커밋 OID 는 장부에 남고 ref 부재는 기대한 상태다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub work_ref_removed: bool,
 }
@@ -1710,10 +1710,13 @@ pub(crate) struct Run {
     /// 앨범이 끝난 뒤 그 자리 채팅 타일이 새 id 로 이어 간 대화(agy 의 저장소 갈라 오기) — 지난 대화 목록 표시용. 권한이 아니고 MCP 에 싣지 않는다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chat_convs: Vec<String>,
-    /// 사람이 [앨범 버리기]로 끝낸 때 — 대화 줄 표식을 걷고 설정 정리 줄 대상이 된다. 권한이 아니다.
+    /// 사람이 [스웜 버리기]로 끝낸 때 — 대화 줄 표식을 걷고 남은 작업 폴더 정리 대상이 된다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discarded_at: Option<u64>,
-    /// 사람이 병합 창에서 "지우기" 를 끄고 병합했거나 버리기 창에서 기본으로 지울 작업 폴더를 뺐다 — 서버의 자동 정리가 이 앨범을 건너뛴다.
+    /// 병합 실행 때 이미 대상 브랜치에 있던 머리. 미리 보기만으로 정리를 시작하거나 앱의 병합으로 기록하지 않는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed_merge_head: Option<String>,
+    /// 병합 · 버리기에서 남기기로 한 작업 폴더는 자동으로 지우지 않는다. Git 복구 ref 정리는 별개다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_cleanup_off: bool,
     /// 예약한 깨움마다 한 줄(재시도 포함) — 앨범당 누적 상한([`super::wake::RUN_MAX`])이 곧 이 길이다 · 초기화 없음. 문장은 싣지 않고

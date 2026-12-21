@@ -195,3 +195,12 @@ pub(crate) fn unarchive(dir: &Path, run_id: &str) -> Result<(), String> {
 pub(crate) fn remove_archived(dir: &Path, run_id: &str) -> Result<(), String> {
     std::fs::remove_file(archive_dir(dir).join(file_name(run_id))).map_err(|e| e.to_string())
 }
+
+/// 종결된 Run 을 대화 삭제와 함께 영구히 지운다 — 파일이 이미 없으면 성공(멱등).
+pub(crate) fn remove_live(dir: &Path, run_id: &str) -> Result<(), String> {
+    match std::fs::remove_file(dir.join(file_name(run_id))) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}

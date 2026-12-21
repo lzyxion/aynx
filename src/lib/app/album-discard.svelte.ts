@@ -1,7 +1,8 @@
-// [앨범 버리기…] — 진행 칸 ⋯ 메뉴가 쓴다. 사람 Tauri 명령(`orchestration_stop` · `orchestration_cleanup` 의 `discard`)뿐이고 MCP 길은 없다.
+// [스웜 버리기…] — 진행 칸 ⋯ 메뉴가 쓴다. 사람 Tauri 명령(`orchestration_stop` · `orchestration_cleanup` 의 `discard`)뿐이고 MCP 길은 없다.
 // 돌고 있으면 먼저 멈추고(지금 중지와 같은 길), 지금의 정리 확인 창을 "통합되지 않았습니다" 묶음까지 그대로 띄워 확인받는다.
 import { cleanupPreview, cleanupRun, runDetail, stopRun } from "$lib/orchestration/api";
-import { cleanupAvailable, orchReasonText, type CleanupPreview, type RunDetail } from "$lib/orchestration/model";
+import { settledPreview } from "$lib/orchestration/leftover-cleanup";
+import { cleanupAvailable, discardNotice, orchReasonText, type CleanupPreview, type RunDetail } from "$lib/orchestration/model";
 import { t } from "$lib/i18n/i18n.svelte.js";
 import { askConfirm } from "./confirm-dialog.svelte.js";
 import { showNotice } from "./notice";
@@ -10,11 +11,11 @@ import { quietRunEnded } from "./orch-notice-quiet";
 /** 멈춘 뒤 정리할 수 있게 될 때까지(작업자 프로세스가 끝나야 stopped) */
 const STOP_WAIT_MS = 30_000;
 
-/** 버리기 창의 기본 고름 — 고를 수 있는 작업 폴더 전부(통합 안 된 것도) · 서버 임시 ref 만(복구용 기록은 남김) */
+/** 통합 안 된 작업 폴더도 기본으로 고른다. Git 복구 ref 는 버릴 때 서버가 브랜치 확인 뒤에 정리한다. */
 export function discardDefaults(p: Pick<CleanupPreview, "worktrees" | "refs">): { worktrees: string[]; refs: string[] } {
   return {
-    worktrees: p.worktrees.filter((w) => w.eligible).map((w) => w.path),
-    refs: p.refs.filter((r) => r.eligible && r.defaultChecked).map((r) => r.name),
+    worktrees: p.worktrees.filter((w) => w.exists && w.eligible).map((w) => w.path),
+    refs: [],
   };
 }
 
@@ -58,7 +59,7 @@ export class AlbumDiscard {
     this.clean = null;
     this.branches = true;
     try {
-      const p = await cleanupPreview(d.runId);
+      const p = settledPreview(await cleanupPreview(d.runId));
       if (!this.open) return;
       this.clean = p;
       const def = discardDefaults(p);
@@ -85,7 +86,7 @@ export class AlbumDiscard {
     this.clean = null;
   }
 
-  /** 고른 것이 없어도 버린다 — 장부에 "버림" 이 서야 대화 줄 표식이 사라진다 */
+  /** 고른 폴더가 없어도 버림을 기록하고 복구 ref 를 정리한다. */
   async confirm(onDone?: () => void): Promise<void> {
     const id = this.#runId;
     if (!id || this.busy) return;
@@ -97,7 +98,7 @@ export class AlbumDiscard {
       const r = await cleanupRun(id, wts, rs, br, true);
       this.open = false;
       this.clean = null;
-      showNotice(r.failed.length > 0 ? t("orch.discard.doneKept", { n: r.failed.length }) : t("orch.discard.done"));
+      showNotice(discardNotice(r, t));
       onDone?.();
     } catch (e) {
       showNotice(orchReasonText(String(e), t));

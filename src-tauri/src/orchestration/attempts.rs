@@ -1193,8 +1193,12 @@ or reject the task before this artist runs again."
             slot.run.bump(now, actor, "worktree_removed", Some(id), "removed");
         }
         slot.leftovers.retain(|l| l.get("worktree").and_then(Value::as_str).map(super::worktree::wt_key).as_deref() != Some(want.as_str()));
+        // 개별 [작업 폴더 지우기]는 Run 정리의 ref 회수 단계를 거치지 않는다. 남은 accepted 를 다음 서버 차례에서 다시 본다.
+        if !ids.is_empty() && !slot.cleaning && !slot.settle.running && super::cleanup::settle_due(&slot.run) {
+            slot.settle = Default::default();
+        }
         if slot.run.state == RunState::Orphaned {
-            // orphaned 는 파일을 다시 쓰지 않는다(읽기 전용) — 화면만 깨운다.
+            // 개별 지우기는 화면만 깨운다. Run 정리는 ref 회수 결과와 함께 장부를 저장한다.
             (self.emit)(super::store::EVT_CHANGED, json!({ "runId": run_id, "seq": slot.run.seq }));
             self.changed.notify_all();
         } else if !ids.is_empty() {

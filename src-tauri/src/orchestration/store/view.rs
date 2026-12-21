@@ -293,10 +293,13 @@ fn running_counts(r: &Run) -> Value {
     json!({ "write": write, "judge": judge })
 }
 
-/// 프런트 `mergeRow` 의 `merged` 와 같은 판정 — 앱이 한 병합의 머리가 지금 내보낸 머리일 때만(그 뒤 다시 내보냈으면 새 결과가 남았다).
+/// 병합 실행으로 확인한 머리만 정리 대상이다. 그 뒤 수락하거나 다시 내보냈으면 새 결과가 남았다.
 pub(in crate::orchestration) fn merged_current(r: &Run) -> bool {
-    let exported = r.integration.as_ref().and_then(|i| i.exported_head.as_deref());
-    r.merge.as_ref().and_then(|m| m.merged.as_ref()).is_some_and(|m| exported == Some(m.head.as_str()))
+    let Some(i) = &r.integration else { return false };
+    let head = i.expected_head.as_str();
+    i.exported_head.as_deref() == Some(head)
+        && (r.merge.as_ref().and_then(|m| m.merged.as_ref()).is_some_and(|m| m.head == head)
+            || r.confirmed_merge_head.as_deref() == Some(head))
 }
 
 fn live_producer(slot: &Slot) -> Option<String> {
