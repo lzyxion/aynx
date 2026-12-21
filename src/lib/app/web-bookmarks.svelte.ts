@@ -12,10 +12,13 @@ import {
   type AddBookmarkResult,
   type WebBookmark,
 } from "$lib/web/bookmarks";
+import { invoke, isRemote } from "$lib/ipc";
+import { currentWindowLabel } from "$lib/context";
 
 /**
  * 브라우저 타일 북마크 · 북마크 바 표시 여부 상태와 localStorage 저장 — 이 컴퓨터의 화면 편의값이라 설정 파일에 두지 않는다(하단 독 즐겨찾기와 같은 자리).
- * 주소 · 아이콘은 AI · MCP · 메신저 · 원격 창으로 나가지 않는다(docs/invariants.md 전문 15) — 거울 스냅숏에 싣지 않는다.
+ * 주소 · 아이콘은 AI · MCP · 메신저로 나가지 않고 거울 스냅숏에도 싣지 않는다. 원격 창에는 화면 공유를 켰을 때 빈 탭의 목록으로만 간다 —
+ * 주 창이 Rust 에 알리고(`share`), 원격은 읽기만 한다(docs/invariants.md 전문 15 · `web_tile/bookmark_list.rs`).
  * 창이 여럿이면 `storage` 사건으로 맞춘다 — 한 창에서 더하거나 바를 켜고 끈 것이 다른 창에도 바로 반영되어야 한다.
  */
 
@@ -32,6 +35,7 @@ function load(): WebBookmark[] {
 }
 
 function persist(next: readonly WebBookmark[]): void {
+  queueMicrotask(share);
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.setItem(STORAGE_KEY, serializeBookmarks(next));
@@ -61,6 +65,23 @@ function persistBar(shown: boolean): void {
 let list = $state<WebBookmark[]>(load());
 let barShown = $state<boolean>(loadBar());
 
+let shared = "";
+/** 주 창만 알린다 — 같은 목록은 다시 보내지 않는다 */
+function share(): void {
+  if (isRemote || typeof window === "undefined" || currentWindowLabel() !== "main") return;
+  const json = serializeBookmarks(list);
+  if (json === shared) return;
+  shared = json;
+  try {
+    void invoke("web_tile_bookmarks", { marks: list.map(({ url, title, icon }) => (icon ? { url, title, icon } : { url, title })) }).catch(() => {
+      shared = "";
+    });
+  } catch {
+    shared = "";
+  }
+}
+share();
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (ev) => {
     if (ev.key === BAR_STORAGE_KEY) {
@@ -70,6 +91,7 @@ if (typeof window !== "undefined") {
     if (ev.key !== STORAGE_KEY) return;
     const next = parseBookmarks(ev.newValue);
     if (serializeBookmarks(next) !== serializeBookmarks(list)) list = next;
+    share();
   });
 }
 

@@ -323,6 +323,10 @@ export function openWebPaneHere(url = ""): void {
   openPaneHere(newWebPane(url));
 }
 
+export function openWebInNewTab(): void {
+  openInNewTab(newWebPane());
+}
+
 /** 페이지 탭 목록을 명세에 — 배치 저장 · 템플릿 · 원격 거울이 이 값을 본다. 같은 값이면 쓰지 않는다(저장 디바운스가 헛돈다) */
 export function noteWebTabs(paneId: string, spec: WebSpec): void {
   for (const tab of residentWindowTabs()) {

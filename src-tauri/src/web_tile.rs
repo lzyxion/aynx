@@ -54,6 +54,8 @@
 //!
 //! OS 분기는 `imp` 하나 — Windows = `win.rs` · `hook.rs` · `popup.rs` · `snap.rs`, 나머지는 거절 스텁.
 
+pub(crate) mod bookmark_list;
+pub(crate) mod tab_list;
 mod keys;
 mod table;
 mod url;
@@ -81,7 +83,7 @@ mod win;
 #[cfg(windows)]
 pub(crate) use win::inspect::{browser_request, turn::browser_finished};
 #[cfg(windows)]
-pub(crate) use win::inspect::cast::{remote_page,remote_pages};
+pub(crate) use win::inspect::cast::{remote_bookmarks, remote_drop, remote_open, remote_page, remote_pages, remote_wake};
 #[cfg(not(windows))]
 pub(crate) fn browser_request(_: &tauri::AppHandle, _: &serde_json::Value) {}
 #[cfg(not(windows))]
@@ -544,6 +546,25 @@ pub async fn web_tile_devtools(app: AppHandle, webview: Webview, id: String) -> 
     on_ui(&app, move || imp::devtools(&owner, &id)).await?
 }
 
+/// 주 창 타일의 페이지 탭 목록을 알린다 — 원격 공유 목록이 이 순서를 따르고 페이지 없는 탭은 이름만 싣는다(`tab_list.rs`).
+/// 다른 창 몫은 받지 않는다(원격 목록이 주 창 페이지만 싣는 것과 같다).
+#[tauri::command]
+pub async fn web_tile_tabs(webview: Webview, tile: String, tabs: Vec<tab_list::Tab>) -> Result<(), String> {
+    if owner_of(&webview)? != "main" {
+        return Ok(());
+    }
+    tab_list::set(&tile, tabs).map_err(|()| tr!(ko: "브라우저 탭 목록이 올바르지 않습니다", en: "Invalid browser tab list"))
+}
+
+/// 주 창의 북마크를 알린다 — 화면 공유를 켠 원격 기기의 빈 탭이 같은 목록을 읽기만 한다(`bookmark_list.rs`).
+#[tauri::command]
+pub async fn web_tile_bookmarks(webview: Webview, marks: Vec<bookmark_list::Mark>) -> Result<(), String> {
+    if owner_of(&webview)? != "main" {
+        return Ok(());
+    }
+    bookmark_list::set(marks).map_err(|()| tr!(ko: "북마크 목록이 올바르지 않습니다", en: "Invalid bookmark list"))
+}
+
 /// 페이지의 소리를 끄거나 켠다 — WebView2 자체 음소거 상태(`SetIsMuted`).
 #[tauri::command]
 pub async fn web_tile_mute(app: AppHandle, webview: Webview, id: String, muted: bool) -> Result<bool, String> {
@@ -633,12 +654,20 @@ pub async fn web_tile_close_all(app: AppHandle, webview: Webview) -> Result<(), 
 pub(crate) fn window_destroyed(label: &str) {
     keys::forget(label);
     imp::forget_window(label);
+    if label == "main" {
+        tab_list::clear();
+        bookmark_list::clear();
+    }
 }
 
 /// 창의 제 웹뷰가 다시 읽힌다(F5 · 렌더러 크래시 다시 읽기) — 새 프런트가 페이지를 다시 연다.
 pub(crate) fn window_reloading(label: &str) {
     keys::forget(label);
     imp::forget_window(label);
+    if label == "main" {
+        tab_list::clear();
+        bookmark_list::clear();
+    }
 }
 
 /// 앱이 끝난다.

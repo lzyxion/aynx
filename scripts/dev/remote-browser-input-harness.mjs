@@ -10,7 +10,8 @@ await once(ws, "open");
 
 async function check() {
   window.__AYNX_REMOTE__ = true;
-  const commands = [], writes = [], claims = [];
+  const commands = [], writes = [], claims = [], here = [], popups = [], named = [];
+  window.open = (url, name, features) => { popups.push([url, features]); return null; };
   let finishTakeover;
   let failWrite = false;
   Object.defineProperty(navigator, "clipboard", { value: {
@@ -33,6 +34,12 @@ async function check() {
     unregisterCallback() { onFrame = null; },
     async invoke(cmd, args) {
       if (cmd === "remote_browser_pages") return structuredClone(pages);
+      // 메인 PC 북마크 — 막힌 주소 · 다른 형식 아이콘은 원격도 한 번 더 거른다
+      if (cmd === "remote_browser_bookmarks") return [
+        { url:"https://example.net/", title:"Example" },
+        { url:"javascript:alert(1)", title:"Bad" },
+        { url:"https://example.com/", title:"", icon:"data:image/svg+xml;base64,PHN2Zz4=" },
+      ];
       if (cmd === "remote_browser_watch") {
         queueMicrotask(() => onFrame({ message: frame.buffer, index: 0 }));
         return new Promise(resolve => { endWatch = resolve; });
@@ -43,6 +50,17 @@ async function check() {
         if (args.takeover) await new Promise(resolve => { finishTakeover=resolve; });
         return;
       }
+      if (cmd === "remote_browser_open") {
+        // [＋] = 끝에 빈 새 탭 · 빈 탭에 주소 = 그 자리에 페이지
+        if (args.key === null && args.url === "") {
+          pages.push({ key:"wake/k:x/p9", tile:"k:x", wake:"p9", blank:true, title:"", url:"", visible:false, follow:false, actions:[] });
+          return;
+        }
+        const i = pages.findIndex(row => row.wake === args.key && row.blank);
+        if (i < 0) throw Error("unexpected open target");
+        pages[i] = { ...pages[0], key:"page/3", title:"New", url:args.url, visible:false };
+        return;
+      }
       if (cmd === "remote_browser_input") {
         commands.push(args.input);
         if (args.input.kind === "handback") {
@@ -50,7 +68,6 @@ async function check() {
           for (const row of pages) Object.assign(row,{ai:"Codex",pausedAi:null,mine:false,waiting:false});
           return "Codex";
         }
-        if (args.input.kind === "opentab") pages.push({ ...pages[0], key:"page/3", title:"New", url:args.input.url });
         if (args.input.kind === "closetab") pages.pop();
         if (args.input.kind === "copy") return "선택";
       }
@@ -62,7 +79,7 @@ async function check() {
   const { mount, unmount } = await import("/node_modules/.vite/deps/svelte.js?v=" + version);
   const component = (await import(path)).default;
   const target = document.body;
-  const instance = mount(component, { target, props: { tile: "k:x", allowInput: true, allowVideo: false, leave() {} } });
+  const instance = mount(component, { target, props: { tile: "k:x", allowInput: true, allowVideo: false, openHere(url, how) { here.push([url, how]); }, onPage(seen) { named.push(seen); } } });
   const at = selector => target.querySelector(selector);
   const settle = () => new Promise(resolve => setTimeout(resolve, 15));
   try {
@@ -75,9 +92,8 @@ async function check() {
       throw Error(message);
     };
     await until(()=>at("canvas").width===300 && !!at(".open-keys") && !!at(".tab"),"first frame");
-    if (!at(".screen .cast-status .live-dot") || at(".control-toggle") || at(".tabbar [role=status]")) throw Error("sharing overlay");
-    const badge = at(".cast-status").getBoundingClientRect();
-    if(document.elementFromPoint(badge.x+badge.width/2,badge.y+badge.height/2)!==at("canvas")) throw Error("badge intercepts input");
+    // 그냥 보는 중에는 공유 칩을 띄우지 않는다(공유 표시는 메인 PC 의 페이지 탭).
+    if (at(".cast-status") || at(".control-toggle") || at(".tabbar [role=status]")) throw Error("sharing overlay");
     const bounds = () => {
       const {x,y,width,height} = at("canvas").getBoundingClientRect();
       return [x,y,width,height].join(",");
@@ -116,7 +132,8 @@ async function check() {
     await settle();
     if(!at(".details .end-control")?.getClientRects().length) throw Error("no visible release in options");
     at(".end-control").click();
-    await until(()=>commands.some(c=>c.kind==="release") && at(".cast-status"),"release to viewing");
+    // 그냥 보는 중으로 돌아가면 상태 칩도 없다
+    await until(()=>commands.some(c=>c.kind==="release") && !at(".details") && !at(".cast-status"),"release to viewing");
     await settle();
     commands.length=0;
     pages[0].controller=pages[1].controller="Laptop";
@@ -218,10 +235,32 @@ async function check() {
     await until(() => at(".tab.current")?.textContent.includes("Second") && claims.length && !at(".cast-status"), "switch");
     await until(() => commands.some(c => c.kind==="resize" && c.width===1280), "auto resize");
     if (claims.shift()!==false) throw Error("tab carry");
+    // 이 기기에서 고른 탭으로 타일 이름이 따라간다(이 창에서만)
+    if (named.at(-1)?.title !== "Second") throw Error("tile name "+JSON.stringify(named.at(-1)));
+    // 북마크 바는 페이지 탭에도 있고, 메인 PC 따라가기 단추는 없다(탭 줄이 메인 PC 순서를 그대로 보여 준다)
+    await until(() => target.querySelectorAll(".bm-bar .bm-item").length === 2, "bookmarks bar");
+    if (at(".follow") || at("[role=status]")?.offsetHeight) throw Error("follow button or pending row");
     at(".new-tab").click();
-    await settle();
+    await until(() => at(".tab.current")?.textContent.includes("새 탭") || at(".tab.current")?.textContent.includes("New tab"), "blank new tab");
     const address = at(".address input");
-    if (document.activeElement !== address) throw Error("new tab focus");
+    await until(() => document.activeElement === address, "new tab focus");
+    await until(() => target.querySelectorAll(".marks .mark").length === 2, "bookmarks in blank tab");
+    const names = [...target.querySelectorAll(".marks .mark-name")].map(el => el.textContent).join(",");
+    if (names !== "Example,example.com" || at(".marks img")) throw Error("bookmark rows " + names);
+    // 이 기기에서 열기 — 적은 루프백 서버는 메뉴(이 타일 · 새 탭), 외부 사이트는 이 기기의 새 탭
+    const type = text => { address.value = text; address.dispatchEvent(new InputEvent("input", {bubbles:true})); };
+    type("localhost:5173");
+    await until(() => at(".here") && !at(".here").disabled, "device choice");
+    at(".here").click();
+    await until(() => at(".here-menu"), "local server menu");
+    at(".here-menu [role=menuitem]").click();
+    await settle();
+    if (at(".here-menu") || JSON.stringify(here) !== JSON.stringify([["http://localhost:5173/","tile"]])) throw Error("open here tile "+JSON.stringify(here));
+    type("example.com");
+    await settle();
+    at(".here").click();
+    await settle();
+    if (at(".here-menu") || popups.length !== 1 || popups[0][0] !== "https://example.com/" || !popups[0][1].includes("noopener")) throw Error("open here external "+JSON.stringify(popups));
     address.value = "https://example.org/new";
     address.dispatchEvent(new InputEvent("input", {bubbles:true}));
     await settle();

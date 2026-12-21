@@ -24,6 +24,8 @@
     openLocalFsInNewTab,
     openLocalFsPaneHere,
     openShellInNewTab,
+    openWebInNewTab,
+    openWebPaneHere,
   } from "$lib/app/panes.svelte.js";
   import { activeTab, residentWindowTabs } from "$lib/app/tabs.svelte.js";
   import { connect as connectHere, connectInNewTab, hostCache } from "$lib/app/hosts.svelte.js";
@@ -80,6 +82,7 @@
       shellName: defaultShell ? shellInfoLabel(defaultShell, t) : shellLabel(undefined, t),
       ai: offeredAiClis(clis, settings.disabledAgents),
       filesName: t("app.dock.launch.localfs"),
+      webName: t("app.dock.launch.web"),
     }),
   );
 
@@ -117,6 +120,8 @@
         () => (chat ? openChatTileHere(item) : openAiPaneHere(item)),
         () => (chat ? openChatTileInNewTab(item) : openAiInNewTab(item)),
       );
+    } else if (item.kind === "web") {
+      openFromSheet(() => openWebPaneHere(), openWebInNewTab);
     } else {
       openFromSheet(openLocalFsPaneHere, openLocalFsInNewTab);
     }
@@ -207,6 +212,8 @@
                 <HostIcon icon={iconRef(shellIconName(item.shellId))} size={LOGO_PX} mono />
               {:else if item.kind === "ai"}
                 {#if logo}<AiGlyph name={logo} size={LOGO_PX} mono />{:else}<UiIcon name="ai" size={24} />{/if}
+              {:else if item.kind === "web"}
+                <UiIcon name="globe" size={24} />
               {:else}
                 <UiIcon name="folder-open" size={24} filled />
               {/if}

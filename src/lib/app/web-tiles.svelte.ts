@@ -25,7 +25,7 @@ export type WebTheme = WebScheme;
 
 /** 페이지 하나 — 값은 사건이 쓴다(`url` 은 페이지가 스스로 옮겨 간 주소까지) */
 export class WebPage {
-  remoteTab?: (action: "open" | "select" | "close", url: string | null) => void;
+  remoteTab?: (action: "select" | "close") => void;
   readonly id: string;
   readonly paneId: string;
   url = $state("");
@@ -82,7 +82,7 @@ export class WebPage {
 const pages = new Map<string, WebPage>();
 
 /** `[A-Za-z0-9_-]{1,64}` · 창마다 따로 도는 `pane-N` 과 달리 창을 건너도 겹치지 않는다(Rust 표는 앱 하나) */
-function newWebPageId(): string {
+export function newWebPageId(): string {
   const b = new Uint8Array(8);
   crypto.getRandomValues(b);
   return `w${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`;
@@ -146,17 +146,68 @@ export function setWebPageHooks(h: WebPageHooks | null): void {
   hooks = h;
 }
 
+// 원격 기기가 지금 보고 있는 페이지 → 공유 번호. 메인 PC 에만 오는 알림이다(Rust `web_tile/cast.rs`).
 let sharing = $state<Record<string, number>>({});
-export function sharingBrowser(tile: string): boolean {
-  return sharing[tile] !== undefined;
+export function sharingPage(id: string): boolean {
+  return sharing[id] !== undefined;
+}
+/** 원격 칩 패널의 "공유 중인 페이지" — 공유 탭이 다른 워크스페이스에 있어 탭 표시가 안 보일 때도 찾아가게 */
+export function sharedWebPages(): WebPage[] {
+  return Object.keys(sharing).flatMap((id) => pages.get(id) ?? []);
+}
+
+/**
+ * 페이지 탭 목록 — 원격 공유 목록이 메인 PC 와 같은 순서로 탭을 싣는다(Rust `web_tile/tab_list.rs`). 열린 페이지는 id 만,
+ * 페이지가 없는 탭(빈 탭 · 아직 열지 않은 탭)은 이름과 주소를 싣는다. 원격 목록이 주 창 몫만 싣듯 주 창만 알린다.
+ */
+export type ReportedTab = { key: string; url: string; title: string; page?: string; current: boolean };
+/** 원격 기기의 요청 — `wake` = 아직 열지 않은 탭을 화면 밖에서 열기 · `open` = 빈 탭(`key`)에 주소 넣기 또는 빈 새 탭(`null`) ·
+ * `drop` = 고르지 않은 빈 탭 닫기 */
+export type RemoteTabHandlers = {
+  wake: (key: string) => void;
+  open: (key: string | null, url: string) => void;
+  drop: (key: string) => void;
+};
+const remoteTabHandlers = new Map<string, RemoteTabHandlers>();
+const reported = new Map<string, string>();
+
+export function reportWebTabs(tile: string, tabs: ReportedTab[]): void {
+  if (isRemote || currentWindowLabel() !== "main") return;
+  const json = JSON.stringify(tabs);
+  if ((reported.get(tile) ?? "[]") === json) return;
+  if (tabs.length) reported.set(tile, json);
+  else reported.delete(tile);
+  void invoke("web_tile_tabs", { tile, tabs }).catch(() => {});
+}
+
+/** 돌려준 함수가 등록과 알린 목록을 걷는다 */
+export function onRemoteTabs(tile: string, handlers: RemoteTabHandlers): () => void {
+  if (isRemote || currentWindowLabel() !== "main") return () => {};
+  ensureListener();
+  remoteTabHandlers.set(tile, handlers);
+  return () => {
+    // 같은 타일을 새 인스턴스가 이미 맡았으면(다시 그리기) 그쪽이 알린 목록을 지우지 않는다
+    if (remoteTabHandlers.get(tile) !== handlers) return;
+    remoteTabHandlers.delete(tile);
+    reportWebTabs(tile, []);
+  };
 }
 
 function ensureListener(): void {
   if (listening || isRemote) return;
   listening = true;
-  void listen<{id:string;action:"open"|"select"|"close";url:string|null;expires:number}>("browser-tab-action",({payload})=>{
+  void listen<{ tile: string; key: string }>("browser-wake-tab", ({ payload }) => {
+    remoteTabHandlers.get(payload.tile)?.wake(payload.key);
+  }).catch(() => {});
+  void listen<{ tile: string; key: string | null; url: string }>("browser-tab-open", ({ payload }) => {
+    remoteTabHandlers.get(payload.tile)?.open(payload.key, payload.url);
+  }).catch(() => {});
+  void listen<{ tile: string; key: string }>("browser-tab-drop", ({ payload }) => {
+    remoteTabHandlers.get(payload.tile)?.drop(payload.key);
+  }).catch(() => {});
+  void listen<{id:string;action:"select"|"close";expires:number}>("browser-tab-action",({payload})=>{
     const page=pages.get(payload.id);
-    if(page?.opened && !page.crashed && Date.now()<payload.expires) page.remoteTab?.(payload.action,payload.url);
+    if(page?.opened && !page.crashed && Date.now()<payload.expires) page.remoteTab?.(payload.action);
   }).catch(()=>{});
   void listen<{id:string;url:string}>("browser-open-link",({payload})=>{
     const page=pages.get(payload.id);
@@ -165,9 +216,10 @@ function ensureListener(): void {
   void listen<import("$lib/web/browser-video").Offer>("browser-video",({payload})=>{
     void import("$lib/web/browser-video").then(m=>m.streamPage(payload)).catch(()=>{});
   }).catch(()=>{});
-  void listen<{tile: string; stream: number; active: boolean}>("browser-sharing", ({ payload }) => {
-    if (payload.active) sharing[payload.tile] = payload.stream;
-    else if (sharing[payload.tile] === payload.stream) delete sharing[payload.tile];
+  void listen<{page: string; stream: number; active: boolean}>("browser-sharing", ({ payload }) => {
+    if (payload.page === "") return;
+    if (payload.active) sharing[payload.page] = payload.stream;
+    else if (sharing[payload.page] === payload.stream) delete sharing[payload.page];
   }).catch(() => {});
   void listen(WEB_TILE_EVENT, (e) => {
     const ev = parseWebEvent(e.payload, currentWindowLabel());

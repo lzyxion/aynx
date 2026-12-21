@@ -1,4 +1,5 @@
-//! 주 창의 페이지를 공유한다. 숨긴 페이지는 별도 허용이 필요하다. CDP가 보낸 최신 한 장만 남긴다.
+//! 주 창의 페이지를 공유한다. 공유를 켜면 숨긴 탭도 공유하고, 아직 열지 않은 탭은 원격이 고를 때 화면 밖에서 연다
+//! (`tab_list.rs`). CDP가 보낸 최신 한 장만 남긴다.
 //! 영상은 한 장까지 미리 ACK하고 JPEG 구독은 다음 요청에서 ACK해 느린 기기에 이미지가 쌓이지 않는다.
 use super::*;
 use crate::remote::browser_view::{background, watch, Access, Delivery, Input, Phase};
@@ -72,7 +73,8 @@ pub(super) struct Cast {
     marker: Option<(Instant, [u8; 5])>,
     started: Instant,
     app: AppHandle,
-    tile: String,
+    /// 공유 표시를 붙일 페이지 탭(프런트 `WebPage.id`). 팝업은 탭이 없어 빈 값이다.
+    page: String,
     core: ICoreWebView2,
     receiver: ICoreWebView2DevToolsProtocolEventReceiver,
     token: i64,
@@ -110,7 +112,7 @@ impl Drop for Cast {
         let _ = self.app.emit_to(
             "main",
             "browser-sharing",
-            json!({"tile":self.tile,"stream":self.stream,"active":false}),
+            json!({"page":self.page,"stream":self.stream,"active":false}),
         );
         unsafe {
             let _ = self
@@ -246,7 +248,7 @@ impl Document {
 }
 
 impl Cast {
-    fn start(t: &Target, generation: u64, app: AppHandle, tile: String) -> Option<Self> {
+    fn start(t: &Target, generation: u64, app: AppHandle) -> Option<Self> {
         let doc = Rc::downgrade(&t.doc);
         let stream = NEXT.fetch_add(1, Ordering::Relaxed);
         let mut token = 0;
@@ -313,17 +315,20 @@ impl Cast {
                 .ok()?;
             receiver
         };
-        let tile = t.doc.tile.borrow().clone().unwrap_or(tile);
+        let page = match &t.seat {
+            popup::Seat::Page { id, .. } => id.clone(),
+            popup::Seat::Popup(_) => String::new(),
+        };
         let _ = app.emit_to(
             "main",
             "browser-sharing",
-            json!({"tile":tile,"stream":stream,"active":true}),
+            json!({"page":page,"stream":stream,"active":true}),
         );
         Some(Self {
             marker: None,
             started: Instant::now(),
             app,
-            tile,
+            page,
             core: t.core.clone(),
             receiver,
             token,
@@ -388,20 +393,26 @@ pub(crate) async fn remote_pages(app: &AppHandle, access: &Access) -> Option<Val
         let ids = read(|table| {
             table
                 .of_window("main")
-                .filter_map(|(_, p)| {
+                .filter_map(|(page, p)| {
                     let d = &p.document;
                     if d.id.is_empty() || !d.shareable() || (p.sunk.get() && !background()) {
                         return None;
                     }
-                    Some((d.id.clone(), d.tile.borrow().clone()?))
+                    // 문서 id(원격 줄 열쇠) · 타일 · 페이지 id(주 창 프런트가 탭 목록에 싣는 값)
+                    Some((d.id.clone(), d.tile.borrow().clone()?, page.to_owned()))
                 })
                 .take(32)
                 .collect::<Vec<_>>()
         })
         .ok()?;
+        // 타일 열쇠로 보는 원격(따라가기)이 실제로 받는 페이지 — 보이는 페이지가 없으면 가장 최근에 숨긴 페이지다(`current`).
+        let tiles: std::collections::HashSet<&String> = ids.iter().map(|(_, tile, _)| tile).collect();
+        let follow: std::collections::HashSet<String> =
+            tiles.into_iter().filter_map(|tile| current(tile)).map(|t| t.doc.id.clone()).collect();
         Some(
             ids.into_iter()
-                .filter_map(|(id, tile)| {
+                .filter_map(|(id, tile, page)| {
+                    let followed = follow.contains(&id);
                     let t = targets(&id).pop()?;
                     let p = t.snapshot()?;
                     let c = t.doc.cast.borrow();
@@ -423,6 +434,8 @@ pub(crate) async fn remote_pages(app: &AppHandle, access: &Access) -> Option<Val
                     let paused = group.0.iter().filter(|d| d.remote_driving()).find_map(|d| d.paused_name());
                     Some((
                         tile,
+                        page,
+                        followed,
                         p,
                         actions,
                         highlight,
@@ -439,17 +452,94 @@ pub(crate) async fn remote_pages(app: &AppHandle, access: &Access) -> Option<Val
     })
     .await
     .ok()??;
-    let mut out = Vec::new();
-    for (tile, p, actions, highlight, recent, owner, waiting, ai, paused, resuming) in pages {
+    let mut live = Vec::new();
+    for (tile, page, followed, p, actions, highlight, recent, owner, waiting, ai, paused, resuming) in pages {
         if permit(vec![p.url.clone()], p.nav).await.is_some() {
             let controller = owner.and_then(|id| access.controller_name(id));
-            out.push(json!({"key":format!("page/{}",p.page),"tile":tile,"title":p.title,
-                "url":p.url,"visible":p.visible,"actions":actions,"highlight":highlight,"recent":recent,
+            let row = json!({"key":format!("page/{}",p.page),"tile":tile,"title":p.title,
+                "url":p.url,"visible":p.visible,"follow":followed,"actions":actions,"highlight":highlight,"recent":recent,
                 "controller":controller,"mine":owner==Some(access.connection),"waiting":waiting,"ai":ai,
-                "resuming":resuming,"pausedAi":paused.filter(|_| owner==Some(access.connection))}));
+                "resuming":resuming,"pausedAi":paused.filter(|_| owner==Some(access.connection))});
+            live.push((page, tile, row));
         }
     }
-    Some(Value::Array(out))
+    let lists = crate::web_tile::tab_list::list();
+    let urls: Vec<String> = lists
+        .iter()
+        .flat_map(|(_, tabs)| tabs.iter().filter(|t| t.page.is_none() && !t.url.is_empty()).map(|t| t.url.clone()))
+        .take(64)
+        .collect();
+    // 대개 모두 통과한다 — 한 번에 묻고, 막힌 주소가 섞였을 때만 하나씩 다시 묻는다.
+    let mut allowed = std::collections::HashSet::new();
+    if !urls.is_empty() && permit(urls.clone(), now_ms()).await.is_some() {
+        allowed.extend(urls);
+    } else {
+        for url in urls {
+            if permit(vec![url.clone()], now_ms()).await.is_some() {
+                allowed.insert(url);
+            }
+        }
+    }
+    Some(Value::Array(crate::web_tile::tab_list::arrange(live, lists, &allowed)))
+}
+
+/// 메인 PC 북마크 가운데 원격에서 열 수 있는 주소만(`permit`) — 대개 모두 통과하니 한 번에 묻고, 막힌 것이 섞였을 때만 하나씩.
+pub(crate) async fn remote_bookmarks() -> Option<Value> {
+    let marks = crate::web_tile::bookmark_list::list();
+    let urls: Vec<String> = marks.iter().map(|m| m.url.clone()).collect();
+    let mut allowed = std::collections::HashSet::new();
+    if urls.is_empty() || permit(urls.clone(), now_ms()).await.is_some() {
+        allowed.extend(urls);
+    } else {
+        for url in urls {
+            if permit(vec![url.clone()], now_ms()).await.is_some() {
+                allowed.insert(url);
+            }
+        }
+    }
+    serde_json::to_value(marks.into_iter().filter(|m| allowed.contains(&m.url)).collect::<Vec<_>>()).ok()
+}
+
+/// 원격 기기가 고른 아직 열지 않은 탭을 메인 PC 프런트에 화면 밖에서 열라고 알린다. 메인 PC 에서 고른 탭은 그대로다.
+pub(crate) async fn remote_wake(app: &AppHandle, tile: String, key: String) -> Option<()> {
+    let url = crate::web_tile::tab_list::dormant_url(&tile, &key)?;
+    permit(vec![url], now_ms()).await?;
+    if crate::web_tile::tab_list::first_wake(&tile, &key, Instant::now()) {
+        app.emit_to("main", "browser-wake-tab", json!({"tile":tile,"key":key})).ok()?;
+    }
+    Some(())
+}
+
+/// 원격 기기가 빈 탭에 주소를 넣거나(`key`) 같은 타일 끝에 빈 새 탭을 연다(`None` · 주소 없음). 주 창이 알린 타일 · 빈 탭만이고
+/// 주소는 주소 이동과 같은 검사를 거친다. 메인 PC 에서 고른 탭은 바뀌지 않는다 — 고른 빈 탭에 넣은 주소만 그 자리에서 열린다.
+pub(crate) async fn remote_open(app: &AppHandle, tile: String, key: Option<String>, raw: String) -> Option<()> {
+    use crate::web_tile::tab_list;
+    let url = match (&key, raw.is_empty()) {
+        (None, true) => String::new(),
+        (Some(_), true) => return None,
+        (_, false) => crate::remote::browser_view::destination(&raw)?,
+    };
+    match &key {
+        Some(k) if !tab_list::blank(&tile, k) => return None,
+        None if !tab_list::has_tile(&tile) => return None,
+        _ => {}
+    }
+    if !url.is_empty() {
+        permit(vec![url.clone()], now_ms()).await?;
+    }
+    if tab_list::first_wake(&tile, key.as_deref().unwrap_or(tab_list::NEW_TAB), Instant::now()) {
+        app.emit_to("main", "browser-tab-open", json!({"tile":tile,"key":key,"url":url})).ok()?;
+    }
+    Some(())
+}
+
+/// 원격 기기가 빈 탭을 닫는다 — 메인 PC 에서 고르지 않은 빈 탭만이다(메인 PC 화면은 그대로). 주 창 프런트가 한 번 더 본다.
+pub(crate) fn remote_drop(app: &AppHandle, tile: String, key: String) -> Option<()> {
+    use crate::web_tile::tab_list;
+    if !tab_list::blank(&tile, &key) || tab_list::current(&tile, &key) {
+        return None;
+    }
+    app.emit_to("main", "browser-tab-drop", json!({"tile":tile,"key":key})).ok()
 }
 
 fn options(moving: bool, size: Option<(u32, u32)>, capture: u8) -> Value {
@@ -598,7 +688,7 @@ impl Reader<'_> {
                             t.ctl.SetIsVisible(true).ok()?;
                         }
                     }
-                    let cast = Cast::start(&t, a.generation, app.clone(), tile)?;
+                    let cast = Cast::start(&t, a.generation, app.clone())?;
                     reap(app, p.page, cast.stream);
                     t.doc.cast.replace(Some(cast));
                 }
@@ -767,9 +857,8 @@ impl Reader<'_> {
                 self.cdp("Page.reload", json!({})).await?;
             }
             Input::Navigate { url } => self.visit(&url).await?,
-            Input::OpenTab { url } => self.tab_action("open", Some(url)).await?,
-            Input::CloseTab {} => self.tab_action("close", None).await?,
-            Input::SelectTab {} => self.tab_action("select", None).await?,
+            Input::CloseTab {} => self.tab_action("close").await?,
+            Input::SelectTab {} => self.tab_action("select").await?,
             Input::Drag { x, y, to_x, to_y } => self.drag((x, y), (to_x, to_y)).await?,
             Input::Text { text } => {
                 self.cdp("Input.insertText", json!({"text":text})).await?;

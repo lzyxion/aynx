@@ -3,7 +3,7 @@
    * 브라우저 타일(`kind:"web"`) — 타일 안 페이지 탭 목록을 쥐고, 탭마다 `WebView`(페이지 하나의 자리)를 세운다. 목록 규칙은 `web/tabs.ts`.
    *
    * 함정:
-   * - 복원 직후 모두 열지 않도록 고른 탭과 MCP 가 연 탭만 `opened` 에 든다.
+   * - 복원 직후 모두 열지 않도록 고른 탭 · MCP 가 연 탭 · 원격 기기가 고른 탭만 `opened` 에 든다.
    * - 타일 단위 등록(`setPaneTools` · `showPaneFavicon` · 뿌리의 `data-tile-focus` · 글래스 판 높이를 가르는 데이터 속성)은 고른 탭의
    *   `WebView` 만 한다(`current`). 숨은 인스턴스가 하면 머리줄 · 포커스 · `:has()` 가 엉뚱한 페이지를 잡는다.
    * - `WebView` 는 처음 연 순서대로 세운다(탭 순서가 아니라) — 끌어서 순서를 바꿔도 페이지 자리의 DOM 이 옮겨 다니지 않게.
@@ -19,7 +19,8 @@
   import { noteWebTabs } from "$lib/app/panes.svelte.js";
   import { noteWebTileUse, registerWebTile, takeFirstPage } from "$lib/app/web-tabs.svelte.js";
   import { sameWebPage } from "$lib/web/links";
-  import { setWebPageMuted, type WebPage } from "$lib/app/web-tiles.svelte.js";
+  import { newWebPageId, onRemoteTabs, reportWebTabs, setWebPageMuted, sharingPage, type WebPage } from "$lib/app/web-tiles.svelte.js";
+  import { paneKeyOf } from "$lib/mirror/reduce";
   import { openWebLink } from "$lib/app/web-links.svelte.js";
   import { dropPaneWebAudio, setPaneWebAudio } from "$lib/app/web-audio.svelte.js";
   import { dropPaneFavicon } from "$lib/app/web-favicons.svelte.js";
@@ -90,6 +91,9 @@
   let opened = $state.raw<string[]>([first.tabs[first.at]!.key]);
   /** 탭 열쇠 → 그 `WebView` 의 페이지(반응형 클래스) — 탭 줄이 제목 · 아이콘 · 소리를 여기서 읽는다 */
   let pages = $state.raw<ReadonlyMap<string, WebPage>>(new Map());
+
+  /** 원격 기기가 골라 화면 밖에서 연 탭 → 그 페이지 id(`backgroundId`) */
+  let wakeIds = $state.raw<ReadonlyMap<string, string>>(new Map());
 
   const curKey = $derived(tabs.tabs[tabs.at]?.key ?? "");
   const mounted = $derived(opened.map((k) => tabs.tabs.find((x) => x.key === k)).filter((x): x is WebTab => x !== undefined));
@@ -200,12 +204,10 @@
     const had = pages.get(key);
     if (had === page || (page === null && had === undefined)) return;
     if (had) had.remoteTab = undefined;
-    if (page) page.remoteTab = (action, url) => {
+    if (page) page.remoteTab = (action) => {
       const i = indexOf(key);
       if (i < 0 || pages.get(key) !== page) return;
-      if (action === "open" && url) {
-        if (!newTab(url)) notifyFull();
-      } else if (action === "select") {
+      if (action === "select") {
         select(i);
       } else if (action === "close") {
         // 마지막 페이지를 닫아도 작업 공간의 타일 자체는 남긴다.
@@ -299,6 +301,54 @@
     void setWebPageMuted(p, muted).catch((e: unknown) => onnotice?.(stripReason(e instanceof Error ? e.message : String(e))));
   }
 
+  // 원격 공유 목록 — 탭 순서 그대로 알린다. 원격 기기가 아직 열지 않은 탭을 고르거나 새 탭을 열면 메인 PC 에서 고른 탭은 그대로 둔 채
+  // 화면 밖에서 연다(MCP 가 뒤에서 연 탭과 같은 길). 고른 빈 탭에 넣은 주소만 보이는 자리에서 열린다(그 탭이 보이는 탭이라서).
+  const tileKey = $derived(paneKeyOf(pane));
+  function openBehind(key: string): void {
+    wakeIds = new Map(wakeIds).set(key, newWebPageId());
+    opened = [...opened, key];
+  }
+  const remoteTabs = {
+    wake(key: string): void {
+      if (!opened.includes(key) && tabs.tabs.some((x) => x.key === key)) openBehind(key);
+    },
+    open(key: string | null, url: string): void {
+      const k = newKey();
+      if (key === null) {
+        // 원격의 [＋] — 끝에 빈 새 탭(주소 없음 · 페이지 없음)
+        const next = addWebTab(tabs, { key: k, url, title: "" }, tabs.tabs.length, false);
+        if (!next) return;
+        apply(next);
+        if (!webTabBlank(url)) openBehind(k);
+        return;
+      }
+      // 빈 탭 자리를 새 열쇠의 탭으로 바꾼다 — 고른 탭이면 apply 가 그 자리에서 열고, 아니면 화면 밖에서 연다
+      const i = indexOf(key);
+      const live = pages.get(key);
+      if (i < 0 || (live?.opened && live.crashed === null) || !webTabBlank(urlOf(tabs.tabs[i]!))) return;
+      apply({ tabs: tabs.tabs.map((x, j) => (j === i ? { key: k, url, title: "" } : x)), at: tabs.at });
+      if (i !== tabs.at) openBehind(k);
+    },
+    drop(key: string): void {
+      // 고르지 않은 빈 탭만 — 메인 PC 화면은 그대로
+      const i = indexOf(key);
+      const live = pages.get(key);
+      if (i < 0 || i === tabs.at || tabs.tabs.length < 2 || (live?.opened && live.crashed === null)) return;
+      if (webTabBlank(urlOf(tabs.tabs[i]!))) closeAt(i);
+    },
+  };
+  $effect(() => onRemoteTabs(tileKey, remoteTabs));
+  $effect(() => {
+    const tile = tileKey;
+    const list = tabs.tabs.map((x, i) => {
+      const p = pages.get(x.key);
+      const page = p?.opened && p.crashed === null ? p.id : undefined;
+      const url = page || webTabBlank(x.url) ? "" : x.url;
+      return { key: x.key, url, title: page ? "" : x.title, ...(page ? { page } : {}), current: i === tabs.at };
+    });
+    untrack(() => reportWebTabs(tile, list));
+  });
+
   onDestroy(() => {
     handoff?.release();
     const id = untrack(() => paneId);
@@ -323,6 +373,8 @@
     url: string;
     loading: boolean;
     icon: string | null;
+    /** 원격 기기가 지금 이 페이지를 보고 있다 — 소리 아이콘 자리에 공유 아이콘 */
+    sharing: boolean;
     audio: { muted: boolean; page: WebPage } | null;
   }
 
@@ -336,6 +388,7 @@
       url,
       loading: p?.loading === true,
       icon: p?.favicon && p.favicon.origin === originOf(p.url) ? p.favicon.icon : null,
+      sharing: p !== undefined && sharingPage(p.id),
       audio: live && (p.playingAudio || p.muted) ? { muted: p.muted, page: p } : null,
     };
   }
@@ -757,6 +810,11 @@
               {/if}
             </span>
             <span class="wt-title">{v.label}</span>
+            {#if v.sharing}
+              <span class="wt-share" title={t("pane.mirror.cast.sharing")} aria-label={t("pane.mirror.cast.sharing")} role="img"
+                ><UiIcon name="screen-share" size={13} /></span
+              >
+            {/if}
             {#if v.audio}
               {@const a = v.audio}
               <button
@@ -816,7 +874,7 @@
     <WebView
       {pane}
       {tab}
-      backgroundId={tab.key.startsWith("p") ? undefined : tab.key}
+      backgroundId={wakeIds.get(tab.key) ?? (tab.key.startsWith("p") ? undefined : tab.key)}
       current={cur}
       visible={visible && cur}
       active={active && cur}
@@ -1024,6 +1082,12 @@
 
   .wt-aud {
     color: var(--fg-2);
+  }
+
+  .wt-share {
+    flex: 0 0 auto;
+    display: flex;
+    color: var(--ok);
   }
 
   .wt-aud.muted {

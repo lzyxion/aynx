@@ -570,6 +570,7 @@ const WANTED = [
   // 브라우저 타일(2026-12-05) — 타일 아이콘 · 독 칸 · 팔레트 줄
   ["globe", "material-symbols:language-rounded"],
   ["volume-up", "material-symbols:volume-up-outline-rounded"],
+  ["screen-share", "material-symbols:screen-share-outline-rounded"],
   ["volume-off", "material-symbols:volume-off-outline-rounded"],
   ["music-note", "material-symbols:music-note-rounded"],
   ["music-off", "material-symbols:music-off-rounded"],

@@ -55,7 +55,7 @@ English · [한국어](features.ko.md)
 **Browser tiles**
 - AI tiles on this PC can use MCP to list and inspect HTTP and HTTPS pages and local HTML files you opened. They can read screenshots, search page structure, and inspect console errors and failed requests. Long pages show nearby text and headings. AI tiles can click, type, scroll, select options, navigate and open pages in the background. Actions return changes by default, and a cursor labeled with the AI's name shows where it is working. Each CLI handles permission prompts. Aynx blocks its own screens on this PC. Aynx SSH forwards require Read to inspect and Ask or higher to interact.
 - Open a web page as a tile beside your agents and shells, from the dock, the command palette or a link.
-  Links open in a browser tile by default. Ctrl+Shift+click opens one in your external browser, and Settings › General › Open web links switches the default.
+  Links open in a browser tile by default. Ctrl+Shift+click opens one in your external browser, and Settings › Browser › Open web links switches the default.
 - Open several pages in one tile as page tabs (Ctrl+T), reorder them by dragging, and move one out to a tile beside.
 - Bookmark pages from the address bar. An empty browser tile lists them, and the address bar suggests them as you type.
 - Pages use their own browser profile and cannot reach the app, AI or MCP. Sign-in popups work, and a remote window opens the page in that device's browser.

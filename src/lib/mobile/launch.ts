@@ -10,7 +10,8 @@ export const MOBILE_BROWSE_KINDS: readonly MobileBrowseKind[] = ["projects", "ho
 export type LaunchItem =
   | { kind: "shell"; key: string; shellId: string | null; name: string }
   | { kind: "ai"; key: string; id: string; command: string; name: string }
-  | { kind: "localfs"; key: "localfs"; name: string };
+  | { kind: "localfs"; key: "localfs"; name: string }
+  | { kind: "web"; key: "web"; name: string };
 
 export interface LaunchInput {
   /** 감지가 비면 `null` — 셸을 정하지 않고 연다 */
@@ -18,6 +19,7 @@ export interface LaunchInput {
   shellName: string;
   ai: readonly { id: string; command: string; name: string }[];
   filesName: string;
+  webName: string;
 }
 
 export function launchItems(input: LaunchInput): LaunchItem[] {
@@ -29,6 +31,8 @@ export function launchItems(input: LaunchInput): LaunchItem[] {
     out.push({ kind: "ai", key: `ai:${a.id}`, id: a.id, command: a.command, name: a.name });
   }
   out.push({ kind: "localfs", key: "localfs", name: input.filesName });
+  // 원격 창은 빈 브라우저 타일만 연다(`mirror/request.ts` 의 `paneShape`) — 주소는 열린 뒤 타일에서 넣는다
+  out.push({ kind: "web", key: "web", name: input.webName });
   return out;
 }
 

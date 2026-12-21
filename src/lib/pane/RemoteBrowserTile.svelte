@@ -1,5 +1,7 @@
 <script lang="ts">
   // 구독이 끊기면 한 장씩 받으며 재구독한다. 잠금 · 원격 창 숨김 · 모드 전환 시 화면과 입력 대상을 버린다.
+  // [↗] 는 지금 탭(빈 탭이면 적은 주소)을 이 기기에서 연다. 외부 사이트는 이 기기의 브라우저, 메인 PC 의 로컬 서버 · html 은
+  // 중계(`openHere` — 이 타일의 틀 · 새 탭). 적은 주소로는 루프백 서버만 연다(파일 경로를 적어 여는 길은 없다).
   import { tick, untrack } from "svelte";
   import { pasteParts, remoteEditKey } from "$lib/web/browser-input";
   import { invoke, isRemote, remoteDeviceId, remoteDeviceName } from "$lib/ipc";
@@ -7,27 +9,42 @@
   import { settings } from "$lib/settings.svelte.js";
   import { watchBrowser, type Playback, type SharedPage } from "$lib/web/browser-feed";
   import { bottleneck, videoLimits, videoPriority, type Recovery, type VideoFailure, type VideoPriority, type VideoRate } from "$lib/web/browser-quality";
-  import { fitResolution, loadView, saveView, resolutions, type Resolution, loadPlayback, rememberPage, savedPage, savePlayback } from "$lib/web/browser-preferences";
+  import { fitResolution, loadView, saveView, resolutions, type Resolution, loadPlayback, rememberPage, savedPage, savePlayback, showStats, statsShown } from "$lib/web/browser-preferences";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { frameDelay, frameOf, frameWait, pagePoint, remoteDestination } from "$lib/web/remote-view";
   import UiIcon from "$lib/UiIcon.svelte";
+  import BusyRing from "$lib/BusyRing.svelte";
+  import { handheld } from "$lib/app/mobile.svelte.js";
   import RemoteBrowserFiles from "./RemoteBrowserFiles.svelte";
   import RemoteCursor from "./RemoteCursor.svelte";
   import { pinchOf, pinchView, panBy, zoomCentered, type Pinch } from "$lib/image/view-math";
+  import { relayUsable, watchRelayStatus } from "$lib/app/local-relay.svelte.js";
+  import { relayView } from "$lib/web/relay";
+  import { webHost } from "$lib/web/url";
+  import { bookmarkFrom, bookmarkName, type WebBookmark } from "$lib/web/bookmarks";
 
-  let { tile:home, url:homeUrl = "", allowInput, allowVideo=false, leave }: { tile: string; url?: string; allowInput: boolean; allowVideo?:boolean; leave: () => void } = $props();
+  let { tile:home, url:homeUrl = "", allowInput, allowVideo=false, openHere, onPage }: {
+    tile: string; url?: string; allowInput: boolean; allowVideo?:boolean;
+    /** 메인 PC 의 로컬 서버 · html 을 이 기기에서 — 중계로 이 타일의 틀(`tile`) 또는 새 탭(`tab`) */
+    openHere: (url: string, how: "tile" | "tab") => void;
+    /** 이 기기에서 고른 탭(따라가는 중이면 `null`) — 타일 · 탭 이름이 그 탭을 따른다(이 창에서만) */
+    onPage?: (page: { title: string; url: string } | null) => void;
+  } = $props();
   let selected=$state("");
   let pages=$state.raw<SharedPage[]>([]);
   let panel=$state<"settings"|"files"|null>(null);
   let addressBar: HTMLInputElement;
-  let adding=$state(false);
-  let pendingTab=$state.raw<{ tile:string; keys:Set<string>; closing?:string; until:number } | null>(null);
+  /** 메인 PC 의 답을 기다리는 탭 일 — `target` = 스피너를 돌릴 탭 줄 열쇠(＋ 로 여는 새 탭은 "+") */
+  let pendingTab=$state.raw<{ tile:string; keys:Set<string>; target:string; closing?:string; resume?:boolean; stay?:boolean; fresh?:boolean; until:number } | null>(null);
   let carry: { tile:string; until:number } | null = null;
+  /** [＋] 로 옮긴 빈 탭 — 화면이 없어 조작이 풀려도, 주소를 넣어 열린 페이지에서 조작을 이어 간다 */
+  let resumeBlank=false;
   let transferring=false;
   let activeTab: HTMLDivElement;
   const deviceName=remoteDeviceName();
   let timeline=$state(false);
   let stats=$state("");
+  let statsOn=$state(statsShown());
   const deviceId = remoteDeviceId();
   // 부모가 타일 키별로 다시 만든다. 복원은 새 연결에서 받은 공유 목록 안에서만 한다.
   const previousPage = untrack(() => savedPage(deviceId, home));
@@ -55,9 +72,13 @@
   } as const satisfies Record<VideoFailure,string>;
   const ms=(n:number|null)=>n==null?"—":n+" ms";
   const tile=$derived(selected || home);
+  const followed=(row:SharedPage)=>row.tile===home && (row.follow ?? row.visible);
   const page=$derived(selected ? pages.find(p=>p.key===selected) :
-    pages.find(p=>p.tile===home && p.visible) ?? pages.find(p=>p.tile===home));
+    pages.find(followed) ?? pages.find(p=>p.tile===home && !p.wake));
   const url=$derived(page?.url ?? (selected ? "" : homeUrl));
+  /** 페이지가 없는 탭(빈 탭 · 여는 중) — 화면을 받지 않는다. 빈 탭이면 주소를 넣어 연다(조작 허용 · `remote_browser_open`). */
+  const idle=$derived(!!page?.wake);
+  const blankTab=$derived(idle && !!page?.blank);
   const latest=$derived(page?.actions.at(-1));
   const mark=$derived(page?.highlight);
   const actionLabels={
@@ -91,9 +112,22 @@
               const next=siblings.find(row=>row.visible) ?? siblings[0];
               chooseTab(next?.key ?? "", !!next);
             }
+          } else if (pending.fresh) {
+            // [＋] 로 연 빈 새 탭 — 그 탭으로 옮겨 주소를 받는다
+            const fresh=siblings.find(row=>!pending.keys.has(row.key) && row.wake && row.blank);
+            if (fresh) {
+              chooseTab(fresh.key, false);
+              resumeBlank=!!pending.resume;
+              // 폰은 화면 키보드가 튀지 않게 — 주소 칸은 사람이 누를 때만
+              if (!handheld()) void tick().then(()=>addressBar?.focus());
+            }
           } else {
-            const opened=siblings.filter(row=>!pending.keys.has(row.key));
-            if (opened.length===1) chooseTab(opened[0].key, true);
+            const opened=siblings.filter(row=>!pending.keys.has(row.key) && !row.wake);
+            // 따라가던 빈 탭에 주소를 넣었으면 새 줄로 옮기지 않고 계속 따라간다
+            if (opened.length===1) {
+              if (pending.stay) pendingTab=null;
+              else chooseTab(opened[0].key, pending.resume ?? true);
+            }
           }
         }
       } else pages=[];
@@ -118,15 +152,16 @@
   }
   function chooseTab(key:string, resume=control) {
     pendingTab=null;
+    resumeBlank=false;
     keysOpen=false;
-    adding=false;
     address=null;
     invalid=false;
     panel=null;
+    hereMenu=null;
     const next=key || home;
     if (tile===next && !resume) carry=null;
     if (tile!==next) {
-      const destination=key ? pages.find(row=>row.key===key) : pages.find(row=>row.tile===home && row.visible);
+      const destination=key ? pages.find(row=>row.key===key) : pages.find(followed);
       // 같은 타일은 다음 페이지가 인수할 때 서버가 이전 페이지를 해제한다.
       transferring=!!(resume && control && page && destination?.tile===page.tile);
       carry=resume ? {tile:next, until:Date.now()+5000} : null;
@@ -135,21 +170,92 @@
     }
     void tick().then(()=>activeTab?.querySelector('[aria-current="page"]')?.scrollIntoView({block:"nearest",inline:"nearest"}));
   }
+  // [＋] — 브라우저처럼 보던 탭의 타일 끝에 빈 새 탭을 열고 그 탭으로 옮긴다(메인 PC 에서 고른 탭은 그대로).
   async function beginTab() {
+    if (pendingTab || !canInput) return;
     keysOpen=false;
     panel=null;
-    adding=true;
-    address="";
-    invalid=false;
-    await tick();
-    addressBar.focus();
+    const pending={ tile:page?.tile ?? home, keys:new Set(pages.map(p=>p.key)), target:"+", resume:control, fresh:true, until:Date.now()+10000 };
+    pendingTab=pending;
+    const ok=await invoke("remote_browser_open",{tile:pending.tile,key:null,url:""}).then(()=>true,()=>false);
+    if (!ok && pendingTab===pending) { pendingTab=null; inputError=true; }
   }
-  async function changeTabs(kind:"opentab"|"closetab", dest?:string) {
+  // 메인 PC 에서 고르지 않은 빈 탭 닫기 — 닫히면 이웃 탭으로 옮긴다
+  async function dropTab(row:SharedPage) {
+    if (pendingTab || !canInput || !row.wake) return;
+    const pending={ tile:row.tile, keys:new Set(pages.map(p=>p.key)), target:row.key, closing:row.key, until:Date.now()+7000 };
+    pendingTab=pending;
+    const ok=await invoke("remote_browser_drop",{tile:row.tile,key:row.wake}).then(()=>true,()=>false);
+    if (!ok && pendingTab===pending) { pendingTab=null; inputError=true; }
+  }
+  // 메인 PC 에서 아직 열지 않은 탭 — 메인 PC 가 화면 밖에서 열면 새 줄이 생기고, 그 줄을 고른다(새 탭 열기와 같은 기다림).
+  async function wakeTab(row:SharedPage) {
+    if (pendingTab || !row.wake) return;
+    const pending={ tile:row.tile, keys:new Set(pages.map(p=>p.key)), target:row.key, resume:control, until:Date.now()+10000 };
+    pendingTab=pending;
+    const ok=await invoke("remote_browser_wake",{tile:row.tile,key:row.wake}).then(()=>true,()=>false);
+    if (!ok && pendingTab===pending) { pendingTab=null; inputError=true; }
+  }
+  // 빈 탭(`row`)에 주소를 넣거나 같은 타일에 새 탭을 연다 — 메인 PC 가 열면 새 줄이 생기고, 그 줄을 고른다.
+  async function openTab(row:SharedPage, dest:string) {
+    if (pendingTab || !canInput) return;
+    const pending={ tile:row.tile, keys:new Set(pages.map(p=>p.key)), target:row.key, resume:control || resumeBlank,
+      stay:!selected && !!row.follow, until:Date.now()+10000 };
+    pendingTab=pending;
+    const ok=await invoke("remote_browser_open",{tile:pending.tile,key:row.wake,url:dest}).then(()=>true,()=>false);
+    if (!ok && pendingTab===pending) { pendingTab=null; inputError=true; }
+  }
+  async function changeTabs(kind:"closetab") {
     if (!page || sending || pendingTab || !canInput) return;
-    const pending={ tile:page.tile, keys:new Set(pages.map(p=>p.key)),
+    const pending={ tile:page.tile, keys:new Set(pages.map(p=>p.key)), target:page.key,
       closing:kind==="closetab" ? page.key : undefined, until:Date.now()+7000 };
     pendingTab=pending;
-    if (!await send(dest ? {kind,url:dest} : {kind}) && pendingTab===pending) pendingTab=null;
+    if (!await send({kind}) && pendingTab===pending) pendingTab=null;
+  }
+  /** [↗] 가 열 주소 — 빈 탭은 적은 주소(외부 사이트 · 루프백 서버), 그 밖은 지금 탭의 주소 */
+  const hereUrl=$derived.by(()=>{
+    if (blankTab) return (address ?? "").trim() ? remoteDestination(address ?? "",settings.webSearchEngine) : null;
+    return page?.url || null;
+  });
+  $effect(()=>{
+    const seen=selected && page ? { title:page.title || (page.blank ? t("pane.mirror.cast.newLabel") : ""), url:page.url } : null;
+    untrack(()=>onPage?.(seen));
+  });
+  $effect(()=>()=>untrack(()=>onPage?.(null)));
+  /** 메인 PC 북마크 — 북마크 바(어느 탭이나)와 빈 탭 목록. 누르면 지금 탭(메인 PC)에서 연다. 원격에서는 고치지 못한다 */
+  let marks=$state.raw<WebBookmark[]>([]);
+  $effect(()=>{
+    // 조작 권한이면 읽는다 — 다른 기기 · AI 가 잠깐 조작을 쥐어도 바를 걷지 않는다(화면이 위아래로 튀지 않게)
+    if (!allowInput) return;
+    let live=true;
+    void invoke<{url:string;title:string;icon?:string}[]>("remote_browser_bookmarks").then(rows=>{
+      if (live) marks=Array.isArray(rows) ? rows.flatMap(r=>bookmarkFrom(r.url,r.title,r.icon) ?? []) : [];
+    },()=>{ if (live) marks=[]; });
+    return ()=>{ live=false; };
+  });
+  /** 로컬 서버 · html 이면 고르는 메뉴(그 주소) */
+  let hereMenu=$state<string|null>(null);
+  $effect(()=>{ if (hereMenu!==null) return watchRelayStatus(); });
+  /** 누른 그 자리에서 창을 연다 — `await` 를 앞에 두지 않는다 */
+  function openOnDevice() {
+    const dest=hereUrl;
+    if (!dest) { invalid=blankTab && !!(address ?? "").trim(); return; }
+    const local=relayView(dest);
+    // 적은 주소로는 루프백 서버만 — html 은 메인 PC 가 연 탭일 때만
+    if (local && (local.kind==="server" || !blankTab)) { panel=null; keysOpen=false; hereMenu=dest; return; }
+    if (!local && webHost(dest)!=="") window.open(dest,"_blank","noopener,noreferrer");
+  }
+  function pickHere(how:"tile"|"tab") {
+    const dest=hereMenu;
+    hereMenu=null;
+    if (dest) openHere(dest,how);
+  }
+  /** 북마크 열기 — 빈 탭이면 그 자리에 페이지를, 그 밖에는 지금 탭에서 연다(메인 PC) */
+  function openMark(dest:string) {
+    if (!page || sending || pendingTab || !canInput) return;
+    address=null;
+    if (blankTab) void openTab(page,dest);
+    else if (!idle) void send({kind:"navigate",url:dest});
   }
   function navigate() {
     const raw=address ?? url;
@@ -157,7 +263,7 @@
     invalid = !dest;
     if (!dest || sending) return;
     address=null;
-    if (adding) { adding=false; void changeTabs("opentab",dest); }
+    if (blankTab && page) void openTab(page,dest);
     else void send({kind:"navigate",url:dest});
   }
   let canvas: HTMLCanvasElement;
@@ -198,6 +304,9 @@
   const ai = $derived(!control ? page?.ai : null);
   const other = $derived(!control && !page?.mine ? page?.controller : null);
   const occupied = $derived(!!ai || !!other);
+  /** 조작 단추를 보이고 누를 수 있게 둔다 — `canInput` 에서 조작을 가져오는 중(`taking`)을 뺀 값. 자주 바뀌는 값을 넣으면 단추가
+   * 사라졌다 나타나거나 흐려졌다 돌아오며 깜빡인다. 그 검사는 누를 때 한다 */
+  const inputShown = $derived(allowInput && !occupied);
   const pausedAi = $derived(control && page?.mine ? page.pausedAi : null);
   const canInput = $derived(allowInput && !occupied && !taking);
   // 목록이 갱신되기 전의 경합은 서버가 다시 막는다. 다른 소유자에게 초안을 넘기지 않는다.
@@ -206,7 +315,7 @@
       cancelCommit();
       composing=false;
       draft="";
-      keysOpen=adding=invalid=false;
+      keysOpen=invalid=false;
       address=null;
       click=dragEnd=null;
       gesture=null;
@@ -314,7 +423,6 @@
     generation++;
     queued.length = 0;
     sending = composing = false;
-    adding=false;
     address = click = dragEnd = null;
     invalid = false;
     keyboard?.blur();
@@ -392,7 +500,8 @@
 
   $effect(() => {
     const key = tile;
-    if (paused || restoring) return;
+    if (idle) untrack(clearFrame);
+    if (paused || restoring || idle) return;
     let live = true;
     let attempt = 0;
     let retryAt = 0, retryDelay = 1000;
@@ -535,6 +644,8 @@
     };
   });
 
+  // 단추의 disabled 에 `sending` · `hasImage` 를 넣지 않는다 — 화면을 읽는 동안 수시로 바뀌어 단추가 흐려졌다 돌아오며 깜빡인다.
+  // `send` 가 보내는 중이면 줄에 쌓고, 화면이 없으면 거절한다.
   type Command = {kind:string; [key:string]: unknown};
   const queued: Command[] = [];
   async function send(input: Command) {
@@ -727,74 +838,82 @@
 }}/>
 <div class="viewer" bind:this={viewer} class:expanded data-float={expanded || fullscreen ? "" : undefined}>
   <div class="tools tabbar">
-    <button type="button" class="follow" aria-pressed={!selected} title={t("pane.mirror.cast.follow")}
-      aria-label={t("pane.mirror.cast.follow")} onclick={()=>chooseTab("")}><UiIcon name="monitor"/></button>
     <div class="tabs" onwheel={ev=>{
       const tabs=ev.currentTarget;
       if (tabs.scrollWidth>tabs.clientWidth && Math.abs(ev.deltaY)>Math.abs(ev.deltaX)) {
         ev.preventDefault();
         tabs.scrollLeft+=ev.deltaY;
       }
-    }} role="group" aria-label={t("pane.mirror.cast.page")} bind:this={activeTab}>
+    }} role="group" aria-label={t("pane.mirror.cast.page")} style:--tab-n={pages.length} bind:this={activeTab}>
       {#each pages as row (row.key)}
         {@const current = page?.key===row.key}
         <div class="tab" class:current>
           <button type="button" class="label" aria-current={current?"page":undefined}
             title={(row.visible?"":t("pane.mirror.cast.hidden")+" · ")+(row.title||row.url)}
-            onclick={()=>chooseTab(row.key)}>
-            <span class="dot" class:visible={row.visible}></span>
-            <span class="truncate">{row.title||row.url}</span>
+            disabled={!!row.wake && !row.blank && !!pendingTab} onclick={()=>row.wake && !row.blank ? void wakeTab(row) : chooseTab(row.key)}>
+            <span class="ico" class:visible={row.visible} aria-hidden="true">{#if pendingTab?.target===row.key}<BusyRing size={14}/>{:else}<UiIcon name="globe" size={14}/>{/if}</span>
+            <span class="truncate">{row.title||row.url||t("pane.mirror.cast.newLabel")}</span>
           </button>
-          {#if current && canInput}
-            <button type="button" class="close-tab" disabled={!!pendingTab || !hasImage || sending}
+          {#if current && inputShown && (!row.wake || (row.blank && !row.visible))}
+            <!-- 빈 탭은 메인 PC 에서 고르지 않았을 때만 닫는다(메인 PC 화면은 그대로) -->
+            <button type="button" class="close-tab" disabled={!!pendingTab}
               title={t("pane.mirror.cast.closeTab")} aria-label={t("pane.mirror.cast.closeTab")}
-              onclick={()=>void changeTabs("closetab")}><UiIcon name="close" size={12}/></button>
+              onclick={()=>void (row.wake ? dropTab(row) : changeTabs("closetab"))}><UiIcon name="close" size={12}/></button>
           {/if}
         </div>
       {:else}
         <span class="truncate">{t("pane.mirror.cast.title")}</span>
       {/each}
     </div>
-    {#if canInput && page}
+    {#if inputShown && (page || pages.some(row=>row.tile===home))}
       <button type="button" class="new-tab" title={t("pane.mirror.cast.newTab")} aria-label={t("pane.mirror.cast.newTab")}
-        disabled={!!pendingTab || !hasImage} onclick={()=>void beginTab()}><UiIcon name="plus" size={16}/></button>
+        disabled={!!pendingTab} onclick={()=>void beginTab()}>{#if pendingTab?.target==="+"}<BusyRing size={16}/>{:else}<UiIcon name="plus" size={16}/>{/if}</button>
     {/if}
   </div>
   <form class="tools navigation" onsubmit={(e) => { e.preventDefault(); if(canInput) navigate(); }}>
-    {#if canInput && !adding}
-      <button type="button" aria-label={t("pane.web.back")} title={t("pane.web.back")} disabled={!hasImage || sending || !back} onclick={() => void send({kind:"back"})}><UiIcon name="chevron-left"/></button>
-      <button type="button" aria-label={t("pane.web.forward")} title={t("pane.web.forward")} disabled={!hasImage || sending || !forward} onclick={() => void send({kind:"forward"})}><UiIcon name="chevron"/></button>
-      <button type="button" aria-label={t("pane.web.reload")} title={t("pane.web.reload")} disabled={!hasImage || sending} onclick={() => void send({kind:"reload"})}><UiIcon name="refresh"/></button>
+    {#if inputShown}
+      <button type="button" aria-label={t("pane.web.back")} title={t("pane.web.back")} disabled={!back} onclick={() => void send({kind:"back"})}><UiIcon name="chevron-left"/></button>
+      <button type="button" aria-label={t("pane.web.forward")} title={t("pane.web.forward")} disabled={!forward} onclick={() => void send({kind:"forward"})}><UiIcon name="chevron"/></button>
+      <button type="button" aria-label={t("pane.web.reload")} title={t("pane.web.reload")} onclick={() => void send({kind:"reload"})}><UiIcon name="refresh"/></button>
     {/if}
-    {#if adding}<strong>{t("pane.mirror.cast.newLabel")}</strong>{/if}
-    <div class="address" class:adding>
-      <UiIcon name={adding?"search":"globe"}/>
+    <div class="address">
+      <UiIcon name={blankTab?"search":"globe"}/>
       <input bind:this={addressBar} readonly={!canInput} type="text" inputmode="url" autocomplete="off" spellcheck="false" value={address ?? url}
-        aria-label={t("pane.web.address")} aria-invalid={invalid} placeholder={adding?t("pane.mirror.cast.newAddress"):"https://"} maxlength="16384"
+        aria-label={t("pane.web.address")} aria-invalid={invalid} placeholder={blankTab?t("pane.mirror.cast.newAddress"):"https://"} maxlength="16384"
         onfocus={(e) => e.currentTarget.select()} oninput={(e) => { address = e.currentTarget.value; invalid = false; }}
-        onkeydown={(e) => { if (e.code === "Escape") { adding=false; address = null; invalid = false; } }}/>
-      {#if adding}
-        <button type="button" title={t("pane.mirror.cast.cancel")} aria-label={t("pane.mirror.cast.cancel")} onclick={()=>{adding=false;address=null;invalid=false;}}><UiIcon name="close"/></button>
-      {/if}
-      {#if canInput && address!==null}<button aria-label={t("pane.mirror.cast.go")} title={t("pane.mirror.cast.go")} disabled={!hasImage || sending}><UiIcon name="arrow-right"/></button>{/if}
+        onkeydown={(e) => { if (e.code === "Escape") { address = null; invalid = false; } }}/>
+      {#if canInput && address!==null}<button aria-label={t("pane.mirror.cast.go")} title={t("pane.mirror.cast.go")}><UiIcon name="arrow-right"/></button>{/if}
     </div>
-    {#if !adding}
-      {#if stats}<span class="speed" title={stats}>{stats.split(" · ").slice(0,2).join(" · ")}</span>{/if}
-      <button type="button" class="pause" title={pauseLabel} aria-label={pauseLabel} onclick={() => { panel=null; paused=!paused; }}>
-        <UiIcon name={paused ? "play" : "pause"}/>
-      </button>
-      {#if isRemote}
-        <button type="button" class="transfer" title={t("pane.mirror.cast.files")} aria-label={t("pane.mirror.cast.files")}
-          aria-expanded={panel==="files"} onclick={()=>{keysOpen=false; panel=panel==="files"?null:"files";}}><UiIcon name="folder"/></button>
-      {/if}
-      <button type="button" class="full" aria-pressed={fullscreen || expanded} onclick={() => void toggleFull()}
-        title={t("pane.mirror.cast.full")} aria-label={t("pane.mirror.cast.full")}><UiIcon name={fullscreen||expanded?"restore":"maximize"}/></button>
-      <button type="button" class="options" aria-expanded={panel==="settings"} onclick={()=>{keysOpen=false; panel=panel==="settings"?null:"settings";}}
-        title={t("pane.mirror.cast.details")} aria-label={t("pane.mirror.cast.details")}><UiIcon name="settings" size={16}/></button>
+    {#if page && (!blankTab || inputShown)}
+      <button type="button" class="here" title={t("pane.mirror.cast.here")} aria-label={t("pane.mirror.cast.here")}
+        aria-expanded={hereMenu!==null} disabled={!hereUrl} onclick={openOnDevice}><UiIcon name="external"/></button>
     {/if}
+    <button type="button" class="pause" title={pauseLabel} aria-label={pauseLabel} onclick={() => { panel=null; paused=!paused; }}>
+      <UiIcon name={paused ? "play" : "pause"}/>
+    </button>
+    {#if isRemote}
+      <button type="button" class="transfer" title={t("pane.mirror.cast.files")} aria-label={t("pane.mirror.cast.files")}
+        aria-expanded={panel==="files"} onclick={()=>{keysOpen=false; panel=panel==="files"?null:"files";}}><UiIcon name="folder"/></button>
+    {/if}
+    <button type="button" class="full" aria-pressed={fullscreen || expanded} onclick={() => void toggleFull()}
+      title={t("pane.mirror.cast.full")} aria-label={t("pane.mirror.cast.full")}><UiIcon name={fullscreen||expanded?"restore":"maximize"}/></button>
+    <button type="button" class="options" aria-expanded={panel==="settings"} onclick={()=>{keysOpen=false; panel=panel==="settings"?null:"settings";}}
+      title={t("pane.mirror.cast.details")} aria-label={t("pane.mirror.cast.details")}><UiIcon name="settings" size={16}/></button>
   </form>
   {#if invalid}<small role="alert">{t("pane.mirror.cast.invalid")}</small>{/if}
-  {#if pendingTab}<small role="status">{t("pane.mirror.cast.openPending")}</small>{/if}
+  {#if allowInput && marks.length}
+    <!-- 메인 PC 북마크 바(`WebView.svelte` `.bm-bar`)와 같은 모양 · 넘치면 가로로 민다 -->
+    <div class="bm-bar" role="toolbar" aria-label={t("pane.web.bookmarksBar")}>
+      {#each marks as mark (mark.url)}
+        <button type="button" class="bm-item" title={mark.url} disabled={!inputShown}
+          onclick={()=>openMark(mark.url)}>
+          {#if mark.icon}<img class="bm-ico" src={mark.icon} alt="" draggable="false"/>{:else}<UiIcon name="globe" size={14}/>{/if}
+          <span class="bm-name">{bookmarkName(mark)}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if pendingTab}<span class="sr-only" role="status">{t("pane.mirror.cast.openPending")}</span>{/if}
   <div class="screen" bind:this={screen} bind:clientWidth={width} bind:clientHeight={height}>
     <canvas bind:this={canvas} class:control={canInput} onpointerdown={down} onpointermove={move} onpointerup={up}
       style:transform={`translate(${view.x}px, ${view.y}px) scale(${view.scale})`}
@@ -803,6 +922,7 @@
       oncontextmenu={ev=>{ev.preventDefault();const at=point(ev);if(at && canInput)void send({kind:"pointer",phase:"right",...at});}}
       onwheel={wheel}
       aria-label={t("pane.mirror.cast.title")}></canvas>
+    {#if statsOn && stats}<span class="stats-float" aria-live="off">{stats}</span>{/if}
     {#if hasImage}
       {#if mark && !control}
         <div class="highlight"
@@ -815,8 +935,8 @@
         {click} {dragEnd} screenWidth={width} screenHeight={height}
         left={view.x + (width-imageWidth)/2*view.scale} top={view.y + (height-imageHeight)/2*view.scale}
         width={imageWidth*view.scale} height={imageHeight*view.scale}/>
-      {#if !control && !panel}
-        <!-- 보는 동안에는 상태만 띄우고 첫 클릭과 스크롤은 화면으로 통과시킨다. -->
+      {#if !control && !panel && (occupied || taking)}
+        <!-- 보는 동안에는 상태만 띄우고 첫 클릭과 스크롤은 화면으로 통과시킨다. 그냥 보는 중에는 띄우지 않는다(공유 표시는 메인 PC 의 페이지 탭). -->
         <div class="cast-status" class:occupied={occupied || taking}>
           <span class="status-label" role="status">
             {#if ai}
@@ -825,12 +945,10 @@
             {:else if other}
               <UiIcon name="monitor" size={15}/>
               <span class="owner truncate" title={other}>{other} · {t("pane.mirror.cast.driving")}</span>
-            {:else if !taking}
-              <span class="live-dot"></span>{t("pane.mirror.cast.sharing")}
             {/if}
           </span>
           {#if allowInput && (occupied || taking)}
-            <button type="button" class="control-toggle" disabled={taking || sending} onclick={()=>void takeControl(true)}>
+            <button type="button" class="control-toggle" disabled={taking} onclick={()=>void takeControl(true)}>
               <UiIcon name={taking?"clock":"pointer"} size={15}/>
               {t(taking ? "pane.mirror.cast.taking" : "pane.mirror.cast.take")}
             </button>
@@ -838,17 +956,38 @@
         </div>
       {/if}
     {/if}
-    {#if !hasImage && (paused || waitStatus !== "silent")}
+    {#if idle && blankTab && allowInput && marks.length}
+      <div class="marks">
+        <div class="marks-in" role="group" aria-label={t("pane.web.bookmarks")}>
+          <h4 class="marks-head">{t("pane.web.bookmarks")}</h4>
+          {#each marks as mark (mark.url)}
+            <button type="button" class="mark" title={mark.url} disabled={!inputShown} onclick={()=>openMark(mark.url)}>
+              <span class="mark-lead" class:pic={mark.icon!==undefined} aria-hidden="true">
+                {#if mark.icon}<img src={mark.icon} alt="" draggable="false"/>{:else}<UiIcon name="globe" size={16}/>{/if}
+              </span>
+              <span class="mark-name">{bookmarkName(mark)}</span>
+              <span class="mark-host">{webHost(mark.url)}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {:else if idle}
+      <div class="idle-tab" role="status">
+        <UiIcon name="globe" size={28}/>
+        <p>{t(!blankTab ? "pane.mirror.cast.loading" : canInput ? "pane.mirror.cast.blankInput" : "pane.mirror.cast.blank")}</p>
+      </div>
+    {:else if !hasImage && (paused || waitStatus !== "silent")}
       <p role="status">{t(paused ? "pane.mirror.cast.paused" : waitStatus === "delayed" ? "pane.mirror.cast.unavailable" : "pane.mirror.cast.loading")}</p>
     {/if}
     {#if canInput}
-      {#if pausedAi && page?.waiting && !panel && !keysOpen && !adding}
-        <button type="button" class="resume-ai" disabled={sending || !hasImage} onclick={()=>void handBack()}
+      {#if pausedAi && page?.waiting && !panel && !keysOpen}
+        <button type="button" class="resume-ai" onclick={()=>void handBack()}
           title={pausedAi+" · "+t("pane.mirror.cast.waiting")}>
           <UiIcon name="ai" size={15}/>{t("pane.mirror.cast.handBack")}
         </button>
       {/if}
-      {#if !keysOpen && !panel && !adding}
+      <!-- 빈 탭 · 여는 중인 탭에는 글을 보낼 페이지가 없다 -->
+      {#if !keysOpen && !panel && !idle}
         <button type="button" class="open-keys" bind:this={keysButton} title={t("pane.mirror.cast.keyboard")}
           aria-label={t("pane.mirror.cast.keyboard")} onclick={()=>toggleKeys(true)}><UiIcon name="keyboard" size={18}/></button>
       {/if}
@@ -863,15 +1002,28 @@
           oncompositionend={(ev) => finishComposition(ev.currentTarget)}
           oninput={(ev) => { if (!(ev instanceof InputEvent && ev.isComposing)) flushText(ev.currentTarget); }}
           placeholder={t(direct ? "pane.mirror.cast.direct" : "pane.mirror.cast.text")} maxlength="1024" />
-        {#if !direct}<button disabled={sending || !draft}>{t("pane.mirror.cast.send")}</button>{/if}
+        {#if !direct}<button disabled={!draft}>{t("pane.mirror.cast.send")}</button>{/if}
         {#each ["Backspace","Tab","Enter","Escape"] as key,i}
-          <button type="button" aria-label={key} title={key} disabled={sending || !hasImage} onclick={() => void send({kind:"key",key})}>
+          <button type="button" aria-label={key} title={key} onclick={() => void send({kind:"key",key})}>
             <span class="key-name">{key}</span><span class="key-short">{["⌫","⇥","↵","Esc"][i]}</span>
           </button>
         {/each}
         <button type="button" class="close-keys" aria-label={t("pane.mirror.cast.close")} title={t("pane.mirror.cast.close")}
           onclick={()=>toggleKeys(false)}><UiIcon name="close"/></button>
       </form>
+    {/if}
+    {#if hereMenu!==null}
+      {@const off=relayUsable()===false}
+      <button type="button" class="backdrop" aria-label={t("pane.mirror.cast.close")} onclick={()=>hereMenu=null}></button>
+      <div class="here-menu" role="menu" aria-label={t("pane.mirror.cast.here")}>
+        <button type="button" role="menuitem" disabled={off} onclick={()=>pickHere("tile")}>
+          <strong>{t("pane.mirror.cast.hereTile")}</strong><small>{t("pane.mirror.cast.hereTileHint")}</small>
+        </button>
+        <button type="button" role="menuitem" disabled={off} onclick={()=>pickHere("tab")}>
+          <strong>{t("pane.mirror.cast.hereTab")}</strong><small>{t("pane.mirror.cast.hereTabHint")}</small>
+        </button>
+        {#if off}<small class="off">{t("app.localServer.off")}</small>{/if}
+      </div>
     {/if}
     {#if panel}
       <button type="button" class="backdrop" aria-label={t("pane.mirror.cast.close")} onclick={()=>panel=null}></button>
@@ -885,7 +1037,7 @@
         {:else}
           {#if control}
             <button type="button" class="end-control" title={pausedAi || (page?.waiting ? t("pane.mirror.cast.waiting") : undefined)}
-              disabled={sending || !hasImage} onclick={()=>void handBack()}>
+              onclick={()=>void handBack()}>
               <UiIcon name={pausedAi || page?.waiting?"ai":"check"}/>
               {#if pausedAi || page?.waiting}
                 <span class="waiting">{t("pane.mirror.cast.handBack")}</span>
@@ -931,6 +1083,9 @@
                 </select>
               {/if}
             {/if}
+          </div>
+          <div class="row">
+            <button type="button" aria-pressed={statsOn} onclick={()=>{statsOn=!statsOn; showStats(statsOn);}}>{t("pane.mirror.cast.showStats")}</button>
           </div>
           <div class="diagnostics">
             <strong>{stats}</strong>
@@ -983,8 +1138,7 @@
               {:else}<li>{t("pane.mirror.cast.noActivity")}</li>{/each}
             </ol>
           {/if}
-          <small>{t("pane.mirror.cast.gestures")}</small>
-          <button class="device" type="button" onclick={leave}><UiIcon name="external"/>{t("pane.mirror.cast.device")}</button>
+          {#if !handheld()}<small>{t("pane.mirror.cast.gestures")}</small>{/if}
         {/if}
       </aside>
     {/if}
@@ -994,7 +1148,7 @@
 
 <style>
   .viewer { --tint:color-mix(in srgb,var(--accent) 13%,transparent); font-size:12px; container-type:inline-size; display:flex; flex-direction:column; height:100%; min-width:0; color:var(--fg); background:var(--surface-raised-solid); }
-  .screen { flex:1; min-height:0; position:relative; overflow:hidden; background:#101114; }
+  .screen { flex:1; min-height:0; position:relative; overflow:hidden; background:var(--tile-inner, var(--bg-panel)); }
   canvas { width:100%; height:100%; object-fit:contain; display:block; touch-action:none; transform-origin:top left; }
   canvas.control { cursor:crosshair; }
   .viewer:fullscreen, .expanded { width:100%; height:100%; }
@@ -1007,13 +1161,35 @@
   button:disabled { cursor:default; opacity:.45; }
   button:focus-visible,select:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
   .tabbar { background:var(--surface); border-bottom:1px solid var(--border); }
-  .tabs { overflow-x:auto; scrollbar-width:none; height:28px; }
-  .tab { gap:0; flex:0 1 auto; min-width:min(90px,35cqw); max-width:180px; border-radius:6px; border:1px solid transparent; }
-  .tab.current { background:var(--surface-raised-solid); border-color:var(--border); }
-  .label { flex:1 1 auto; justify-content:flex-start; min-height:26px; gap:7px; padding-inline:9px; }
-  .dot { box-sizing:border-box; width:6px; height:6px; flex:none; border-radius:50%; border:1px solid currentColor; opacity:.65; }
-  .dot.visible { background:var(--accent); border-color:var(--accent); opacity:1; }
-  .close-tab { min-height:22px; padding:2px 4px; margin-right:2px; }
+  /* 탭 모양 · 폭 · 간격은 메인 PC 브라우저 타일의 탭 줄(`WebTile.svelte` `.wtab`)과 같은 값 — 고른 면도 같은 토큰 */
+  /* 폭은 탭 수로 준다 — 내용 폭으로 두면 넉넉해도 탭이 줄어든다(메인 PC `.wtabs` 와 같은 식) */
+  .tabs { flex:0 1 calc(var(--tab-n, 1) * 170px - 2px); overflow-x:auto; scrollbar-width:none; height:28px; gap:2px; }
+  .tab { gap:0; flex:0 1 168px; min-width:30px; height:24px; box-sizing:border-box; overflow:hidden; font-size:12px;
+    color:var(--fg-3); border-radius:var(--radius-sm); border:1px solid transparent; }
+  .tab.current { color:var(--fg-1); background:var(--glass-pick, var(--surface-field)); border-color:var(--glass-border, var(--line)); }
+  /* 호버 배경은 제목과 × 를 묶은 탭 전체에 — 안쪽 단추는 따로 칠하지 않는다. */
+  .tab:hover { color:var(--fg-1); background:var(--bg-hover); }
+  .tab .label:hover:enabled { background:transparent; color:inherit; }
+  .label { flex:1 1 0; height:100%; min-height:0; justify-content:flex-start; gap:6px; padding:0 4px 0 7px; border:0; border-radius:0; }
+  /* 메인 PC 에서 보이는 탭은 강조색 아이콘 */
+  .ico { flex:none; display:inline-flex; width:14px; height:14px; align-items:center; justify-content:center; }
+  .ico.visible { color:var(--accent); }
+  .bm-bar { flex:none; display:flex; align-items:center; gap:2px; height:28px; padding:0 6px; overflow-x:auto; scrollbar-width:none;
+    border-bottom:1px solid var(--border); background:var(--tile-inner, var(--bg-panel)); }
+  .bm-bar::-webkit-scrollbar { display:none; }
+  .bm-item { flex:0 0 auto; max-width:140px; height:22px; gap:5px; padding:0 7px; font-size:11px; color:var(--fg-2); border-radius:var(--radius-sm); }
+  .bm-item:hover:enabled { color:var(--fg-1); background:var(--bg-hover); }
+  .bm-item :global(.ui-icon) { flex:none; color:var(--fg-3); }
+  .bm-ico { flex:none; width:14px; height:14px; object-fit:contain; border-radius:2px; }
+  .bm-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .close-tab { width:16px; height:16px; min-height:16px; padding:0; margin-right:4px; border:0; border-radius:999px; color:var(--fg-3); }
+  .tab .close-tab:hover:enabled { color:var(--fg-1); background:var(--bg-hover); }
+  @media (pointer:coarse) {
+    .tabs { height:34px; }
+    .tab { height:30px; }
+    .close-tab { width:24px; height:24px; min-height:24px; }
+  }
   .truncate { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .navigation { box-sizing:border-box; height:40px; flex:none; padding-block:5px; border-bottom:1px solid var(--border); }
   /* 화면 크기가 자동 해상도와 입력 좌표에 쓰인다. 접고 펼쳐도 영상 영역을 밀지 않는다. */
@@ -1032,10 +1208,9 @@
   input { min-width:0; flex:1; padding:4px 6px; outline:none; }
   .address,.keys input { background:var(--surface); border:1px solid var(--border); border-radius:8px; min-height:28px; }
   .address { flex:1; padding-inline:9px 2px; margin-inline:2px; gap:1px; }
-  .address:focus-within,.address.adding,.keys input:focus { border-color:var(--accent); }
+  .address:focus-within,.keys input:focus { border-color:var(--accent); }
   .address:has([aria-invalid=true]) { border-color:#df7459; }
   .address button { min-height:24px; }
-  .speed { font-size:11px; padding-inline:4px; font-variant-numeric:tabular-nums; opacity:.75; white-space:nowrap; }
   .keys button { border-color:var(--border); }
   .keys input { padding-inline:10px; }
   .backdrop { position:absolute; inset:0; width:100%; height:100%; }
@@ -1052,7 +1227,27 @@
   select { padding:4px 7px; min-width:0; max-width:160px; background:var(--surface-raised-solid); }
   .details small { opacity:.82; font-size:11px; }
   .diagnostics { font-variant-numeric:tabular-nums; background:var(--surface); padding:10px; border-radius:6px; display:grid; gap:6px; }
-  .device { color:var(--accent); gap:6px; }
+  /* 메인 PC 빈 탭의 북마크 목록(`WebView.svelte` `.marks`)과 같은 모양 */
+  .marks { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; padding:20px 16px 16px; overflow-y:auto;
+    background:var(--tile-inner, var(--bg-panel)); }
+  .marks-in { display:flex; flex-direction:column; gap:2px; width:100%; max-width:380px; }
+  .marks-head { margin:0; padding:0 12px 6px; font-size:10.5px; font-weight:600; letter-spacing:.06em; color:var(--fg-muted); }
+  .mark { justify-content:flex-start; gap:10px; width:100%; height:36px; min-height:36px; padding:0 12px 0 4px; font-size:var(--t-sm);
+    color:var(--fg-1); text-align:left; border:0; border-radius:var(--radius-row); }
+  .mark:hover:enabled { color:var(--fg-1); background:color-mix(in srgb, var(--fg-1) var(--state-hover), transparent); }
+  .mark-lead { flex:0 0 28px; display:grid; place-items:center; height:28px; color:var(--m3-on-primary-container);
+    background:var(--m3-primary-container); border-radius:50%; }
+  .mark-lead.pic { background:color-mix(in srgb, var(--fg-1) 8%, transparent); }
+  .mark-lead img { width:16px; height:16px; object-fit:contain; border-radius:3px; }
+  .mark-name { flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .mark-host { flex:1 1 0; min-width:0; overflow:hidden; font-size:var(--t-xs); color:var(--fg-3); text-align:right; white-space:nowrap; text-overflow:ellipsis; }
+  .here-menu { position:absolute; top:6px; right:6px; width:min(260px,100% - 12px); display:flex; flex-direction:column; gap:2px; padding:5px;
+    background:var(--surface-raised-solid); border-radius:10px; box-shadow:0 6px 24px #0003; }
+  .here-menu button { flex-direction:column; align-items:flex-start; gap:1px; padding:7px 10px; border-color:transparent; text-align:left; white-space:normal; }
+  .here-menu small { opacity:.72; font-size:11px; }
+  .here-menu .off { padding:4px 10px 6px; }
+  .idle-tab { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:16px; color:#dedfe2; }
+  .idle-tab p { position:static; display:block; padding:0; }
   ol { max-height:140px; overflow:auto; margin:0; padding:4px; list-style:none; }
   .viewer > small { padding:4px 8px; }
   p { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:16px; font-size:13px; color:#dedfe2; }
@@ -1066,7 +1261,6 @@
   .cast-status:has(.control-toggle) { padding-right:4px; }
   .status-label { display:flex; align-items:center; gap:6px; min-width:0; }
   .status-label:empty { display:none; }
-  .live-dot { width:6px; height:6px; border-radius:50%; background:#61dba6; }
   .control-toggle { pointer-events:auto; border-radius:16px; padding:5px 10px; gap:5px; color:#272043; background:#ded8ff; font-weight:600; }
   .control-toggle:hover:enabled { background:#f4f1ff; color:#201743; }
   .control-toggle:focus-visible { outline:2px solid white; outline-offset:1px; }
@@ -1076,9 +1270,11 @@
     border:1px solid #ffffff29; border-radius:18px; padding:7px 13px; box-shadow:0 3px 14px #0003;
     color:#fff; background:#191926f5; }
   .resume-ai:hover:enabled { color:#272043; background:#ded8ff; }
+  .stats-float { position:absolute; top:8px; right:8px; pointer-events:none; max-width:calc(100% - 16px); overflow:hidden; text-overflow:ellipsis;
+    padding:3px 8px; border-radius:6px; background:#181a23c8; color:#fff; font-size:11px; line-height:16px;
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
   .highlight { position:absolute; pointer-events:none; outline:2px solid #936df5; box-shadow:0 0 0 4px #936df540; border-radius:3px; }
   @container (max-width:610px) {
-    .speed { display:none; }
     .tools { padding-inline:4px; gap:2px; }
     .tools button { padding-inline:5px; }
   }

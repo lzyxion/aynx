@@ -26,6 +26,18 @@ const attestedAgents = new SvelteMap<string, string>();
 /** 메인 PC 가 거울로 알려 준 CLI(원격 창만 — 원격은 `autorun` 을 받지 않는다). 훅 신호가 먼저다. */
 const mirroredAgents = new SvelteMap<string, string>();
 
+/** 원격 창의 브라우저 타일에서 이 기기가 고른 탭 — 이름만 그 탭을 따른다. 이 창 메모리뿐이고 메인 PC · 다른 기기로 보내지 않는다 */
+const remoteWebPages = new SvelteMap<string, { title: string; url: string }>();
+
+export function reportRemoteWebPage(paneId: string, page: { title: string; url: string } | null): void {
+  if (page === null) {
+    remoteWebPages.delete(paneId);
+    return;
+  }
+  const was = remoteWebPages.get(paneId);
+  if (was?.title !== page.title || was.url !== page.url) remoteWebPages.set(paneId, page);
+}
+
 export function setMirroredAgents(next: ReadonlyMap<string, string>): void {
   for (const id of [...mirroredAgents.keys()]) if (!next.has(id)) mirroredAgents.delete(id);
   for (const [id, cli] of next) if (mirroredAgents.get(id) !== cli) mirroredAgents.set(id, cli);
@@ -108,6 +120,8 @@ export function displayName(pane: PaneSpec): string {
   if (pane.kind === "local") return paneIdentity(pane).name;
   // 원격 채팅 타일은 SSH AI 타일과 같은 이름(`CLI · 호스트`)
   if (pane.kind === "chat" && pane.chat?.host) return remotePaneName(pane.chat.host.alias, pane.chat.cli);
+  const seen = pane.kind === "web" ? remoteWebPages.get(pane.id) : undefined;
+  if (seen) return paneName({ ...pane, web: { ...pane.web, url: seen.url, title: seen.title } }, t);
   return paneName(pane, t);
 }
 

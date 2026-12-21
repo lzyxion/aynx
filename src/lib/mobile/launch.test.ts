@@ -8,7 +8,7 @@ describe("둘러보기 칸 순서", () => {
 });
 
 describe("새 탭 시트의 새 타일 칸", () => {
-  it("기본 셸 · AI 마다 · 로컬 파일 순서 — 같은 AI 는 한 번", () => {
+  it("기본 셸 · AI 마다 · 로컬 파일 · 브라우저 순서 — 같은 AI 는 한 번", () => {
     const items = launchItems({
       shellId: "pwsh",
       shellName: "PowerShell",
@@ -18,15 +18,16 @@ describe("새 탭 시트의 새 타일 칸", () => {
         { id: "claude", command: "claude", name: "Claude Code" },
       ],
       filesName: "로컬 파일",
+      webName: "브라우저",
     });
-    expect(items.map((i) => i.key)).toEqual(["shell", "ai:claude", "ai:codex", "localfs"]);
+    expect(items.map((i) => i.key)).toEqual(["shell", "ai:claude", "ai:codex", "localfs", "web"]);
     expect(items[0]).toMatchObject({ kind: "shell", shellId: "pwsh", name: "PowerShell" });
     expect(items[1]).toMatchObject({ kind: "ai", command: "claude" });
   });
 
-  it("AI 를 모두 끄면 셸 · 로컬 파일 둘 · 감지가 비면 셸 id 없음", () => {
-    const items = launchItems({ shellId: null, shellName: "셸", ai: [], filesName: "파일" });
-    expect(items.map((i) => i.kind)).toEqual(["shell", "localfs"]);
+  it("AI 를 모두 끄면 셸 · 로컬 파일 · 브라우저 · 감지가 비면 셸 id 없음", () => {
+    const items = launchItems({ shellId: null, shellName: "셸", ai: [], filesName: "파일", webName: "브라우저" });
+    expect(items.map((i) => i.kind)).toEqual(["shell", "localfs", "web"]);
     expect(items[0]).toMatchObject({ shellId: null });
   });
 });

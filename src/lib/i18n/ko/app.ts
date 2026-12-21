@@ -511,6 +511,7 @@ export const app = {
   "update.card.retry": "다시 시도",
   "update.restart.failed": "업데이트하려고 다시 시작하지 못했습니다: {error}",
   "dock.launch.aria": "이 탭에 열기",
+  "dock.launch.web": "브라우저",
   "dock.launch.localfs": "로컬 파일",
   "dock.launch.installAi": "AI CLI 설치",
   "dock.launch.installAiTip": "Claude Code · Codex 를 설치하면 이 자리에 나옵니다 — 설정 › AI 에이전트",
@@ -1914,6 +1915,8 @@ export const app = {
   "statusbar.remote.panel.disconnectAll": "모두 끊기",
   "statusbar.remote.panel.settings": "원격 접속 설정…",
   "statusbar.remote.panel.log": "최근 기록",
+  "statusbar.remote.panel.shared": "공유 중인 페이지",
+  "statusbar.remote.panel.show": "보기",
   "statusbar.remote.disconnected": "원격 세션 {n}개를 끊었습니다",
   // 원격 창의 메인 PC 화면 거울 · 배치 바꾸기 요청
   "mirror.locked": "이 배치 조작은 원격 창에서 할 수 없습니다 — 메인 PC 에서 해 주세요.",

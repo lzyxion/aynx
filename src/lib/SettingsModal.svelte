@@ -10,7 +10,8 @@
   import { setSettingsLeaveGuard } from "$lib/app/dock.svelte.js";
   import { saveAndReflect, settleSettingsClose } from "$lib/settings/settings-close";
   import { t } from "$lib/i18n/i18n.svelte.js";
-  import { SETTINGS_SECTIONS } from "$lib/settings-index";
+  import { settingsSectionsFor } from "$lib/settings-index";
+  import { isRemote } from "$lib/ipc";
   import { adoptExternalSettings, settingsExternal } from "$lib/settings-sync.svelte.js";
   import { toast } from "$lib/toast.svelte.js";
   import { syncStoredMode } from "$lib/mode.svelte.js";
@@ -19,6 +20,7 @@
   import "$lib/settings/settings.css";
   import SectionNav from "$lib/settings/SectionNav.svelte";
   import GeneralSection from "$lib/settings/GeneralSection.svelte";
+  import BrowserSection from "$lib/settings/BrowserSection.svelte";
   import CredentialsSection from "$lib/settings/CredentialsSection.svelte";
   import RemoteSection from "$lib/settings/RemoteSection.svelte";
   import AppThemeSection from "$lib/settings/AppThemeSection.svelte";
@@ -47,7 +49,7 @@
   }: { open?: boolean; onclose?: () => void } = $props();
 
   /** 팔레트의 설정 색인과 같은 표 — 순서 · 숨김 규칙은 `settings-index.ts` 에 */
-  const SECTIONS = SETTINGS_SECTIONS;
+  const SECTIONS = settingsSectionsFor(isRemote);
   let activeTab = $state<string>("theme");
   let mcpManager = $state<ReturnType<typeof McpManager> | undefined>();
   let mcpSection = $state<ReturnType<typeof McpSection> | undefined>();
@@ -239,6 +241,10 @@
 
       <section hidden={activeTab !== "terminal"}>
         <TerminalSection active={activeTab === "terminal"} />
+      </section>
+
+      <section hidden={activeTab !== "browser"}>
+        <BrowserSection active={open && activeTab === "browser"} />
       </section>
 
       <section hidden={activeTab !== "snippets"}>

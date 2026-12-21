@@ -4,7 +4,10 @@ import type { Recovery, VideoFailure } from "./browser-quality";
 import { frameCost, frameIntervals, lossPercent, receiverLimited, type FrameIntervals, type PacketCounts, type VideoPriority, type VideoRate, type VideoReport } from "./browser-quality";
 
 export type Activity = {who:string; at:number; kind:"click"|"type"|"hover"|"scroll"|"navigate"|"select"|"wait"|"key"};
-export type SharedPage = {key:string;tile:string;title:string;url:string;visible:boolean;recent:boolean;actions:Activity[];
+// 줄은 메인 PC 의 탭 순서다. `wake` = 페이지가 없는 탭의 열쇠 — `blank` 면 빈 탭(주소를 넣어 연다 · `remote_browser_open`),
+// 아니면 아직 열지 않은 탭(고르면 `remote_browser_wake` 로 열고 새 `page/…` 줄로 옮겨 간다).
+// `follow` = 타일 열쇠로 볼 때(따라가기) 보는 줄 — 메인 PC 에서 고른 탭, 그 탭에 페이지가 없고 보이는 페이지도 없으면 가장 최근에 숨긴 페이지다.
+export type SharedPage = {key:string;tile:string;title:string;url:string;visible:boolean;follow?:boolean;recent:boolean;actions:Activity[];wake?:string;blank?:boolean;
   controller?:string|null;mine?:boolean;waiting?:boolean;ai?:string|null;pausedAi?:string|null;resuming?:boolean;
   highlight?:{x:number;y:number;w:number;h:number}};
 

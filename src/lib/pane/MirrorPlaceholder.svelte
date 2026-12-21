@@ -1,7 +1,7 @@
 <script lang="ts">
   // 원격 창의 거울에서 함께 볼 수 없는 타일의 자리 — 서버 상태(DB 연결 · 트랜잭션)를 타일 열쇠로 쥔 타일. 쿼리 타일은 [가져오기](같은 열쇠로
   // 메인 PC 의 연결을 넘겨받는다 — 한 번에 한쪽만), 모르는 종류는 [원격에서 따로 열기](새 열쇠)다(`mirror/tile-policy`).
-  // 화면 공유를 켠 메인 PC의 보이는 페이지는 RemoteBrowserTile로 본다. 이 기기에서 따로 여는 경우 루프백 http 는
+  // 화면 공유를 켠 메인 PC의 보이는 페이지는 RemoteBrowserTile로 보고, 그 [↗] 가 이 기기에서 연다. 루프백 http 는
   // 이 기기에서 그대로 열면 이 기기 자신을 가리키므로 "로컬 서버 보기" 중계로만 연다(새 탭 · 이 타일 안의 틀 — `app/local-relay`).
   // 메인 PC 가 연 로컬 html(`file:///C:/…`)도 같은 단추 둘로 중계해 연다(그 폴더를 읽기만). 시작 화면에서 적은 주소는 루프백 http 뿐이다.
   // 경고: 틀의 `sandbox` 에 `allow-top-navigation*` · `allow-popups-to-escape-sandbox` 를 넣지 않는다 — 중계된 페이지가 원격 창을 다른 곳으로 보낸다.
@@ -12,7 +12,9 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { homeTileKey, openOwnInstance, takeOverTile } from "$lib/app/mirror.svelte.js";
   import { invoke } from "$lib/ipc";
+  import type { SharedPage } from "$lib/web/browser-feed";
   import { veilVisible } from "$lib/app/veil.svelte.js";
+  import { reportRemoteWebPage } from "$lib/app/titles.svelte.js";
   import RemoteBrowserTile from "./RemoteBrowserTile.svelte";
   import { openLocalServer, relayTileOf, relayUsable, stopViewingLocalServer, viewLocalServer, watchRelayStatus } from "$lib/app/local-relay.svelte.js";
   import {
@@ -28,6 +30,8 @@
   import { relayKeyLabel, relayView, relayViewKey } from "$lib/web/relay";
   import { parseRelayInput, relayLabel } from "$lib/web/relay-input";
   import type { PaneSpec } from "$lib/session";
+  import { toast } from "$lib/toast.svelte";
+  import { bookmarkFrom, bookmarkName, type WebBookmark } from "$lib/web/bookmarks";
 
   /** `shown` 거짓 = 다른 탭 · 다른 타일의 최대화 뒤로 숨었다 — 틀로 보기를 걷는다 */
   let { pane, shown = true }: { pane: PaneSpec; shown?: boolean } = $props();
@@ -50,34 +54,76 @@
   const phone = $derived(mobileLayout());
   let startField = $state<HTMLInputElement | null>(null);
 
+  /** 화면 공유 보기의 [↗] 에서 이 타일로 고른 주소 — RemoteBrowserTile 이 적은 주소는 루프백 서버만 넘긴다 */
+  let pickedUrl = $state("");
   /** 틀이 보는 주소 — 시작 화면이면 거기서 연 주소 */
-  const relayUrl = $derived(blank ? startUrl : webUrl);
+  const relayUrl = $derived(pickedUrl !== "" ? pickedUrl : blank ? startUrl : webUrl);
   /** 시작 화면에서 연 것은 루프백 서버만 — 원격의 사람이 적은 글로 메인 PC 의 파일을 열지 않는다 */
   const target = $derived.by(() => {
     if (!web) return null;
     const v = relayView(relayUrl);
-    return blank && v?.kind !== "server" ? null : v;
+    return blank && pickedUrl === "" && v?.kind !== "server" ? null : v;
   });
   const local = $derived(target !== null);
   const page = $derived(target?.kind === "page");
   const targetLabel = $derived(target === null ? "" : relayKeyLabel(relayViewKey(target)));
   const relay = $derived(local ? relayTileOf(pane.id, relayUrl) : ({ kind: "off" } as const));
   let mode = $state(0);
-  let device = $state(false);
   let foreground = $state(!document.hidden);
-  const tile = $derived(web && !blank ? homeTileKey(pane.id) : null);
-  const live = $derived(tile !== null && shown && foreground && !veilVisible());
+  const home = $derived(web ? homeTileKey(pane.id) : null);
+  /** 메인 PC 에서 고른 탭이 빈 새 탭이어도 이 타일의 다른 탭이 공유 중이면 원격 화면으로 본다 — 거울 명세에는 고른 탭의 주소만 온다 */
+  let otherShared = $state(false);
+  const tile = $derived(home !== null && (!blank || otherShared) ? home : null);
+  const live = $derived(home !== null && shown && foreground && !veilVisible());
+  // 메인 PC 탭 주소가 읽는 중에 잠깐 비었다 채워져도(`blank`) 값을 지우지 않는다 — 지우면 원격 화면 전체가 다시 만들어져 깜빡인다
   $effect(() => {
     if (!live) return;
+    const key = home;
     let active = true;
-    const refresh = () => void invoke<number>("remote_browser_mode").then((n) => {
-      if (active) mode = n;
+    const refresh = () => void invoke<number>("remote_browser_mode").then(async (n) => {
+      if (!active) return;
+      mode = n;
+      // 빈 탭이 되는 순간 낡은 값으로 화면이 빠지지 않게 공유 중에는 늘 묻는다
+      const rows = n ? await invoke<SharedPage[]>("remote_browser_pages").catch(() => null) : [];
+      if (active && rows) otherShared = rows.some((row) => row.tile === key);
     }).catch(() => { if (active) mode = 0; });
     refresh();
     const timer = setInterval(refresh, 3000);
-    return () => { active = false; clearInterval(timer); mode = 0; };
+    return () => { active = false; clearInterval(timer); mode = 0; otherShared = false; };
   });
   let relayError = $state<string | null>(null);
+
+  // 시작 화면의 메인 PC 북마크 — 화면 공유가 조작 허용일 때만 읽는다. 누르면 메인 PC 의 이 타일(빈 탭)에서 연다
+  let startMarks = $state.raw<WebBookmark[]>([]);
+  const canOpenOnMain = $derived(live && blank && (mode & 3) === 2);
+  $effect(() => {
+    if (!canOpenOnMain) {
+      startMarks = [];
+      return;
+    }
+    let active = true;
+    void invoke<{ url: string; title: string; icon?: string }[]>("remote_browser_bookmarks").then(
+      (rows) => {
+        if (active) startMarks = Array.isArray(rows) ? rows.flatMap((r) => bookmarkFrom(r.url, r.title, r.icon) ?? []) : [];
+      },
+      () => {
+        if (active) startMarks = [];
+      },
+    );
+    return () => {
+      active = false;
+    };
+  });
+  let openingMark = $state(false);
+  async function openMarkOnMain(url: string) {
+    if (home === null || openingMark) return;
+    openingMark = true;
+    const rows = await invoke<SharedPage[]>("remote_browser_pages").catch(() => [] as SharedPage[]);
+    const row = rows.find((r) => r.tile === home && r.blank && r.wake);
+    const ok = row ? await invoke("remote_browser_open", { tile: home, key: row.wake, url }).then(() => true, () => false) : false;
+    openingMark = false;
+    if (!ok) toast.error(t("pane.mirror.cast.inputError"));
+  }
 
   // ── 타일 안에서 보기 ──
   /** 틀의 주소(표) — 받기 전에는 틀을 만들지 않는다 */
@@ -171,9 +217,14 @@
       return;
     }
     // 오류 줄을 먼저 — 장부를 걷으면 위의 효과가 `close` 로 넘어온다
-    if ("message" in r && r.message !== "") relayError = r.message;
+    if ("message" in r && r.message !== "") {
+      // 화면 공유 보기에서 고른 것이면 자리 표시가 안 보인다 — 알림으로
+      if (pickedUrl !== "") toast.error(r.message);
+      else relayError = r.message;
+    }
     gen++;
     src = null;
+    pickedUrl = "";
     stopViewingLocalServer(pane.id);
   }
 
@@ -181,7 +232,15 @@
     gen++;
     busy = false;
     src = null;
+    pickedUrl = "";
     stopViewingLocalServer(pane.id);
+  }
+
+  /** 화면 공유 보기의 [↗] — 이 타일의 틀 또는 이 기기의 새 탭(오류는 알림) */
+  function openFromShare(url: string, how: "tile" | "tab"): void {
+    if (how === "tab") return openLocalServer(url);
+    pickedUrl = url;
+    void view(url);
   }
 
   function startView(): void {
@@ -224,9 +283,10 @@
 </script>
 
 <svelte:document onvisibilitychange={() => (foreground = !document.hidden)} />
-{#if live && tile && mode && !device && !viewing}
+{#if live && tile !== null && mode && !viewing && pickedUrl === ""}
   {#key tile + "/" + mode}
-    <RemoteBrowserTile {tile} url={webUrl} allowInput={(mode & 3) === 2} allowVideo={!!(mode & 8)} leave={() => (device = true)} />
+    <RemoteBrowserTile {tile} url={webUrl} allowInput={(mode & 3) === 2} allowVideo={!!(mode & 8)} openHere={openFromShare}
+      onPage={(seen) => reportRemoteWebPage(pane.id, seen)} />
   {/key}
 {:else if viewing && src !== null && target !== null}
   <div class="relay-view" data-mirror-relay-viewing>
@@ -234,6 +294,11 @@
       <span class="where" title={viewUrl}
         ><UiIcon name="globe" size={13} /><b>{targetLabel}</b><span class="via">· {t("pane.mirror.relay.via")}</span></span
       >
+      {#if live && tile !== null && mode}
+        <button type="button" class="bar-btn back" onclick={close} data-mirror-relay-back
+          ><UiIcon name="monitor" size={13} />{t("pane.mirror.cast.title")}</button
+        >
+      {/if}
       <button
         type="button"
         class="bar-btn"
@@ -323,6 +388,18 @@
         {/each}
       </div>
     {/if}
+    {#if startMarks.length > 0}
+      <p class="recent-label">{t("pane.web.bookmarks")}</p>
+      <div class="chips" data-mirror-start-marks>
+        {#each startMarks as mark (mark.url)}
+          <button type="button" class="chip mark-chip" title={mark.url} disabled={openingMark} onclick={() => void openMarkOnMain(mark.url)}
+            >{#if mark.icon}<img src={mark.icon} alt="" draggable="false" />{:else}<UiIcon name="globe" size={13} />{/if}<span
+              >{bookmarkName(mark)}</span
+            ></button
+          >
+        {/each}
+      </div>
+    {/if}
   </div>
 {:else}
   <div class="mirror-placeholder" data-tile-focus={pane.id}>
@@ -333,9 +410,6 @@
       <button type="button" class="take" onclick={() => takeOverTile(pane.id)} data-mirror-take>{t("pane.mirror.take.open")}</button>
     {:else if web}
       {#if webUrl}<p class="detail url">{webUrl}</p>{/if}
-      {#if mode}
-        <button type="button" class="take" onclick={() => (device = false)}>{t("pane.mirror.cast.title")}</button>
-      {/if}
       {#if relay.kind === "idle" || relay.kind === "viewing"}
         <p class="body">{t(page ? "pane.mirror.relay.pageBody" : "pane.mirror.relay.body")}</p>
         <div class="actions">
@@ -536,6 +610,23 @@
     color: var(--fg);
     border-color: var(--accent);
   }
+  .mark-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mark-chip img {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+    border-radius: 2px;
+  }
+  .mark-chip span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .chip:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
@@ -615,6 +706,13 @@
   .bar-btn:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+  .bar-btn.back {
+    width: auto;
+    gap: 4px;
+    padding: 0 7px;
+    color: var(--accent);
+    font-size: 11.5px;
   }
   .relay-frame {
     flex: 1 1 auto;

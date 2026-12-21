@@ -6,14 +6,7 @@ use crate::remote::browser_view::destination;
 impl Reader<'_> {
     // 대상은 권한과 문서를 확인한 WebView2의 식별자다. 클라이언트가 다른
     // 탭을 지목하거나 브라우저 타일 자체를 닫을 수 있는 명령은 제공하지 않는다.
-    pub(super) async fn tab_action(&self, action: &'static str, raw: Option<String>) -> Option<()> {
-        let url = if let Some(raw) = raw {
-            let url = destination(&raw)?;
-            permit(vec![url.clone()], now_ms()).await?;
-            Some(url)
-        } else {
-            None
-        };
+    pub(super) async fn tab_action(&self, action: &'static str) -> Option<()> {
         let app = self.app.clone();
         let access = self.remote?.clone();
         let expires = self.expires;
@@ -27,7 +20,7 @@ impl Reader<'_> {
             app.emit_to(
                 "main",
                 "browser-tab-action",
-                json!({"id":id,"action":action,"url":url,"expires":expires}),
+                json!({"id":id,"action":action,"expires":expires}),
             )
             .ok()
         })

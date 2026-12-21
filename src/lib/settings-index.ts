@@ -16,6 +16,7 @@ export const SETTINGS_SECTIONS = [
   { id: "keys", labelKey: "settings.nav.keys", icon: "keyboard" },
 
   { id: "terminal", labelKey: "settings.nav.terminal", icon: "terminal", dividerBefore: true },
+  { id: "browser", labelKey: "settings.nav.browser", icon: "globe" },
   { id: "snippets", labelKey: "settings.nav.snippets", icon: "snippet" },
   { id: "triggers", labelKey: "settings.nav.triggers", icon: "zap" },
   { id: "templates", labelKey: "settings.nav.templates", icon: "layout" },
@@ -102,11 +103,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("general", "settings.general.tray.label", "app-tray-on-close"),
   row("general", "settings.general.files_view.label", "files-default-view", "settings.general.files.heading"),
   row("general", "settings.general.files_refresh.label", "files-auto-refresh", "settings.general.files.heading"),
-  row("general", "settings.general.web_links.label", "web-open-links", "settings.general.web.heading"),
-  row("general", "settings.general.web_reuse.label", "web-reuse-tile", "settings.general.web.heading"),
-  row("general", "settings.general.web_search.label", "web-search-engine", "settings.general.web.heading"),
-  row("general", "settings.general.web_page_theme.label", "web-page-theme", "settings.general.web.heading"),
-  row("general", "settings.general.web_data.label", "web-site-data", "settings.general.web.heading"),
   row("general", "settings.general.transfer.export.label", "settings-export", "settings.general.transfer.heading"),
   row("general", "settings.general.transfer.import.label", "settings-import", "settings.general.transfer.heading"),
 
@@ -129,6 +125,14 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   row("terminal", "settings.terminal.mark.label", "mark-after"),
   row("terminal", "settings.terminal.bell.label", "bell"),
   row("terminal", "settings.terminal.logs_folder.label", "logs-folder"),
+
+  // 브라우저
+  row("browser", "settings.general.web_links.label", "web-open-links"),
+  row("browser", "settings.general.web_reuse.label", "web-reuse-tile"),
+  row("browser", "settings.general.web_search.label", "web-search-engine"),
+  row("browser", "settings.general.web_page_theme.label", "web-page-theme"),
+  row("browser", "settings.general.web_data.label", "web-site-data"),
+  row("browser", "settings.remote.browser.label", "remote-browser", "settings.browser.share.heading"),
 
   // AI 에이전트
   row("ai", "settings.ai.start_dir.label", "ai-start-dir", "settings.ai.common.subhead"),
@@ -211,17 +215,20 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
 ];
 
 /** 원격 창 화면에서 `{#if !isRemote}` 로 빠지는 줄 — 팔레트가 없는 줄로 데려가지 않게 색인에서도 뺀다 */
-const MAIN_PC_ONLY_ANCHORS: ReadonlySet<string> = new Set([
-  "settings-export",
-  "settings-import",
-  "web-open-links",
-  "web-search-engine",
-  "web-site-data",
-]);
+const MAIN_PC_ONLY_ANCHORS: ReadonlySet<string> = new Set(["settings-export", "settings-import"]);
+/** 원격 창에는 칸째 없는 섹션 — 브라우저 타일 페이지와 공유 설정은 메인 PC 의 것이다(링크는 그 기기의 브라우저로 연다) */
+const MAIN_PC_ONLY_SECTIONS: ReadonlySet<SettingsSectionId> = new Set(["browser"]);
+
+export function settingsSectionsFor(remoteWindow: boolean): readonly (typeof SETTINGS_SECTIONS)[number][] {
+  if (!remoteWindow) return SETTINGS_SECTIONS;
+  return SETTINGS_SECTIONS.filter((s) => !MAIN_PC_ONLY_SECTIONS.has(s.id));
+}
 
 export function settingsIndexFor(remoteWindow: boolean): readonly SettingsIndexEntry[] {
   if (!remoteWindow) return SETTINGS_INDEX;
-  return SETTINGS_INDEX.filter((e) => e.anchor === undefined || !MAIN_PC_ONLY_ANCHORS.has(e.anchor));
+  return SETTINGS_INDEX.filter(
+    (e) => !MAIN_PC_ONLY_SECTIONS.has(e.section) && (e.anchor === undefined || !MAIN_PC_ONLY_ANCHORS.has(e.anchor)),
+  );
 }
 
 export function sectionLabelKey(id: SettingsSectionId): Key {

@@ -147,6 +147,8 @@ pub(crate) const UNSUPPORTED: &[&str] = &[
     "web_tile_focus_app",
     "web_tile_keys",
     "web_tile_devtools",
+    "web_tile_tabs",
+    "web_tile_bookmarks",
     "web_tile_mute",
     "web_tile_suspend",
     "web_tile_zoom",
@@ -160,6 +162,12 @@ pub(crate) const ALLOW: &[&str] = &[
     // 메인 PC에서 조작을 별도로 켜야 한다. 연결 · 타일 · 현재 화면은 browser_view가 검사한다.
     "remote_browser_mode", "remote_browser_frame", "remote_browser_control", "remote_browser_input",
     "remote_browser_pages", "remote_browser_watch", "remote_browser_ack", "remote_browser_video",
+    // 주 창이 알린 아직 열지 않은 탭만 화면 밖에서 연다(보기 허용 · 주소 검사).
+    "remote_browser_wake",
+    // 주 창이 알린 빈 탭에 주소를 넣거나 같은 타일에 빈 새 탭을 열고, 고르지 않은 빈 탭을 닫는다(조작 허용 · 주소 검사 · 메인 PC 에서 고른 탭은 그대로).
+    "remote_browser_open", "remote_browser_drop",
+    // 메인 PC 북마크 읽기(보기 허용 · 주소 검사를 지난 것만 · 원격에서 고치지 못함).
+    "remote_browser_bookmarks",
     "orchestration_album_set", "orchestration_rename_album",
     // 앨범 기억 허용 지우기 — 좁히기(다음 턴부터 다시 사람에게 묻는다).
     "orchestration_album_allow_remove",
@@ -736,7 +744,7 @@ mod tests {
     #[test]
     fn web_tile_commands_are_unsupported_remotely() {
         let names: Vec<String> = registered().into_iter().filter(|n| n.starts_with("web_tile_")).collect();
-        assert_eq!(names.len(), 20, "{names:?}");
+        assert_eq!(names.len(), 22, "{names:?}");
         for n in &names {
             assert_eq!(class_of(n), Class::Unsupported, "{n}");
             assert_ne!(command_label(n), *n);

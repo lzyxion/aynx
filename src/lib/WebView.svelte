@@ -35,7 +35,6 @@
   import { paneHeadShown, setPaneTools } from "$lib/pane/pane-tools.svelte.js";
   import {
     createWebPage,
-    sharingBrowser,
     dropWebPage,
     nextPaint,
     openThemeArgs,
@@ -1651,9 +1650,6 @@
         onclick={() => navHistory(loading ? "stop" : "reload")}><UiIcon name={loading ? "close" : "refresh"} size={14} /></button
       >
     </div>
-    {#if sharingBrowser(paneKeyOf(pane))}
-      <span class="sharing" role="status">{t("pane.mirror.cast.sharing")}</span>
-    {/if}
     <div class="addr" class:editing={editing || shownUrl === ""} class:invalid bind:this={addrEl}>
       {#if editing || shownUrl === ""}
         <input
@@ -2100,7 +2096,6 @@
 {/if}
 
 <style>
-  .sharing { color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
   .web {
     display: flex;
     flex-direction: column;

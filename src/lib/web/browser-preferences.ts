@@ -85,3 +85,23 @@ export function rememberPage(device: string, tile: string, page: string) {
     // 저장소가 없어도 현재 선택은 유지한다.
   }
 }
+
+// 화면 위 측정값은 이 브라우저 전체에 한 값만 둔다. 기본은 숨김.
+const statsKey = "aynx.remote.browser.stats";
+
+export function statsShown(): boolean {
+  try {
+    return localStorage.getItem(statsKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function showStats(on: boolean) {
+  try {
+    if (on) localStorage.setItem(statsKey, "1");
+    else localStorage.removeItem(statsKey);
+  } catch {
+    // 저장이 막혀도 이번 화면에는 적용한다.
+  }
+}

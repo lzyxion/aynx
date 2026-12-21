@@ -13,13 +13,6 @@
     setFileDefaultView,
     setFileAutoRefresh,
     FILE_VIEWS,
-    setWebLinkTarget,
-    setWebReuseTile,
-    WEB_LINK_TARGETS,
-    setWebSearchEngine,
-    WEB_SEARCH_ENGINES,
-    setWebPageTheme,
-    WEB_PAGE_THEMES,
   } from "$lib/settings.svelte.js";
   import { DEFAULT_UI_FONT_FAMILY, UI_SCALES } from "$lib/ui-scale";
   import { optionEntries, t } from "$lib/i18n/i18n.svelte.js";
@@ -29,7 +22,6 @@
   import ChoiceChips, { type ChoiceIcons } from "$lib/settings/ChoiceChips.svelte";
   import ValueSlider from "$lib/settings/ValueSlider.svelte";
   import { clearHostHistory } from "$lib/app/host-history.svelte.js";
-  import { clearWebZooms } from "$lib/app/web-zoom.svelte.js";
   import SessionServerRow from "$lib/settings/SessionServerRow.svelte";
   import UpdatesRows from "$lib/settings/UpdatesRows.svelte";
   import { openSettingsExport, openSettingsImport } from "$lib/app/settings-transfer.svelte.js";
@@ -70,39 +62,11 @@
     }
   }
 
-  // ── 사이트 데이터 지우기 — 접속 이력과 같은 두 번 누르기. 앱 자신의 저장소는 건드리지 않는다(Rust `web_tile_clear_data`) ──
-
-  let webDataArmed = $state(false);
-  let webDataCleared = $state(false);
-  let webDataError = $state<string | null>(null);
-
-  async function onClearWebData() {
-    if (!webDataArmed) {
-      webDataArmed = true;
-      webDataCleared = false;
-      return;
-    }
-    webDataArmed = false;
-    webDataError = null;
-    try {
-      await invoke("web_tile_clear_data");
-      clearWebZooms();
-      webDataCleared = true;
-    } catch (e) {
-      // Rust 가 다 된 문장을 준다(`web_tile_clear_data`).
-      webDataError = e instanceof Error ? e.message : String(e);
-    }
-  }
-
   function uiScaleLabel(pct: number): string {
     return t("settings.general.ui_scale.option", { pct });
   }
 
   const FILE_VIEW_ENTRIES = optionEntries(FILE_VIEWS);
-  const WEB_LINK_ENTRIES = optionEntries(WEB_LINK_TARGETS);
-  const WEB_LINK_ICONS: ChoiceIcons = { tile: "globe", external: "external" };
-  const WEB_SEARCH_ENTRIES = optionEntries(WEB_SEARCH_ENGINES);
-  const WEB_PAGE_THEME_ENTRIES = optionEntries(WEB_PAGE_THEMES);
 
   const FILE_VIEW_ICONS: ChoiceIcons = { icons: "grid", compact: "view-compact", details: "list" };
 </script>
@@ -251,91 +215,6 @@
     <Toggle id="files-auto-refresh" checked={settings.fileAutoRefresh} onchange={setFileAutoRefresh} />
   {/snippet}
 </SettingRow>
-
-<!-- 원격 창에서는 그리지 않는다 — 원격 창의 링크는 늘 그 기기의 브라우저로 열고, 페이지 프로필은 메인 PC 의 것이다 -->
-{#if !isRemote}
-  <h4 class="subhead">{t("settings.general.web.heading")}</h4>
-  <SettingRow
-    id="web-open-links"
-    label={t("settings.general.web_links.label")}
-    tip={tipOf(t("settings.general.web_links.summary"), t("settings.general.web_links.note"))}
-  >
-    {#snippet control()}
-      <ChoiceChips
-        id="web-open-links"
-        label={t("settings.general.web_links.label")}
-        entries={WEB_LINK_ENTRIES}
-        icons={WEB_LINK_ICONS}
-        value={settings.webLinkTarget}
-        onpick={setWebLinkTarget}
-      />
-    {/snippet}
-  </SettingRow>
-  <!-- 외부 브라우저 설정이어도 끄지 않는다 — Ctrl+Shift+클릭 · 포워딩의 브라우저 타일 단추는 여전히 타일로 간다 -->
-  <SettingRow
-    id="web-reuse-tile"
-    label={t("settings.general.web_reuse.label")}
-    tip={tipOf(t("settings.general.web_reuse.summary"), t("settings.general.web_reuse.note"))}
-  >
-    {#snippet control()}
-      <Toggle id="web-reuse-tile" checked={settings.webReuseTile} onchange={setWebReuseTile} />
-    {/snippet}
-  </SettingRow>
-  <SettingRow
-    id="web-search-engine"
-    label={t("settings.general.web_search.label")}
-    tip={tipOf(t("settings.general.web_search.summary"), t("settings.general.web_search.note"))}
-  >
-    {#snippet control()}
-      <ChoiceChips
-        id="web-search-engine"
-        label={t("settings.general.web_search.label")}
-        entries={WEB_SEARCH_ENTRIES}
-        value={settings.webSearchEngine}
-        onpick={setWebSearchEngine}
-      />
-    {/snippet}
-  </SettingRow>
-  <SettingRow
-    id="web-page-theme"
-    label={t("settings.general.web_page_theme.label")}
-    tip={tipOf(t("settings.general.web_page_theme.summary"), t("settings.general.web_page_theme.note"))}
-  >
-    {#snippet control()}
-      <ChoiceChips
-        id="web-page-theme"
-        label={t("settings.general.web_page_theme.label")}
-        entries={WEB_PAGE_THEME_ENTRIES}
-        value={settings.webPageTheme}
-        onpick={setWebPageTheme}
-      />
-    {/snippet}
-  </SettingRow>
-  <SettingRow
-    id="web-site-data"
-    label={t("settings.general.web_data.label")}
-    tip={tipOf(t("settings.general.web_data.summary"), t("settings.general.web_data.note"))}
-  >
-    {#snippet control()}
-      <button
-        type="button"
-        id="web-site-data"
-        class="btn btn-sm btn-secondary danger"
-        onclick={() => void onClearWebData()}
-        onblur={() => (webDataArmed = false)}
-      >
-        {webDataArmed
-          ? t("settings.general.web_data.clear.confirm")
-          : webDataCleared
-            ? t("settings.general.web_data.clear.done")
-            : t("settings.general.web_data.clear")}
-      </button>
-    {/snippet}
-  </SettingRow>
-  {#if webDataError}
-    <p class="lead" role="alert">{webDataError}</p>
-  {/if}
-{/if}
 
 <h4 class="subhead">{t("settings.general.server.heading")}</h4>
 <SessionServerRow />

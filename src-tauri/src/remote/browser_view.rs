@@ -13,15 +13,17 @@ use tauri::{AppHandle, State, Webview};
 const OFF: &str = "browser-unavailable";
 #[path = "browser_view/watch.rs"]
 pub(crate) mod watch;
-// 하위 두 비트 = 꺼짐 / 보기 / 조작. 비트 2 = 숨긴 페이지, 비트 3 = 영상. 나머지는 공유 설정 세대.
+// 하위 두 비트 = 꺼짐 / 보기 / 조작. 비트 3 = 영상. 나머지는 공유 설정 세대. 비트 2 는 0.1.25 의 "숨긴 페이지 공유"
+// 스위치 자리다 — 저장 파일에 남아 있을 수 있어 받기만 하고 뜻은 없다(이제 공유를 켜면 숨긴 탭도 늘 공유한다).
 static SHARE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn enabled(generation: u64) -> bool {
     SHARE.load(Ordering::Acquire) == generation && generation & 3 != 0
 }
 
+/// 숨긴 탭도 공유하는가 — 공유가 켜져 있으면 늘 그렇다(사용자 결정 2026-12-21).
 pub(crate) fn background() -> bool {
-    SHARE.load(Ordering::Acquire) & 4 != 0
+    SHARE.load(Ordering::Acquire) & 3 != 0
 }
 
 fn valid_mode(mode: u64) -> bool {
@@ -108,9 +110,6 @@ pub(crate) enum Input {
     Navigate {
         url: String,
     },
-    OpenTab {
-        url: String,
-    },
     CloseTab {},
     SelectTab {},
     Drag {
@@ -173,7 +172,7 @@ impl Input {
             | Self::Back {}
             | Self::Forward {}
             | Self::Reload {} => true,
-            Self::Navigate { url } | Self::OpenTab { url } => destination(url).is_some(),
+            Self::Navigate { url } => destination(url).is_some(),
             Self::CloseTab {} | Self::SelectTab {} => true,
             Self::Drag { x, y, to_x, to_y } => point(*x, *y) && point(*to_x, *to_y),
             Self::Click { x, y, .. } | Self::Pointer { x, y, .. } => point(*x, *y),
@@ -424,6 +423,94 @@ pub async fn remote_browser_pages(
     result.filter(|_| a.valid()).ok_or(OFF)
 }
 
+/// 메인 PC 의 브라우저 북마크 — 원격 빈 탭이 같은 목록을 보인다(읽기만 · 보기 허용 · 주소 검사를 지난 것만).
+#[tauri::command]
+pub async fn remote_browser_bookmarks(webview: Webview, state: State<'_, Gateway>) -> Result<serde_json::Value, &'static str> {
+    let a = access_for(&webview, &state, 0, false)?;
+    #[cfg(windows)]
+    let result = crate::web_tile::remote_bookmarks().await;
+    #[cfg(not(windows))]
+    let result = None;
+    result.filter(|_| a.valid()).ok_or(OFF)
+}
+
+/// 원격에서 아직 열지 않은 탭을 고른다 — 메인 PC 프런트가 화면 밖에서 연다. 숨긴 탭 보기와 같은 급이라 보기 허용이면 된다.
+/// 주 창이 알린 목록(`web_tile/tab_list.rs`)에 있는 탭만 연다.
+#[tauri::command]
+pub async fn remote_browser_wake(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, Gateway>,
+    tile: String,
+    key: String,
+) -> Result<(), &'static str> {
+    let a = access_for(&webview, &state, 0, false)?;
+    if tile.is_empty() || tile.len() > 256 || key.is_empty() || key.len() > 32 {
+        return Err(OFF);
+    }
+    #[cfg(windows)]
+    let result = crate::web_tile::remote_wake(&app, tile, key).await;
+    #[cfg(not(windows))]
+    let result = {
+        let _ = (app, tile, key);
+        None
+    };
+    result.filter(|_| a.valid()).ok_or(OFF)
+}
+
+/// 원격에서 빈 탭에 주소를 넣거나(`key`) 같은 타일에 빈 새 탭을 연다(`key` 없음 · 빈 `url`) — 조작 허용일 때만. 주 창이 알린 타일 · 빈 탭만이고
+/// 페이지가 없어 조작권을 잡을 화면이 없으므로 조작 허용(설정)만 본다. 대상 페이지 id 는 받지 않는다.
+#[tauri::command]
+pub async fn remote_browser_open(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, Gateway>,
+    tile: String,
+    key: Option<String>,
+    url: String,
+) -> Result<(), &'static str> {
+    let a = access_for(&webview, &state, 0, true)?;
+    if tile.is_empty()
+        || tile.len() > 256
+        || key.as_ref().is_some_and(|k| k.is_empty() || k.len() > 32)
+        || url.len() > 16384
+        || (!url.is_empty() && destination(&url).is_none())
+    {
+        return Err(OFF);
+    }
+    #[cfg(windows)]
+    let result = crate::web_tile::remote_open(&app, tile, key, url).await;
+    #[cfg(not(windows))]
+    let result = {
+        let _ = (app, tile, key, url);
+        None
+    };
+    result.filter(|_| a.valid()).ok_or(OFF)
+}
+
+/// 원격에서 빈 탭을 닫는다 — 조작 허용일 때만 · 메인 PC 에서 고르지 않은 빈 탭만. 받는 것은 타일 · 탭 열쇠뿐이다.
+#[tauri::command]
+pub async fn remote_browser_drop(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, Gateway>,
+    tile: String,
+    key: String,
+) -> Result<(), &'static str> {
+    let a = access_for(&webview, &state, 0, true)?;
+    if tile.is_empty() || tile.len() > 256 || key.is_empty() || key.len() > 32 {
+        return Err(OFF);
+    }
+    #[cfg(windows)]
+    let result = crate::web_tile::remote_drop(&app, tile, key);
+    #[cfg(not(windows))]
+    let result = {
+        let _ = (app, tile, key);
+        None
+    };
+    result.filter(|_| a.valid()).ok_or(OFF)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,7 +582,8 @@ mod tests {
         let valid = |v| serde_json::from_value::<Input>(v).is_ok_and(|i| i.valid());
         assert!(valid(json!({"kind":"handback"})));
         assert!(!valid(json!({"kind":"handback","driver":"chat:one/24"})));
-        assert!(valid(json!({"kind":"opentab","url":"https://example.org"})));
+        // 새 탭은 입력이 아니라 `remote_browser_open` 이다
+        assert!(!valid(json!({"kind":"opentab","url":"https://example.org"})));
         assert!(valid(json!({"kind":"closetab"})));
         assert!(valid(json!({"kind":"selecttab"})));
         for url in [
@@ -503,7 +591,7 @@ mod tests {
             "https://me:pw@example.org/",
             "javascript:alert(1)",
         ] {
-            assert!(!valid(json!({"kind":"opentab","url":url})));
+            assert!(!valid(json!({"kind":"navigate","url":url})));
         }
         for kind in ["closetab", "selecttab"] {
             assert!(!valid(json!({"kind":kind,"id":"another-page"})));

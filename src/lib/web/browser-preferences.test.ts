@@ -68,3 +68,16 @@ it("저장소가 막히거나 형식이 다르면 영상을 자동으로 켜지 
     expect(loadPlayback("test")).toEqual({ video: false, fps: 30, priority: "auto" });
   }
 });
+
+it("화면 위 측정값은 기본 숨김이고 켠 값만 남긴다", async () => {
+  const { statsShown, showStats } = await import("./browser-preferences");
+  const data = new Map<string, string>();
+  vi.stubGlobal("localStorage", {getItem: (k: string) => data.get(k) ?? null, setItem: data.set.bind(data), removeItem: data.delete.bind(data)});
+  expect(statsShown()).toBe(false);
+  showStats(true);
+  expect(statsShown()).toBe(true);
+  showStats(false);
+  expect(data.size).toBe(0);
+  vi.stubGlobal("localStorage", {getItem: () => { throw new Error("blocked"); }});
+  expect(statsShown()).toBe(false);
+});

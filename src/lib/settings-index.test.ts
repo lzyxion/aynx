@@ -9,6 +9,7 @@ import {
   settingPath,
   settingSearchText,
   settingsIndexFor,
+  settingsSectionsFor,
   type SettingsSectionId,
 } from "$lib/settings-index";
 import { notifyViewFor } from "$lib/settings/notify-view";
@@ -34,6 +35,7 @@ const SECTION_FILE: Record<SettingsSectionId, string> = {
   credentials: "CredentialsSection",
   theme: "AppThemeSection",
   terminal: "TerminalSection",
+  browser: "BrowserSection",
   notifications: "NotificationsSection",
   keys: "KeybindingsSection",
   snippets: "SnippetsSection",
@@ -81,7 +83,7 @@ describe("설정 색인", () => {
     }
     expect(groups).toEqual([
       ["theme", "general", "keys"],
-      ["terminal", "snippets", "triggers", "templates"],
+      ["terminal", "browser", "snippets", "triggers", "templates"],
       ["ai", "personas", "artists", "mcp", "instructions", "automation", "notifications"],
       ["credentials", "remote"],
     ]);
@@ -208,14 +210,18 @@ describe("설정 색인", () => {
     expect(SETTINGS_INDEX.filter((e) => e.anchor).length).toBeGreaterThanOrEqual(40);
   });
 
-  it("원격 창의 색인에는 설정 옮기기 · 브라우저 타일 줄이 없다 (메인 PC 창은 전부 그대로)", () => {
+  it("원격 창에는 설정 옮기기 줄과 브라우저 칸이 없다 (메인 PC 창은 전부 그대로)", () => {
     const anchors = (remote: boolean) => settingsIndexFor(remote).map((e) => e.anchor);
-    const mainOnly = ["settings-export", "settings-import", "web-open-links", "web-search-engine", "web-site-data"];
+    const mainOnly = ["settings-export", "settings-import"];
+    const browser = SETTINGS_INDEX.filter((e) => e.section === "browser");
     expect(settingsIndexFor(false)).toBe(SETTINGS_INDEX);
-    expect(anchors(false)).toEqual(expect.arrayContaining(mainOnly));
+    expect(settingsSectionsFor(false)).toBe(SETTINGS_SECTIONS);
+    expect(anchors(false)).toEqual(expect.arrayContaining([...mainOnly, "web-open-links", "remote-browser"]));
     for (const a of mainOnly) expect(anchors(true)).not.toContain(a);
-    // 빠지는 것은 그 줄들뿐 — 섹션 줄 · 다른 일반 줄은 남는다
-    expect(settingsIndexFor(true)).toHaveLength(SETTINGS_INDEX.length - mainOnly.length);
+    expect(settingsIndexFor(true).some((e) => e.section === "browser")).toBe(false);
+    expect(settingsSectionsFor(true).map((s) => s.id)).not.toContain("browser");
+    // 빠지는 것은 그 줄들과 브라우저 칸뿐 — 다른 섹션 줄 · 다른 일반 줄은 남는다
+    expect(settingsIndexFor(true)).toHaveLength(SETTINGS_INDEX.length - mainOnly.length - browser.length);
     expect(anchors(true)).toContain("app-language");
   });
 });

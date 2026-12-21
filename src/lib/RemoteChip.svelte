@@ -10,11 +10,15 @@
   import { toast } from "$lib/toast.svelte.js";
   import { veilVisible } from "$lib/app/veil.svelte.js";
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
+  import { sharedWebPages, type WebPage } from "$lib/app/web-tiles.svelte.js";
+  import { revealPane, tabOfPane } from "$lib/app/tabs.svelte.js";
+  import { workspaceList } from "$lib/app/workspaces.svelte.js";
   import type { StatusBarPosition } from "$lib/settings.svelte.js";
 
   /**
    * 메인 PC 창의 "원격 접속 중 (N)" 은 끌 수 없다 — 설정 칸이 없다(늘 보여야 하는 사실이다).
    * 원격 창의 칩은 이 원격 창만 잠근다(`POST /remote/lock` — 메인 PC 는 그대로). 칩 자신은 바깥 누르기 감지가 비켜 간다(`data-remote-chip`).
+   * 패널에는 원격 기기가 보고 있는 브라우저 페이지도 적는다 — 칩에는 붙이지 않는다(접속 표시로 충분 · 사용자 결정 2026-12-21).
    */
   let { position, vertical = false }: { position: StatusBarPosition; vertical?: boolean } = $props();
 
@@ -22,6 +26,22 @@
 
   const active = $derived(isRemote ? [] : remoteActive());
   const names = $derived(active.map((d) => d.name).join(", "));
+  const shared = $derived(isRemote ? [] : sharedWebPages());
+
+  function pageName(p: WebPage): string {
+    return p.title.trim() || p.url;
+  }
+
+  function placeOf(p: WebPage): string {
+    const tab = tabOfPane(p.paneId);
+    return workspaceList().find((w) => w.id === tab?.workspaceId)?.name ?? "";
+  }
+
+  /** 그 타일의 그 페이지 탭으로 — 다른 워크스페이스면 넘어간다 */
+  function showPage(p: WebPage): void {
+    p.remoteTab?.("select");
+    revealPane(p.paneId);
+  }
   const selfName = remoteDeviceName();
 
   let chip = $state<HTMLButtonElement | null>(null);
@@ -154,6 +174,24 @@
         </li>
       {/each}
     </ul>
+    {#if shared.length > 0}
+      <div class="psub">{t("app.statusbar.remote.panel.shared")}</div>
+      <ul class="pdevices">
+        {#each shared as p (p.id)}
+          <li class="pshared">
+            <UiIcon name="screen-share" size={13} />
+            <span class="pname" title={pageName(p)}>{pageName(p)}</span>
+            <span class="pmeta">{placeOf(p)}</span>
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost"
+              data-remote-show-page
+              onclick={() => runAfterClose(() => (open = false), () => showPage(p))}>{t("app.statusbar.remote.panel.show")}</button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <div class="pactions">
       <button type="button" class="btn btn-sm btn-secondary danger" disabled={busy} data-remote-disconnect-all onclick={() => void disconnectAll()}>
         {t("app.statusbar.remote.panel.disconnectAll")}
@@ -278,6 +316,11 @@
   .plog .detail {
     margin-left: 0.5em;
     color: var(--fg-2);
+  }
+
+  /* 공유 중인 페이지 — 탭 줄의 공유 아이콘과 같은 초록 */
+  .pshared :global(svg) {
+    color: var(--ok);
   }
 
   .sep {

@@ -1,6 +1,6 @@
 // 페이지 아이콘(파비콘) — Rust 가 보낸 PNG(사건 `favicon` 의 base64)를 작게 다시 그려 북마크에 담을 데이터 URL 로 만든다.
-// 그림은 늘 `data:image/png` 로만 읽는다 — 다른 형식(SVG …)으로 풀리지 않는다. 아이콘은 AI · MCP · 메신저 · 원격 창으로 나가지 않는다
-// (docs/invariants.md 전문 15).
+// 그림은 늘 `data:image/png` 로만 읽는다 — 다른 형식(SVG …)으로 풀리지 않는다. 아이콘은 AI · MCP · 메신저로 나가지 않는다. 원격 창에는
+// 화면 공유 중 빈 탭의 북마크 목록으로만 간다(docs/invariants.md 전문 15).
 
 /** 저장하는 그림의 한 변 상한(px) — WebView2 는 16px 그림을 준다. 더 큰 것이 오면 여기까지 줄인다 */
 export const FAVICON_PX = 32;
