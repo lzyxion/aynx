@@ -24,6 +24,8 @@
   import { keepAwakeOn } from "$lib/app/keep-awake.svelte.js";
   import { TOOLTIP_DELAY_MS, type TooltipRect } from "$lib/tooltip";
   import { hasUnreadNotifications } from "$lib/app/notifications.svelte.js";
+  import { chatDockAvailable, chatDockOpen } from "$lib/app/chat-dock.svelte.js";
+  import { runAction } from "$lib/app/keys.svelte.js";
   import { notifyBadgeText } from "$lib/notifications";
 
   /**
@@ -201,20 +203,21 @@
   // ── 선두단 ──
 
   const allItems = $derived(applyOrder(statusOrder()));
-  const items = $derived(allItems);
+  /** 채팅 독이 없는 창(보조 창 · 원격 창 등)에서는 그 입구도 그리지 않는다 */
+  const items = $derived(allItems.filter((i) => i.action !== "open-chat-dock" || chatDockAvailable()));
 
   /** 모든 칸이 한 값을 나눠 쓴다 — `theme.css` 의 칸 치수(`--sb-cell-w` · `--sb-cell-h`)를 바꾸면 이 값도 함께 본다 */
   const ICON_SIZE = 17;
 
   /** 지금 서는 칸이 없다 — 칸이 다시 생기면 여기서 토글 칸의 열림을 가른다 */
   function isOpen(item: StatusItem): boolean {
-    return item.kind === "toggle" && isLauncherKind(dockOpen);
+    return item.kind === "toggle" && item.action === "open-chat-dock" && chatDockOpen();
   }
 
-  /** 끌어 놓은 손짓이 클릭으로 새어 나오지 않게 하는 문만 남았다 */
+  /** 단축키와 같은 통로(`runAction`) — 끌어 놓은 손짓이 클릭으로 새어 나오면 버린다 */
   function press(item: StatusItem) {
     if (justDragged()) return;
-    void item;
+    runAction(item.action);
   }
 
   // ── 하단 가운데 즐겨찾기 독 ──
@@ -412,7 +415,7 @@
       >
       <span class="r-sep" aria-hidden="true"></span>
     {/if}
-    <!-- 선두단 — 지금은 비어 있다. 자리(첫 28%)는 그대로 두어 가운데 묶음이 서는 자리가 바뀌지 않는다 -->
+    <!-- 선두단 — 채팅 독 입구. 자리(첫 28%)는 그대로 두어 가운데 묶음이 서는 자리가 바뀌지 않는다 -->
     <div class="lead" bind:this={lead}>
       {#each items as item (item.id)}
         {@const title = shortcutTitle(t(item.labelKey), combosOf(item))}

@@ -168,10 +168,10 @@ check("⚡ 툴팁", on[1].tip, "자동 승인 켜짐");
 check("알약만 누를 수 있고 ⚡ 는 표시", on.map((g) => g.tag), ["button", "span"]);
 check("⚡ 는 알약 안에 있다",
   await ev(`!!document.querySelector('.statusbar [data-signal="notify"] [data-signal="auto-approve"]')`), true);
-// 선두단은 **비어 있다** — 2026-10-18 통합 독 때 칸들이 독 안으로 들어가고 실기 뒤 독 입구 칸까지 걷혔다
-// (`status-items.ts` 의 `STATUS_ITEMS = []` · 옛 id 는 `RETIRED_STATUS_IDS`). 신호가 그 자리를 채우지 않는다.
-check("선두단은 비어 있다 (2026-10-18)",
-  await ev(`document.querySelectorAll('.statusbar .lead [data-status-id]').length`), 0);
+// 선두단에는 채팅 독 입구(`chat-dock` — 2026-12-21)만 선다 — 2026-10-18 통합 독 때 칸들이 독 안으로 들어가고 런처 독 입구 칸까지 걷혔다
+// (옛 id 는 `status-items.ts` 의 `RETIRED_STATUS_IDS`). 신호가 그 자리를 채우지 않는다.
+check("선두단에는 채팅 독 입구 말고 없다",
+  await ev(`document.querySelectorAll('.statusbar .lead [data-status-id]:not([data-status-id=chat-dock])').length`), 0);
 check("신호는 끌어 옮기는 순서에 들지 않는다",
   await ev(`document.querySelectorAll('.statusbar .signals [data-status-id]').length`), 0);
 // 묶음을 가르는 선은 **양옆이 다 있을 때만** 그려진다 — 이 하네스에는 칩이 없으므로 하나도
@@ -257,9 +257,9 @@ check("묶음은 종을 품고 남는다",
   await ev(`document.querySelectorAll('.statusbar .signals').length`), 1);
 // 이 하네스는 세션 타일을 하나도 열지 않으므로 중앙 호스트 칩도 없다 — 남는 것은 선두단뿐이다
 // (2026-09-21 ② 에서 후미 readout `.trail` 은 칩이 흡수하며 사라졌다).
-check("띠는 예전 그대로다 — 선두단 빈 칸(2026-10-18) · 중앙 칩 없음",
+check("띠는 예전 그대로다 — 선두단은 채팅 독 입구뿐 · 중앙 칩 없음",
   await ev(`JSON.stringify([
-    document.querySelectorAll('.statusbar .lead [data-status-id]').length,
+    document.querySelectorAll('.statusbar .lead [data-status-id]:not([data-status-id=chat-dock])').length,
     document.querySelectorAll('.statusbar .chips').length,
   ])`), JSON.stringify([0, 0]));
 

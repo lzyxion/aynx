@@ -55,7 +55,6 @@
   import { toggleSessionSheet } from "$lib/app/session-sheet.svelte.js";
   import { openPlans, setPlansView } from "$lib/app/plans.svelte.js";
   import { veilVisible } from "$lib/app/veil.svelte.js";
-  import { vaultStatus } from "$lib/app/vault.svelte.js";
   import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { openMobileSettings } from "$lib/app/mobile-sheets.svelte.js";
   import { viewForSection } from "$lib/mobile/settings-route";
@@ -292,13 +291,11 @@
   }
 
   /**
-   * 잠금 · 종료는 독을 먼저 닫는다(`runAfterClose`) — 종료의 확인 대화가 떠 있는 독 뒤에 숨지 않게.
+   * 종료는 독을 먼저 닫는다(`runAfterClose`) — 종료의 확인 대화가 떠 있는 독 뒤에 숨지 않게.
    * 새로고침은 F5 와 같은 길 — 세션은 임대만 풀고 산다.
    */
   function runTool(id: DockTool["id"]): void {
-    // 가림막이 걸리면 볼트도 함께 잠긴다 — 걷는 문은 가림막 위 관문 하나
-    if (id === "lock") runAfterClose(() => closeDock(), () => runAction("toggle-veil"));
-    else if (id === "reload") window.location.reload();
+    if (id === "reload") window.location.reload();
     else if (id === "settings" && mobileLayout()) runAfterClose(() => closeDock(), () => openMobileSettings());
     else if (id === "settings") openDock("settings");
     else runAfterClose(() => closeDock(), () => runAction("quit-app"));
@@ -408,7 +405,7 @@
       {#each tools as tool (tool.id)}
         {@const title = toolTitle(tool)}
         <button type="button" class="tool-btn" class:danger={tool.danger} data-dock-tool={tool.id} {title} aria-label={title}
-          onclick={() => runTool(tool.id)}><UiIcon name={tool.id === "lock" && vaultStatus().state === "unlocked" ? "lock-open" : tool.icon}
+          onclick={() => runTool(tool.id)}><UiIcon name={tool.icon}
             size={20} /></button>
       {/each}
     </div>

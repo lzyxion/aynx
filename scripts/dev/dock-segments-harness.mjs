@@ -122,8 +122,8 @@ const state = () => ev(`(() => {
 })()`).then(JSON.parse);
 /** 바닥 줄 — 안내마다 `키 뜻` 을 ` · ` 로 잇는다 (마크업은 `<span class="hint"><Keys>(.keycaps)뜻</span>`) */
 const foot = () => ev(`(() => { const f = document.querySelector('.dock .foot'); return f ? [...f.querySelectorAll('.hint')].map(h => { const k = h.querySelector('.keycaps').textContent.trim(); return k + ' ' + h.textContent.trim().slice(k.length).trim(); }).join(' · ') : null; })()`);
-const leadIds = () => ev(`[...document.querySelectorAll('.statusbar .lead [data-status-id]')].map(e => e.getAttribute('data-status-id')).join('|')`);
-// 상태바 독 입구 칸은 2026-10-18 실기 뒤 걷혔다 — 칸 없이 여는 길은 가장자리 호버(여기서는 같은 몸통 `revealLauncherDock`)다
+const leadIds = () => ev(`[...document.querySelectorAll('.statusbar .lead [data-status-id]:not([data-status-id=chat-dock])')].map(e => e.getAttribute('data-status-id')).join('|')`);
+// 상태바 런처 독 입구 칸은 2026-10-18 실기 뒤 걷혔다(채팅 독 입구 `chat-dock` 은 세지 않는다) — 칸 없이 여는 길은 가장자리 호버(여기서는 같은 몸통 `revealLauncherDock`)다
 const openEntry = async () => { await ev(`${importApp("app/dock.svelte")}.then(m => m.revealLauncherDock())`); };
 const closeDock = async () => { await ev(`${importApp("app/dock.svelte")}.then(m => m.closeDock())`); await sleep(350); };
 

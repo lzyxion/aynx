@@ -271,8 +271,7 @@ export function normalizeLauncherSegment(value: unknown): LauncherKind {
 
 export interface DockTool {
   /** 저장 키가 아니다 */
-  id: "lock" | "reload" | "settings" | "quit";
-  /** 자물쇠는 볼트가 열려 있으면 `Dock.svelte` 가 `lock-open` 으로 바꿔 그린다 */
+  id: "reload" | "settings" | "quit";
   icon: string;
   labelKey: Key;
   /** `null` 이면 레지스트리 밖 — 새로고침 `F5` 는 앱이 일부러 살려 둔 브라우저 키다(`isBrowserChromeCombo`) */
@@ -281,9 +280,8 @@ export interface DockTool {
   danger?: boolean;
 }
 
-/** 문구 · 단축키 안내는 단추 옆에 적지 않는다 — 툴팁만(사용자 결정) */
+/** 문구 · 단축키 안내는 단추 옆에 적지 않는다 — 툴팁만(사용자 결정). 화면 잠금은 뺐다(2026-12-21 — 단축키 · 끝내기 모달에 있다) */
 export const DOCK_TOOLS: readonly DockTool[] = [
-  { id: "lock", icon: "lock", labelKey: "app.statusbar.lock", action: "toggle-veil" },
   { id: "reload", icon: "refresh", labelKey: "app.dock.tool.reload", action: null, fixedCombo: "F5" },
   { id: "settings", icon: "settings", labelKey: "app.dock.tool.settings", action: "open-settings" },
   { id: "quit", icon: "power", labelKey: "app.dock.tool.quit", action: "quit-app", danger: true },

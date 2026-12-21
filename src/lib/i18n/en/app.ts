@@ -339,6 +339,8 @@ export const app: Record<keyof typeof koApp, string> = {
 
   // ── Dropdown · combobox lists ─────────────────────────────────────────────
   "dropdown.close.aria": "Close the list",
+  "dropdown.search": "Search",
+  "dropdown.noMatch": "No matches",
 
   // ── Status bar ────────────────────────────────────────────────────────────
   "statusbar.favorite.remove": "Remove",

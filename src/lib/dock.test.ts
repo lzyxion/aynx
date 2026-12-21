@@ -414,8 +414,8 @@ describe("런처 칸 표 (LAUNCHER_SEGMENTS)", () => {
 });
 
 describe("머리 아이콘 줄 (DOCK_TOOLS) · 동작 그림 (DOCK_ACTION_ICONS) — 2026-10-18 통합 독", () => {
-  it("화면 잠금 · 새로고침 · 설정 · 종료 순서다 (2026-10-23 — 팔레트 자리에 자물쇠)", () => {
-    expect(DOCK_TOOLS.map((t) => t.id)).toEqual(["lock", "reload", "settings", "quit"]);
+  it("새로고침 · 설정 · 종료 순서다 (2026-12-21 — 화면 잠금은 뺐다)", () => {
+    expect(DOCK_TOOLS.map((t) => t.id)).toEqual(["reload", "settings", "quit"]);
   });
 
   it("조합의 출처 — 레지스트리 id 이거나, 레지스트리 밖이면 새로고침의 F5 뿐이다 (끝내기 = quit-app · 2026-10-29)", () => {

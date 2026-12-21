@@ -280,7 +280,7 @@
                 {#if remote}
                   <label for="project-host">{t("app.projects.form.host")}</label>
                   <div class="cell">
-                    <Dropdown id="project-host" bind:value={form.draft.host} options={hostOptions} />
+                    <Dropdown id="project-host" bind:value={form.draft.host} options={hostOptions} searchable />
                     {#if form.problem === "host"}<span class="err">{t("app.projects.form.error.host")}</span>{/if}
                   </div>
                 {/if}

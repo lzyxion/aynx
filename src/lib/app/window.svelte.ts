@@ -36,6 +36,8 @@ export async function showThisWindow(): Promise<void> {
 export const winMinimize = () => void appWindow.minimize().catch(() => {});
 export const winToggleMax = () => void appWindow.toggleMaximize().catch(() => {});
 export const winClose = () => void appWindow.close().catch(() => {});
+/** 가림막처럼 `pointerdown` 을 삼키는 면은 `data-tauri-drag-region` 이 `mousedown` 을 못 받는다 — 그 면이 직접 부른다 */
+export const winStartDrag = () => void appWindow.startDragging().catch(() => {});
 
 /** 최대화 여부와 최소화 표지(`:root[data-minimized]` — theme.css 가 애니메이션을 멈춘다). 최소화 · 복원도 `onResized` 로 온다. */
 export function watchWindowState(): () => void {

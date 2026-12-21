@@ -45,10 +45,20 @@ const SAMPLE: readonly StatusItem[] = ["alpha", "open-dock", "beta", "gamma"].ma
 const ids = (list: readonly { id: string }[]) => list.map((i) => i.id);
 
 describe("STATUS_ITEMS", () => {
-  it("비어 있다 — 메뉴 칸은 독 안이고 독 입구 칸도 걷었다 (2026-10-18 실기)", () => {
-    expect(STATUS_ITEMS).toEqual([]);
-    expect(DEFAULT_STATUS_ORDER).toEqual([]);
+  it("채팅 독 입구 하나뿐이다 — 메뉴 칸은 독 안이고 런처 독 입구 칸도 걷었다 (2026-10-18 실기 · 2026-12-21 채팅 독)", () => {
+    expect(DEFAULT_STATUS_ORDER).toEqual(["chat-dock"]);
     expect(RETIRED_STATUS_IDS).toContain("open-dock");
+    for (const id of DEFAULT_STATUS_ORDER) expect(RETIRED_STATUS_IDS).not.toContain(id);
+  });
+
+  it("지금 표의 칸도 모양이 성립한다 — 액션은 레지스트리 · 그림은 생성 목록 · 이름은 두 사전", () => {
+    const known = new Set(ACTIONS.map((a) => a.id));
+    for (const item of STATUS_ITEMS) {
+      expect(known.has(item.action)).toBe(true);
+      expect(UI_ICONS[item.icon].source.startsWith("material-symbols:")).toBe(true);
+      expect(translate("ko", item.labelKey)).not.toBe(item.labelKey);
+      expect(translate("en", item.labelKey)).not.toBe(item.labelKey);
+    }
   });
 
   it("걷힌 칸의 동작은 단축키 · 팔레트에 그대로 산다 — 레지스트리에서 id 가 빠지지 않았다", () => {
@@ -87,13 +97,13 @@ describe("applyOrder — 지금 표", () => {
       "open-dock",
       "new-shell",
     ];
-    expect(applyOrder(saved)).toEqual([]);
-    expect(applyOrder(RETIRED_STATUS_IDS)).toEqual([]);
-    expect(applyOrder(["open-dock"])).toEqual([]);
+    expect(applyOrder(saved)).toEqual(STATUS_ITEMS);
+    expect(applyOrder(RETIRED_STATUS_IDS)).toEqual(STATUS_ITEMS);
+    expect(applyOrder(["open-dock"])).toEqual(STATUS_ITEMS);
   });
 
-  it("더 옛 저장값(대시보드 칸 · 호스트 · 프로젝트 · 레이아웃 칸 · 설정 칸)도 아무 칸도 세우지 않는다", () => {
-    expect(applyOrder(["open-console", "open-layouts", "open-settings", "open-hosts", "open-projects"])).toEqual([]);
+  it("더 옛 저장값(대시보드 칸 · 호스트 · 프로젝트 · 레이아웃 칸 · 설정 칸)도 걷힌 칸을 세우지 않는다", () => {
+    expect(applyOrder(["open-console", "open-layouts", "open-settings", "open-hosts", "open-projects"])).toEqual(STATUS_ITEMS);
   });
 });
 

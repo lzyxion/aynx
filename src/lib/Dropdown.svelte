@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts" generics="V extends string">
+  import { untrack } from "svelte";
   import HostIcon from "$lib/HostIcon.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { runOnMenu } from "$lib/browser/menu-runner";
@@ -21,6 +22,7 @@
    * - 스크롤 · 리사이즈에는 다시 재지 않고 닫는다 — 따라다니는 목록은 어긋나기 쉽고 네이티브도 그 자리에서 닫힌다.
    * - 묶음 머리글은 `options` 밖의 그림이라 고를 수 없다 — 하이라이트 · 키 · 타이핑 점프는 `options` 번호로만 움직인다.
    * - `generics="V extends string"` — 칸이 `string` 으로 넓어지면 없는 값을 넣어도 타입이 잡아 주지 못한다.
+   * - `searchable` 이면 목록 위에 찾기 칸이 서고 키는 그 칸이 받는다 — 타이핑 점프 · Space 고르기 · Home/End 는 글자 입력에 양보한다.
    */
   let {
     id,
@@ -32,6 +34,7 @@
     onchange,
     prefix,
     align = "auto",
+    searchable = false,
   }: {
     id?: string;
     value: V;
@@ -42,6 +45,7 @@
     onchange?: (value: V) => void;
     prefix?: string;
     align?: "auto" | "start";
+    searchable?: boolean;
   } = $props();
 
   const fallbackId = `dropdown-${++seq}-listbox`;
@@ -63,14 +67,31 @@
 
   const index = $derived(options.findIndex((o) => o.value === value));
 
+  let query = $state("");
+  let searchWrapEl = $state<HTMLElement | null>(null);
+  let searchEl = $state<HTMLInputElement | null>(null);
+  /** 찾기 목록은 연 순간의 폭을 못 박는다 — `max-content` 그대로면 칠 때마다 상자 폭이 출렁인다 */
+  let lockedWidth = $state<number | null>(null);
+
+  /** 보이는 줄의 `options` 번호 — 하이라이트(`sel`)는 늘 이 안에서만 움직인다 */
+  const visible = $derived.by(() => {
+    const needle = searchable ? query.trim().toLowerCase() : "";
+    const out: number[] = [];
+    options.forEach((o, i) => {
+      if (needle === "" || o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle)) out.push(i);
+    });
+    return out;
+  });
+
   /** `start` 는 첫 줄의 `options` 번호 */
   const segments = $derived.by(() => {
-    const out: { group?: string; start: number; items: (typeof options)[number][] }[] = [];
-    options.forEach((o, i) => {
+    const out: { group?: string; start: number; items: number[] }[] = [];
+    for (const i of visible) {
+      const o = options[i];
       const last = out.at(-1);
-      if (last && last.group === o.group) last.items.push(o);
-      else out.push({ group: o.group, start: i, items: [o] });
-    });
+      if (last && last.group === o.group) last.items.push(i);
+      else out.push({ group: o.group, start: i, items: [i] });
+    }
     return out;
   });
   const label = $derived(index >= 0 ? options[index].label : value);
@@ -88,9 +109,24 @@
     const r = triggerEl?.getBoundingClientRect();
     if (!r) return;
     rect = { left: r.left, top: r.top, bottom: r.bottom, width: r.width, right: window.innerWidth - r.right };
+    query = "";
+    lockedWidth = null;
     sel = index >= 0 ? index : 0;
     typed = "";
     open = true;
+  }
+
+  function onSearch(next: string): void {
+    query = next;
+    if (!visible.includes(sel)) sel = visible[0] ?? -1;
+  }
+
+  /** 보이는 줄 안에서 `step` 만큼 — 하이라이트가 걸러져 사라졌으면 첫 줄부터 */
+  function moveSel(step: number): void {
+    if (visible.length === 0) return;
+    const at = visible.indexOf(sel);
+    const next = at < 0 ? 0 : Math.min(Math.max(at + step, 0), visible.length - 1);
+    sel = visible[next];
   }
 
   function close(focusBack = true): void {
@@ -118,13 +154,18 @@
     const r = rect;
     if (!el || !r) return;
     void sel; // 하이라이트가 옮겨 가면 그 줄을 보이는 자리로 끌어온다
-    if (scrollEl) scrollEl.style.maxHeight = `${dropdownMaxHeight(r, window.innerHeight) - LIST_PAD}px`;
+    void visible.length; // 걸러 줄 수가 바뀌면 높이 · 자리를 다시 잰다
+    const searchH = searchWrapEl?.offsetHeight ?? 0;
+    if (scrollEl) scrollEl.style.maxHeight = `${dropdownMaxHeight(r, window.innerHeight) - LIST_PAD - searchH}px`;
     el.style.top = `${placeBelowOrAbove(r, el.offsetHeight, window.innerHeight).top}px`;
     el.querySelector("[data-sel]")?.scrollIntoView({ block: "nearest" });
+    if (searchable && untrack(() => lockedWidth) === null) lockedWidth = el.offsetWidth;
   });
 
   $effect(() => {
-    if (open) listEl?.focus({ preventScroll: true });
+    if (!open) return;
+    if (searchable) searchEl?.focus({ preventScroll: true });
+    else listEl?.focus({ preventScroll: true });
   });
 
   // 캡처 단계여야 조상 패널의 스크롤까지 잡는다(스크롤은 버블하지 않는다). 목록 자신의 스크롤은 뺀다 — 고른 값이 목록 아래쪽이면
@@ -162,17 +203,19 @@
       close();
       return;
     }
-    if (ev.key === "Enter" || ev.key === " ") {
+    if (ev.key === "Enter" || (ev.key === " " && !searchable)) {
       ev.preventDefault();
-      pick(sel);
+      if (visible.includes(sel)) pick(sel);
       return;
     }
     if (ev.key === "ArrowDown") {
       ev.preventDefault();
-      sel = Math.min(sel + 1, options.length - 1);
+      moveSel(1);
     } else if (ev.key === "ArrowUp") {
       ev.preventDefault();
-      sel = Math.max(sel - 1, 0);
+      moveSel(-1);
+    } else if (searchable) {
+      return; // 나머지 글쇠는 찾기 칸의 글자 입력 · 커서 이동이다
     } else if (ev.key === "Home") {
       ev.preventDefault();
       sel = 0;
@@ -262,28 +305,47 @@
       tabindex="-1"
       aria-label={labelledby ? undefined : ariaLabel}
       aria-labelledby={labelledby}
-      aria-activedescendant={`${listId}-o${sel}`}
+      aria-activedescendant={visible.includes(sel) ? `${listId}-o${sel}` : undefined}
       bind:this={listEl}
       style:left={alignRight ? undefined : `${rect.left}px`}
       style:right={alignRight ? `${rect.right}px` : undefined}
       style:min-width="{rect.width}px"
-      style:width="max-content"
+      style:width={lockedWidth === null ? "max-content" : `${lockedWidth}px`}
       style:max-width="calc(100vw - 16px)"
       style:top="{rect.bottom + DROPDOWN_GAP}px"
       onkeydown={listKeydown}
     >
+      {#if searchable}
+        <div class="dd-search" bind:this={searchWrapEl}>
+          <input
+            class="menu-input"
+            type="search"
+            value={query}
+            placeholder={t("app.dropdown.search")}
+            aria-label={t("app.dropdown.search")}
+            aria-controls={listId}
+            autocomplete="off"
+            spellcheck="false"
+            bind:this={searchEl}
+            oninput={(e) => onSearch(e.currentTarget.value)}
+          />
+        </div>
+      {/if}
       <div class="md3-scroll" bind:this={scrollEl}>
       {#each segments as seg, si (seg.start)}
         {#if seg.group}
           <div class="group" role="group" aria-labelledby={`${listId}-g${si}`}>
             <div id={`${listId}-g${si}`} class="menu-title group-head" role="presentation">{seg.group}</div>
-            {#each seg.items as o, k (o.value)}{@render row(o, seg.start + k)}{/each}
+            {#each seg.items as i (options[i].value)}{@render row(options[i], i)}{/each}
           </div>
         {:else}
           {#if si > 0}<div class="menu-sep" aria-hidden="true"></div>{/if}
-          {#each seg.items as o, k (o.value)}{@render row(o, seg.start + k)}{/each}
+          {#each seg.items as i (options[i].value)}{@render row(options[i], i)}{/each}
         {/if}
       {/each}
+      {#if visible.length === 0}
+        <div class="dd-empty" role="presentation">{t("app.dropdown.noMatch")}</div>
+      {/if}
       </div>
     </div>
   {/if}
@@ -378,6 +440,22 @@
 
   .group + .group {
     margin-top: var(--space-1);
+  }
+
+  /* 바깥 여백은 `.dd-search` 가 쥔다 — 그래야 `offsetHeight` 하나로 굴림 칸에서 뺄 높이가 나온다 */
+  .dd-search {
+    padding: 0 0 var(--space-2);
+  }
+
+  .dd-search .menu-input {
+    margin: 0;
+  }
+
+  .dd-empty {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--t-sm);
+    color: var(--fg-3);
+    user-select: none;
   }
 
   .check {

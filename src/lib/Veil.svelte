@@ -13,6 +13,7 @@
    */
   import { onMount, tick } from "svelte";
   import { closeVeil, veilDrawn } from "$lib/app/veil.svelte.js";
+  import { isRemote, winStartDrag } from "$lib/app/window.svelte.js";
   import { pendingPlans } from "$lib/app/pending-plans.svelte.js";
   import { resetVeiledTally, veiledTally } from "$lib/app/operation-notify.svelte.js";
   import { hasReason, stripReason } from "$lib/error-reason";
@@ -121,10 +122,12 @@
     if (!(ev.target instanceof HTMLInputElement)) ev.preventDefault();
   }
 
+  /** 카드 밖 왼쪽 누르기는 창 끌기만 — 뒤의 화면에는 닿지 않는다(창을 옮기는 것은 가림막을 걷지 않는다) */
   function onPointerDown(ev: PointerEvent): void {
     if (ev.target instanceof Node && card?.contains(ev.target)) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
+    if (!isRemote && ev.button === 0 && ev.pointerType === "mouse") winStartDrag();
   }
 
   /** 커서가 카드 밖으로 나가면 키가 여전히 삼켜져 아무 데도 글자가 들어가지 않는 화면이 된다 */

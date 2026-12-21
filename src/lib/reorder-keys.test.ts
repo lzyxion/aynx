@@ -96,7 +96,7 @@ describe("드래그와 같은 결과를 낸다", () => {
     ]);
   });
 
-  // 상태바 표는 2026-10-18 부터 비었다(독 입구 칸까지 걷음) — 순서 규칙은 표본 목록으로 본다
+  // 상태바 표는 칸이 하나뿐이다(2026-12-21 채팅 독 입구) — 순서 규칙은 표본 목록으로 본다
   const bar = ["a", "b", "c", "d"].map((id) => ({ id, kind: "toggle" as const, action: "open-hosts-dock", icon: "dock", labelKey: "app.statusbar.item.open-dock" as const }));
 
   it("상태바 — `reorder` 에 그대로 넣을 수 있는 id 다", () => {
@@ -110,7 +110,7 @@ describe("드래그와 같은 결과를 낸다", () => {
     ]);
   });
 
-  it("상태바 — 맨 뒤 칸은 더 갈 곳이 없다 · 빈 지금 표에서는 옮길 칸이 없다", () => {
+  it("상태바 — 맨 뒤 칸은 더 갈 곳이 없다 · 지금 표에 없는 칸은 옮기지 않는다", () => {
     const ids = bar.map((i) => i.id);
     expect(moveTarget(ids, ids[ids.length - 1], 1)).toBeNull();
     expect(moveTarget(STATUS_ITEMS.map((i) => i.id), "open-dock", 1)).toBeNull();

@@ -1,5 +1,5 @@
 /**
- * 상태바 선두단에 서는 칸들 — 지금 표는 비어 있다(칸은 전부 독으로 들어갔다). 표 · 순서 규칙 · 저장은 칸이 다시 늘 때를 위해 둔다.
+ * 상태바 선두단에 서는 칸들 — 메뉴 칸은 전부 독으로 들어갔고, 지금은 채팅 독 입구 하나다(2026-12-21).
  * 순수 모듈이다 — vitest 가 `.svelte` 를 들이지 못해 목록 · 순서 규칙의 시험은 여기서만 돈다.
  */
 
@@ -21,7 +21,10 @@ export interface StatusItem {
   labelKey: Key;
 }
 
-export const STATUS_ITEMS: readonly StatusItem[] = [];
+/** 런처 독 입구(`open-dock`)는 걷었다 — 런처는 가장자리 호버 · 하단 독으로 연다. 채팅 독은 그 길이 덜 보여 칸을 둔다 */
+export const STATUS_ITEMS: readonly StatusItem[] = [
+  { id: "chat-dock", kind: "toggle", action: "open-chat-dock", icon: "ai", labelKey: "app.chatDock.aria" },
+];
 
 /** 걷힌 칸의 옛 id — `applyOrder` 가 모르는 id 로 버린다. 되살릴 때 같은 글자를 쓰지 않는다("폐기 id 는 재사용하지 않는다", docs/conventions.md) */
 export const RETIRED_STATUS_IDS: readonly string[] = [

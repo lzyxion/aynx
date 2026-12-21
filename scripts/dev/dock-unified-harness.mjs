@@ -129,7 +129,7 @@ for (let i = 0; i < 60 && (await ev(`!!document.querySelector('[data-status-midd
 // ── 상태바 — 칸 없음 · 옛 저장 순서의 걷힌 id 는 조용히 버린다 ──────────────────────────
 await away();
 check(await ev(`JSON.parse(localStorage.getItem('aynx:status-order')).includes('new-shell')`) === true, 'stub keeps an old saved order with retired ids');
-check(await ev(`document.querySelectorAll('.statusbar [data-status-id]').length===0`) === true, 'status bar has no menu items (dock entrance removed too)');
+check(await ev(`document.querySelectorAll('.statusbar [data-status-id]:not([data-status-id=chat-dock])').length===0`) === true, 'status bar has no menu items besides the chat dock entrance (launcher dock entrance removed)');
 check(await ev(`!document.querySelector('[data-shell-menu]') && !document.querySelector('[data-notify-center]') && !document.querySelector('[data-signal="settings"]') && !document.querySelector('[data-filesystem-button]')`) === true, 'shell menu · notify popover · settings glyph · file button are gone');
 // 2026-10-18(End-4 식)부터 하단 독은 런처 단추가 늘 서서 즐겨찾기가 비어도 뜬다 — 숨는 것은 모달 · 가림막 동안뿐(`FloatingStatusDock.svelte` 머리말)
 check(await ev(`(() => { const d=document.querySelector('[data-floating-status-dock]'); return !!d && d.hidden === false && !!d.querySelector('[data-floating-launcher]') && !d.querySelector('[data-dock-favorites]'); })()`) === true, 'bottom dock stands with the launcher even while favorites are empty (no favorites row)');
@@ -170,8 +170,7 @@ await away(); await sleep(60);
 }
 
 // ── 독의 생김새 — 아이콘 줄 · 실행 단추 · 칸 카드 · 바닥 줄 ────────────────────────────────────
-check(await ev(`[...document.querySelectorAll('.dock .tools [data-dock-tool]')].map(b=>b.dataset.dockTool).join(',')`) === 'lock,reload,settings,quit', 'tool row: lock · reload · settings · quit (palette button gone — shortcut only)');
-check(await ev(`(() => { const b=document.querySelector('.dock [data-dock-tool="lock"]'); return /화면 잠금|Lock screen/.test(b.title) && b.title.includes('Ctrl+Shift+B'); })()`) === true, 'lock tool = lock screen + toggle-veil combo');
+check(await ev(`[...document.querySelectorAll('.dock .tools [data-dock-tool]')].map(b=>b.dataset.dockTool).join(',')`) === 'reload,settings,quit', 'tool row: reload · settings · quit (palette · lock buttons gone — shortcut only)');
 check(await ev(`(() => { const t=document.querySelector('.dock .tools').getBoundingClientRect(), b=document.querySelector('.dock .tools [data-dock-tool="quit"]').getBoundingClientRect(), d=document.querySelector('.dock').getBoundingClientRect(); return d.right-b.right < 12 && !document.querySelector('.dock .tools').textContent.trim(); })()`) === true, 'tool row sits top-right with no text');
 check(await ev(`(() => { const b=document.querySelector('.dock [data-dock-tool="quit"]'); return b.classList.contains('danger') && /^(끝내기|Quit)/.test(b.title); })()`) === true, 'quit = 끝내기 (danger tint · opens the quit dialog — 2026-10-28 · 옛 "모든 세션 종료" 문구는 끝내기 모달의 [모두 종료] 로)');
 // 10-28 판 E — 네 열 격자: 글자 칸(알약 · 배지 + 이름만) = 셸 · AI, 아이콘 칸(52px 원 · 글자 없음) = 로컬 파일 · ☕ · 지난 대화
@@ -365,7 +364,7 @@ for (const [position, style] of [['left','panel'],['left','flat'],['left','hug']
     await key('Escape'); await sleep(200); await away(); await move(vw-10, vh/2); await sleep(400);
     check(await ev(`!!document.querySelector('[data-chat-dock].open')`) === true && await dockKind() === null, `${position}/${style}: the right edge strip (over the pillar) opens the chat dock, not the launcher`);
   }
-  check(await ev(`document.querySelectorAll('.statusbar [data-status-id]').length`) === 0, `${position}/${style}: status bar has no menu items`);
+  check(await ev(`document.querySelectorAll('.statusbar [data-status-id]:not([data-status-id=chat-dock])').length`) === 0, `${position}/${style}: status bar has no menu items besides the chat dock entrance`);
   if (position === 'left' && style === 'flat') await shot('dock-left.png');
   await key('Escape'); await sleep(200);
 }
