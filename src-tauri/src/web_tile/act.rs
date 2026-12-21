@@ -40,7 +40,8 @@ pub(super) async fn open(app: &AppHandle, body: &Value, expires: u64) -> Option<
     let busy = on_ui(app, move || read(|table| {
         table.of_window(&owner).filter_map(|(_,p)| {
             let d = &p.document;
-            let held = d.remote_driving() || d.ai.borrow().as_ref().is_some_and(|a| a.blocks(&driver, Instant::now()));
+            let held = d.remote_driving() || d.local_pause.borrow().is_some()
+                || d.ai.borrow().as_ref().is_some_and(|a| a.blocks(&driver, Instant::now()));
             if held { d.tile.borrow().clone() } else { None }
         }).collect::<HashSet<_>>()
     })).await.ok()?.ok()?;
@@ -59,6 +60,11 @@ pub(super) async fn open(app: &AppHandle, body: &Value, expires: u64) -> Option<
 }
 
 impl Target {
+    pub(super) fn user_busy(&self) -> bool {
+        let s = popup::sense(&self.seat);
+        s.foreground && s.focused && s.idle_ms < 1500
+    }
+
     fn intercept(&self, accept: bool) -> windows::core::Result<()> {
         // Network 사건에서 요청 자체는 역직렬화하지 않는다.
         #[derive(serde::Deserialize)]
@@ -163,10 +169,7 @@ impl Reader<'_> {
     }
 
     async fn busy(&self) -> Result<bool, &'static str> {
-        self.with(|t| {
-            let s = popup::sense(&t.seat);
-            Some(s.foreground && s.focused && s.idle_ms < 1500)
-        }).await.ok_or(GONE)
+        self.with(|t| Some(t.user_busy())).await.ok_or(GONE)
     }
 
     async fn settle(&mut self, cap_ms: u64) -> Result<bool, &'static str> {
@@ -339,7 +342,13 @@ impl Reader<'_> {
             let (scale,zoom) = t.scales()?;
             if t.doc.shown.get() {
                 t.mark_cursor(who,x,y,hit);
-                cursor::go(host,who,scale,(x*scale*zoom,y*scale*zoom),hit);
+                let factor = scale * if t.doc.ai_view.get() { t.doc.display_scale() } else { zoom };
+                cursor::go(host,who,scale,(x*factor,y*factor),hit);
+                if hit {
+                    if let Some(sink) = &t.doc.sink {
+                        sink.send(crate::web_tile::What::AiHit);
+                    }
+                }
             }
             Some(())
         }).await;

@@ -10,6 +10,7 @@ pub(super) enum Step {
     Wait { revision: u64, paused: bool },
     Run,
     Refresh,
+    Busy,
     Interrupted,
 }
 
@@ -83,6 +84,16 @@ impl Target {
 }
 
 impl Group {
+    // 같은 타일의 다른 탭으로 AI가 옮겨 가면 이전 페이지의 고정 크기도 풀어 준다.
+    pub(super) fn sync_controls(&self) {
+        for d in &self.0 {
+            if d.control.get() == "idle" && !d.ai_driving() { continue; }
+            if let Some(t) = targets(&d.id).pop() {
+                t.sync_control();
+            }
+        }
+    }
+
     pub(super) fn name(&self) -> Option<&'static str> {
         self.0.iter().find_map(|d| {
             d.ai.borrow()
@@ -113,6 +124,8 @@ impl Group {
         self.handing_to(now).is_none()
             && self.0.iter().all(|d| {
                 !d.remote_driving()
+                    && d.local_pause.borrow().is_none()
+                    && !d.take_requested.get()
                     && !d.reading.get()
                     && d.ai
                         .borrow()
@@ -149,7 +162,8 @@ impl Group {
         other: bool,
         now: Instant,
     ) -> Option<bool> {
-        if self.handing_to(now).is_some_and(|id| id != connection) {
+        if self.handing_to(now).is_some_and(|id| id != connection)
+            || self.0.iter().any(|d| d.local_pause.borrow().is_some() || d.take_requested.get()) {
             return None;
         }
         let ai = self
@@ -190,8 +204,9 @@ impl Group {
     }
 
     pub(super) fn paused_for(&self, driver: &str) -> Option<bool> {
-        self.0.iter().filter(|d| d.remote_driving()).find_map(|d| {
-            d.paused_ai.borrow().as_ref().map(|a| a.driver == driver)
+        self.0.iter().find_map(|d| {
+            d.local_pause.borrow().as_ref().map(|a| a.driver == driver).or_else(||
+                d.paused_ai.borrow().as_ref().filter(|_| d.remote_driving()).map(|a| a.driver == driver))
         })
     }
 
@@ -217,6 +232,24 @@ impl Group {
 }
 
 impl Document {
+    pub(super) fn ai_driving(&self) -> bool {
+        self.ai.borrow().as_ref().is_some_and(|a| a.live(Instant::now()))
+    }
+
+    // 한 묶음의 누름과 떼기 사이에는 제어권을 옮기지 않는다.
+    fn control_state(&self) -> &'static str {
+        if !self.reading.get() && self.take_requested.replace(false) && self.ai_driving() {
+            self.local_pause.replace(self.ai.take());
+        }
+        if self.ai_driving() {
+            if self.take_requested.get() { "pending" } else { "ai" }
+        } else if self.local_pause.borrow().is_some() {
+            "local"
+        } else {
+            "idle"
+        }
+    }
+
     // 현재 연결이 조작 중이거나 명시적으로 돌려준 직후에만 이전 페이지 ID를 받는다.
     pub(super) fn follows(&self, driver: &str, page: &str, now: Instant) -> bool {
         self.ai.borrow().as_ref().is_some_and(|a|
@@ -231,13 +264,17 @@ impl Document {
 
     // 조작권만 돌려준다. 대화 턴을 열거나 예전 입력을 재전송하지 않는다.
     pub(super) fn hand_back(&self, now: Instant) -> Option<&'static str> {
-        let mut ai = self.paused_ai.take()?;
+        let ai = self.paused_ai.take()?;
+        Some(self.resume(ai, now))
+    }
+
+    fn resume(&self, mut ai: Ai, now: Instant) -> &'static str {
         let who = ai.who;
         ai.last = now;
         ai.refresh = true;
         self.controller.set(None);
         self.ai.replace(Some(ai));
-        Some(who)
+        who
     }
 
     pub(super) fn finish_write(&self, keep: bool) {
@@ -257,6 +294,9 @@ impl Document {
         if self.paused_ai.borrow().as_ref().is_some_and(matches) {
             self.paused_ai.take();
         }
+        if self.local_pause.borrow().as_ref().is_some_and(matches) {
+            self.local_pause.take();
+        }
         let mut state = self.ai.borrow_mut();
         if let Some(a) = state.as_mut().filter(|a| matches(a)) {
             if a.active {
@@ -268,24 +308,135 @@ impl Document {
     }
 }
 
-// 종료 신호가 없거나 유실돼도 마지막 묶음 이후 AI_IDLE까지만 유지한다.
+impl Target {
+    pub(super) fn sync_control(&self) {
+        let d = &self.doc;
+        let state = d.control_state();
+        if d.control.replace(state) == state { return; }
+        let fixed = matches!(state, "ai" | "pending");
+        if fixed { d.clear_remote_size(&self.core); }
+        d.set_ai_view(&self.core, &self.ctl, fixed);
+        if let popup::Seat::Page { host, .. } = self.seat {
+            // 관찰 중 실제 마우스·키보드가 페이지에 들어가지 않게 한다. CDP 입력은 그대로다.
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
+                    super::super::hwnd(host), !fixed);
+            }
+        }
+        let Some(sink) = &d.sink else { return };
+        sink.send(crate::web_tile::What::Control { state });
+        if fixed && !d.watching.replace(true) {
+            watch_idle(sink.app.clone(), d.id.clone());
+        }
+    }
+}
+
+// 완료 신호가 유실돼도 다음 도구 호출 없이 타일 크기로 돌아간다.
+fn watch_idle(app: AppHandle, id: String) {
+    tauri::async_runtime::spawn(async move {
+        let mut delay = AI_IDLE;
+        loop {
+            tokio::time::sleep(delay).await;
+            let key = id.clone();
+            let Ok(Some(next)) = on_ui(&app, move || {
+                let t = targets(&key).pop()?;
+                if t.doc.reading.get() { return Some(Duration::from_secs(1)); }
+                t.sync_control();
+                if !t.doc.ai_driving() {
+                    t.doc.watching.set(false);
+                    return None;
+                }
+                let remaining = t.doc.ai.borrow().as_ref().map(|a| AI_IDLE.saturating_sub(a.last.elapsed()));
+                remaining
+            }).await else { break };
+            delay = next;
+        }
+    });
+}
+
+pub(in crate::web_tile) fn local_control(owner: &str, id: &str, take: bool) -> Result<(), String> {
+    let key = super::super::page(owner, id, |p| Ok(p.document.id.clone()))?;
+    if let Some(t) = targets(&key).pop().filter(|t| t.doc.shown.get()) {
+        let d = &t.doc;
+        if take && d.ai_driving() {
+            d.take_requested.set(true);
+        } else if !take {
+            if d.reading.get() || t.snapshot().is_none() { return Err(crate::web_tile::busy_message()); }
+            if let Some(ai) = d.local_pause.take() {
+                d.resume(ai, Instant::now());
+            }
+        }
+        t.sync_control();
+    }
+    Ok(())
+}
+
 pub(crate) fn browser_finished(app: &AppHandle, kind: &str, id: &Value) {
     let Some(id) = id.as_str() else {
         return;
     };
     let driver = format!("{kind}:{id}");
     let _ = app.run_on_main_thread(move || {
-        let _ = read(|table| {
-            for (_, p) in table.all() {
-                p.document.completed(&driver);
-            }
-        });
+        for t in targets("") {
+            t.doc.completed(&driver);
+            if !t.doc.reading.get() { t.sync_control(); }
+        }
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_takeover_waits_for_batch_and_requires_fresh_observation() {
+        let d = Rc::new(Document::default());
+        let tile = Group(vec![d.clone()]);
+        let driver = "chat:a/42";
+        tile.start(&d, driver.into(), "Codex");
+        d.reading.set(true);
+        for shown in [true, false, true] {
+            d.shown.set(shown);
+            assert_eq!(d.control_state(), "ai");
+        }
+        d.take_requested.set(true);
+        assert_eq!(d.control_state(), "pending");
+        assert_eq!(tile.name(), Some("Codex"));
+        d.finish_write(true);
+        d.reading.set(false);
+        assert_eq!(d.control_state(), "local");
+        d.stop_cast();
+        let now = Instant::now();
+        assert_eq!(tile.paused_for(driver), Some(true));
+        assert_eq!(tile.paused_for("chat:a/43"), Some(false));
+        assert!(!tile.ai_ready(driver, now));
+        assert!(tile.acquire(&d, 1, true, false, now).is_none());
+        assert!(d.hand_back(now).is_none());
+        d.resume(d.local_pause.take().unwrap(), now);
+        assert_eq!(d.control_state(), "ai");
+        assert!(tile.refresh_for(driver, now).is_some());
+        tile.observed(driver, &d.id);
+        assert!(tile.refresh_for(driver, now).is_none());
+        d.completed("chat:a");
+        assert_eq!(d.control_state(), "idle");
+    }
+
+    #[test]
+    fn idle_or_completed_driver_does_not_keep_the_tile_locked() {
+        let d = Rc::new(Document::default());
+        let tile = Group(vec![d.clone()]);
+        tile.start(&d, "terminal:a/1".into(), "Claude");
+        d.finish_write(true);
+        d.ai.borrow_mut().as_mut().unwrap().last -= AI_IDLE;
+        assert_eq!(d.control_state(), "idle");
+        tile.start(&d, "terminal:a/2".into(), "Claude");
+        d.finish_write(true);
+        d.take_requested.set(true);
+        assert_eq!(d.control_state(), "local");
+        d.completed("terminal:a");
+        assert_eq!(d.control_state(), "idle");
+        assert!(tile.ai_ready("chat:b", Instant::now()));
+    }
 
     #[test]
     fn browser_view_handback_only_to_original_process_after_tab_switch() {

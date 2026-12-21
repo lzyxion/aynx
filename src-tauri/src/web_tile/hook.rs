@@ -176,7 +176,7 @@ pub(super) unsafe fn install(
     deny_permissions(core)?;
     favicons(sink, core)?;
     audio(sink, core)?;
-    zoom(sink, ctl)?;
+    zoom(sink, ctl, document.clone())?;
     accelerators(sink, ctl)
 }
 
@@ -313,7 +313,7 @@ unsafe fn audio(sink: &Sink, core: &ICoreWebView2) -> windows::core::Result<()> 
 ///
 /// # Safety
 /// UI 스레드에서만.
-unsafe fn zoom(sink: &Sink, ctl: &ICoreWebView2Controller) -> windows::core::Result<()> {
+unsafe fn zoom(sink: &Sink, ctl: &ICoreWebView2Controller, doc: Rc<super::win::inspect::Document>) -> windows::core::Result<()> {
     let mut tok = 0i64;
     let s = sink.clone();
     ctl.add_ZoomFactorChanged(
@@ -321,7 +321,12 @@ unsafe fn zoom(sink: &Sink, ctl: &ICoreWebView2Controller) -> windows::core::Res
             if let Some(ctl) = ctl {
                 let mut factor = 1.0f64;
                 if ctl.ZoomFactor(&mut factor).is_ok() && factor.is_finite() && factor > 0.0 {
-                    s.send(What::Zoom { factor });
+                    // AI용 임시 배율이 사이트별 사용자 설정을 덮어쓰지 않게 한다.
+                    if doc.saved_zoom.get().is_some() {
+                        if factor != 1.0 { let _ = ctl.SetZoomFactor(1.0); }
+                    } else {
+                        s.send(What::Zoom { factor });
+                    }
                 }
             }
             Ok(())

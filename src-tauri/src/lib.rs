@@ -810,6 +810,7 @@ pub fn run() {
             web_tile::web_tile_bounds,
             web_tile::web_tile_z,
             web_tile::web_tile_visible,
+            web_tile::web_tile_control,
             web_tile::web_tile_sink,
             web_tile::web_tile_snap,
             web_tile::web_tile_navigate,

@@ -42,6 +42,7 @@ use crate::i18n::tr;
 
 #[path = "inspect.rs"]
 pub(crate) mod inspect;
+pub(super) use inspect::turn::local_control;
 
 /// 짓는 동안 호스트를 두는 곳(물리 px) — 아직 칠하지 않은 컨테이너가 화면에 비치지 않게.
 const OFFSCREEN: i32 = -30_000;
@@ -329,6 +330,7 @@ fn place(p: &Page, to: Phys, radius: i32) -> Result<(), String> {
         fit()?;
     }
     set_region(host, to.w, to.h, radius);
+    p.document.resize_view(&p.core, to.w, to.h, scale(p.top));
     Ok(())
 }
 
@@ -344,7 +346,7 @@ fn build(sink: &Sink, id: &str, host: isize, top: isize, size: Phys, theme: Them
     let look = Rc::new(Cell::new((theme, bg)));
     let local = Rc::new(Cell::new(false));
     let nav_local = local.clone();
-    let document = Rc::new(inspect::Document::default());
+    let document = Rc::new(inspect::Document::new(sink.clone()));
     let events = document.clone();
     let asks = Asks::default();
     let (opener, page_asks) = (Opener { sink: sink.clone(), top, look: look.clone() }, asks.clone());
@@ -574,8 +576,8 @@ pub(super) fn visible(owner: &str, id: &str, visible: bool) -> Result<bool, Stri
     // wry 의 set_visible(false)는 안쪽 HWND 도 숨긴다. 호스트만 숨겨야 읽을 때 컨트롤러만 켜도 그릴 수 있다.
     unsafe {
         let _ = ShowWindow(hwnd(host), if visible { SW_SHOWNA } else { SW_HIDE });
+        doc.sync_visibility(&core, &ctl);
         if visible {
-            doc.clear_remote_size(&core);
             wake(&core);
             ctl.SetIsVisible(true).map_err(com)?;
         } else if !doc.reading.get() && !doc.casting_hidden() {
@@ -627,6 +629,10 @@ pub(super) fn set_muted(owner: &str, id: &str, muted: bool) -> Result<bool, Stri
 
 pub(super) fn set_zoom(owner: &str, id: &str, factor: f64) -> Result<f64, String> {
     page(owner, id, |p| {
+        if p.document.saved_zoom.get().is_some() {
+            p.document.saved_zoom.set(Some(factor));
+            return Ok(factor);
+        }
         // SAFETY: UI 스레드 — 페이지의 컨트롤러.
         unsafe {
             p.ctl.SetZoomFactor(factor).map_err(com)?;

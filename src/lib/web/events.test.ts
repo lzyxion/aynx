@@ -5,6 +5,20 @@ const W = "main";
 const ev = (body: Record<string, unknown>) => ({ window: W, id: "w1", ...body });
 
 describe("페이지 사건 읽기", () => {
+  it("AI 누름은 주인 창에만 알리고 입력값을 전달하지 않는다", () => {
+    const hit = ev({ kind: "aiHit", x: 120, text: "input" });
+    expect(parseWebEvent(hit, W)).toEqual({ id: "w1", kind: "aiHit" });
+    expect(parseWebEvent(hit, "aux-1")).toBeNull();
+  });
+
+  it("조작권 상태는 이 창의 알려진 값만 받는다", () => {
+    for (const state of ["idle", "ai", "pending", "local"]) {
+      expect(parseWebEvent(ev({ kind: "control", state }), W)).toEqual({ id: "w1", kind: "control", state });
+    }
+    expect(parseWebEvent(ev({ kind: "control", state: "unknown" }), W)).toBeNull();
+    expect(parseWebEvent(ev({ kind: "control", state: "ai" }), "aux-1")).toBeNull();
+  });
+
   it("다른 창의 사건은 버린다", () => {
     expect(parseWebEvent({ window: "aux-1", id: "w1", kind: "title", title: "x" }, W)).toBeNull();
     expect(parseWebEvent({ id: "w1", kind: "title", title: "x" }, W)).toBeNull();

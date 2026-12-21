@@ -137,6 +137,7 @@ pub(crate) const UNSUPPORTED: &[&str] = &[
     "web_tile_bounds",
     "web_tile_z",
     "web_tile_visible",
+    "web_tile_control",
     "web_tile_sink",
     "web_tile_snap",
     "web_tile_navigate",
@@ -744,7 +745,7 @@ mod tests {
     #[test]
     fn web_tile_commands_are_unsupported_remotely() {
         let names: Vec<String> = registered().into_iter().filter(|n| n.starts_with("web_tile_")).collect();
-        assert_eq!(names.len(), 22, "{names:?}");
+        assert_eq!(names.len(), 23, "{names:?}");
         for n in &names {
             assert_eq!(class_of(n), Class::Unsupported, "{n}");
             assert_ne!(command_label(n), *n);

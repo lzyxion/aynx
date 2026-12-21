@@ -3,7 +3,11 @@
 
 export const WEB_TILE_EVENT = "web-tile";
 
+export type WebControl = "idle" | "ai" | "pending" | "local";
+
 export type WebEvent =
+  | { id: string; kind: "control"; state: WebControl }
+  | { id: string; kind: "aiHit" }
   | { id: string; kind: "url"; url: string }
   | { id: string; kind: "title"; title: string }
   | { id: string; kind: "history"; back: boolean; forward: boolean }
@@ -31,6 +35,12 @@ export function parseWebEvent(payload: unknown, windowLabel: string): WebEvent |
   if (o.window !== windowLabel || !str(o.id) || o.id === "") return null;
   const id = o.id;
   switch (o.kind) {
+    case "aiHit":
+      return { id, kind: "aiHit" };
+    case "control":
+      return o.state === "idle" || o.state === "ai" || o.state === "pending" || o.state === "local"
+        ? { id, kind: "control", state: o.state }
+        : null;
     case "url":
     case "loadStart":
     case "newWindow":

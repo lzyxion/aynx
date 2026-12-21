@@ -107,7 +107,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {
     vault_status: { state: 'unlocked', hasMaster: false, entryCount: 0 },
     side_chat_room_listen: null, side_chat_room_list: { rooms: [] }, side_chat_personas_list: [],
     agent_states_snapshot: [], mirror_publish: null, mirror_request_inbox: null, theme_profiles_edit: '{}',
-    web_tile_open: null, web_tile_bounds: null, web_tile_visible: null, web_tile_z: true, web_tile_bg: 'rgb(255, 255, 255)',
+    web_tile_open: null, web_tile_bounds: null, web_tile_visible: null, web_tile_control: null, web_tile_z: true, web_tile_bg: 'rgb(255, 255, 255)',
     web_tile_theme: null, web_tile_sink: null, web_tile_close: null, web_tile_focus: null, web_tile_focus_app: null, web_tile_history: null,
     web_tile_keys: null,
   };
@@ -293,6 +293,56 @@ const slotTop = (id) => W(`w.rect(w.box(${JSON.stringify(id)}).querySelector('.w
 const slot1 = await slotTop(P);
 check("① 페이지 자리가 선다", typeof slot1, "number");
 await shot("tabs-1.png");
+
+// 실제 WebView2 대신 호스트에 보낼 자리와 인계 명령을 확인한다.
+{
+  const button = "document.querySelector('.web[data-web-current] [data-web-control]')";
+  const control = async (state) => {
+    await ev(`window.__emit('web-tile', ${JSON.stringify({ window: "main", id: pA, kind: "control", state })})`);
+    await waitFor(state === "idle" ? `!${button}` : `${button}?.dataset.webControl === '${state}'`, 2000);
+  };
+  const slot = () => W(`(() => {
+    const el = w.box(${JSON.stringify(P)}).querySelector('.web[data-web-current] .slot');
+    const s = el.getBoundingClientRect(), b = el.parentElement.getBoundingClientRect();
+    return [Math.abs(s.width - s.height * 1.6) < 1, s.width === b.width && s.height === b.height,
+      Math.abs(s.left+s.right-b.left-b.right)<1 && Math.abs(s.top+s.bottom-b.top-b.bottom)<1];
+  })()`);
+  const start = await mark();
+  const light = "document.querySelector('.web[data-web-current] [data-web-control-light]')";
+  await control("ai");
+  check("인계 단추에 번역된 문구", await ev(`!!${button}.textContent.trim() && !${button}.textContent.includes('cast.')`), true);
+  check("관찰 화면은 16:10 가운데 정렬", await slot().then(([ratio,,center]) => [ratio,center]), [true,true]);
+  check("관찰 테두리는 WebView2 바깥 사방 2px · 포인터 통과", await ev(`(() => {
+    const el = ${light}, rim = el.getBoundingClientRect();
+    const s = el.parentElement.querySelector('.slot').getBoundingClientRect();
+    return getComputedStyle(el).pointerEvents === 'none' &&
+      [s.left-rim.left, s.top-rim.top, rim.right-s.right, rim.bottom-s.bottom].every(d => Math.abs(d-2)<0.1);
+  })()`), true);
+  await sleep(350);
+  await shot("tabs-ai-light.png");
+  const hit = `window.__emit('web-tile', ${JSON.stringify({ window: "main", id: pA, kind: "aiHit" })})`;
+  await ev(hit);
+  check("누름에 빛 강조", await waitFor(`!!${light}?.querySelector('[data-web-control-flash]')`, 1000), true);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  check("움직임 줄이기에서는 고정 테두리", await waitFor(`${light}?.getAnimations({subtree:true}).length === 0`, 1000), true);
+  await send("Emulation.setEmulatedMedia", { features: [] });
+  check("관찰만 하면 인계 없음", await callsSince(start, "web_tile_control"), []);
+  await ev(`${button}.click()`);
+  await control("pending");
+  check("인계 대기 중 테두리 유지", await ev(`!!${light}`), true);
+  check("인계 대기 중 중복 요청 차단", await ev(`${button}.disabled`), true);
+  await control("local");
+  check("직접 조작하면 테두리 해제", await ev(`!!${light}`), false);
+  check("직접 조작하면 타일 전체", (await slot())[1], true);
+  await ev(`${button}.click()`);
+  await control("ai");
+  check("돌려주면 고정 비율", (await slot())[0], true);
+  check("돌려주면 이전 누름 없이 다시 빛남", await ev(`!!${light} && !${light}.querySelector('[data-web-control-flash]')`), true);
+  check("원래 페이지에만 인계", await callsSince(start, "web_tile_control"), [{id:pA,take:true},{id:pA,take:false}]);
+  await control("idle");
+  check("작업 종료 시 테두리 해제", await ev(`!!${light}`), false);
+  check("AI 종료 뒤 타일 전체", (await slot())[1], true);
+}
 
 // ── ② + → 탭 둘 · 머리줄에 탭 줄 · 주소 칸은 아랫줄 ─────────────────────────
 await clickPlus(P);

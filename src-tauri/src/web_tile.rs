@@ -242,6 +242,9 @@ pub(crate) struct Notice<'a> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum What {
+    Control { state: &'static str },
+    /// 보이는 AI 커서의 누름 효과와 동기화한다. 좌표와 입력 내용은 싣지 않는다.
+    AiHit,
     /// 주소가 바뀌었다(같은 문서 안의 `pushState` 포함).
     Url { url: String },
     Title { title: String },
@@ -412,6 +415,14 @@ pub async fn web_tile_open(
     on_ui(&app, move || imp::open(&a, imp::Open { owner: o, id: i, tile, url, rect, theme, bg, top })).await??;
     imp::first_frame(&owner, &id).await;
     Ok(())
+}
+
+/// 주인 창의 사람이 AI 작업을 잠시 맡거나 원래 호출자에게 돌려준다.
+#[tauri::command]
+pub async fn web_tile_control(app: AppHandle, webview: Webview, id: String, take: bool) -> Result<(), String> {
+    let owner = owner_of(&webview)?;
+    checked_id(&id)?;
+    on_ui(&app, move || imp::local_control(&owner, &id, take)).await?
 }
 
 /// 자리 + 아래 두 모서리 반지름(논리 px — 0 이면 모서리 없음). 페이지 칸은 타일 머리줄 아래라 위 모서리는 늘 각이다.
@@ -714,6 +725,9 @@ mod imp {
     pub(super) fn z(_owner: &str, _front: bool) -> Result<bool, String> {
         Err(unsupported())
     }
+    pub(super) fn local_control(_owner: &str, _id: &str, _take: bool) -> Result<(), String> {
+        Err(unsupported())
+    }
     pub(super) fn visible(_owner: &str, _id: &str, _visible: bool) -> Result<bool, String> {
         Err(unsupported())
     }
@@ -810,6 +824,7 @@ mod tests {
     #[test]
     fn notice_shape_is_flat_with_the_window_label() {
         let v = |what| serde_json::to_value(Notice { window: "main", id: "p1", what }).unwrap();
+        assert_eq!(v(What::AiHit), serde_json::json!({ "window": "main", "id": "p1", "kind": "aiHit" }));
         assert_eq!(
             v(What::Url { url: "https://a/".into() }),
             serde_json::json!({ "window": "main", "id": "p1", "kind": "url", "url": "https://a/" })

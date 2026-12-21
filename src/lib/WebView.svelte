@@ -23,6 +23,7 @@
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import UiIcon from "$lib/UiIcon.svelte";
+  import WebControlLight from "$lib/web/WebControlLight.svelte";
   import EmptyState from "$lib/EmptyState.svelte";
   import { invoke } from "$lib/ipc";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -201,6 +202,13 @@
   const moveHold = $derived(moving && layoutAnimating());
   const wantShown = $derived(live && !snapHold && !moveHold && (canShow || (leaving && !webPagesHidden())));
   const loading = $derived(page?.loading === true);
+  const observing = $derived(page?.observing ?? false);
+
+  function switchControl(p: WebPage): void {
+    const take = p.control === "ai";
+    void p.run(() => invoke("web_tile_control", { id: p.id, take }))
+      .catch((e: unknown) => onnotice?.(stripReason(e instanceof Error ? e.message : String(e))));
+  }
 
   const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
   /** 자리만 바뀐 슬롯을 찾는 주기 — 바뀌었을 때만 자리를 보낸다 */
@@ -215,6 +223,11 @@
   }
 
   function measureRadius(): void {
+    // 관찰 화면은 타일의 모서리에서 떨어진 사각형이다.
+    if (observing) {
+      radius = 0;
+      return;
+    }
     const box = slotEl?.closest<HTMLElement>(".pane-box");
     if (!box) return;
     const cs = getComputedStyle(box);
@@ -774,6 +787,7 @@
   // ── 주소 칸 · 이동 ──
 
   function go(url: string): void {
+    if (observing) return;
     const p = page;
     if (p === null) {
       openError = null;
@@ -806,6 +820,7 @@
   }
 
   async function beginEdit(): Promise<void> {
+    if (observing) return;
     draft = shownUrl;
     invalid = false;
     editing = true;
@@ -1368,6 +1383,7 @@
   }
 
   function applyZoom(factor: number, saveOrigin: string | null = null): void {
+    if (observing) return;
     const p = page;
     if (!p || !live) return;
     const next = clampZoom(factor);
@@ -1477,6 +1493,7 @@
   }
 
   function navHistory(action: "back" | "forward" | "reload" | "stop"): void {
+    if (observing) return;
     const p = page;
     if (!p || !p.opened) return;
     if (action === "reload" && p.crashed !== null) {
@@ -1495,7 +1512,7 @@
 
   /** 페이지가 뒤에 있을 때만 여기까지 온다 — 겹친 수동 면을 빼고 페이지를 올린다 */
   function onSlotPointerDown(): void {
-    if (!page || !live) return;
+    if (!page || !live || observing) return;
     suppressWebFloats();
     wantWebPageFocus(page);
   }
@@ -1626,7 +1643,7 @@
       <button
         type="button"
         class="btn ico"
-        disabled={!page?.back}
+        disabled={observing || !page?.back}
         title={withShortcut(t("pane.web.back"), "web-back")}
         aria-label={t("pane.web.back")}
         onclick={() => navHistory("back")}><UiIcon name="chevron-left" size={14} /></button
@@ -1634,7 +1651,7 @@
       <button
         type="button"
         class="btn ico"
-        disabled={!page?.forward}
+        disabled={observing || !page?.forward}
         title={withShortcut(t("pane.web.forward"), "web-forward")}
         aria-label={t("pane.web.forward")}
         onclick={() => navHistory("forward")}><UiIcon name="chevron" size={14} /></button
@@ -1644,16 +1661,30 @@
         type="button"
         class="btn ico"
         data-web-reload
-        disabled={!page?.opened}
+        disabled={observing || !page?.opened}
         title={loading ? t("pane.web.stop") : t("pane.web.reload")}
         aria-label={loading ? t("pane.web.stop") : t("pane.web.reload")}
         onclick={() => navHistory(loading ? "stop" : "reload")}><UiIcon name={loading ? "close" : "refresh"} size={14} /></button
       >
     </div>
+    {#if live && page && page.control !== "idle"}
+      {@const p = page}
+      <button
+        type="button"
+        class="addr-zoom control"
+        data-web-control={p.control}
+        disabled={p.control === "pending" || (p.control === "local" && loading)}
+        onclick={() => switchControl(p)}
+      >
+        <UiIcon name="ai" size={13} />
+        {t(p.control === "local" ? "pane.mirror.cast.handBack" : p.control === "pending" ? "pane.mirror.cast.taking" : "pane.mirror.cast.take")}
+      </button>
+    {/if}
     <div class="addr" class:editing={editing || shownUrl === ""} class:invalid bind:this={addrEl}>
       {#if editing || shownUrl === ""}
         <input
           bind:this={inputEl}
+          readonly={observing}
           bind:value={draft}
           class="addr-input"
           type="text"
@@ -1671,11 +1702,11 @@
           onblur={onAddressBlur}
         />
       {:else}
-        <button type="button" class="addr-view" title={shownUrl} aria-label={t("pane.web.address")} onclick={() => void beginEdit()}
+        <button type="button" class="addr-view" disabled={observing} title={shownUrl} aria-label={t("pane.web.address")} onclick={() => void beginEdit()}
           ><span class="dim">{parts.scheme}</span><span class="host">{parts.host}</span><span class="dim">{parts.rest}</span></button
         >
       {/if}
-      {#if live && page && !isDefaultZoom(page.zoom)}
+      {#if live && page && !observing && !isDefaultZoom(page.zoom)}
         {@const pct = zoomPercent(page.zoom)}
         <button
           type="button"
@@ -1837,6 +1868,11 @@
     </div>
   {/if}
 
+  <!-- AI_VIEW와 같은 비율로 호스트와 구멍을 함께 줄인다. 관찰 중에도 기존 자리·사진 처리를 그대로 쓴다. -->
+  <div class="viewport" class:observing>
+  {#if observing && page && current && wantShown}
+    <WebControlLight hit={page.aiHit} />
+  {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="slot"
@@ -1924,6 +1960,7 @@
         <EmptyState icon="globe" text={t("pane.web.empty")} />
       {/if}
     {/if}
+  </div>
   </div>
 </div>
 
@@ -2623,7 +2660,43 @@
   }
 
   /* ── 페이지 칸 ── 페이지가 있는 동안은 아무것도 칠하지 않는다(구멍 · 틈은 `.band` 하나) */
+  .viewport {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .viewport.observing {
+    /* 자식 창이 앞에 있어도 보이도록 테두리 자리를 슬롯 밖에 둔다. */
+    --view-width: min(100cqw, 160cqh);
+    --view-height: min(100cqh, 62.5cqw);
+    position: relative;
+    overflow: hidden;
+    padding: 2px;
+    container-type: size;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .observing .slot {
+    flex: none;
+    width: var(--view-width);
+    height: var(--view-height);
+  }
+
+  .addr-zoom.control {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    color: var(--accent);
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
   .slot {
+    min-width: 0;
     position: relative;
     flex: 1 1 auto;
     min-height: 0;

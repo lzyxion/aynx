@@ -17,7 +17,7 @@ const HEADER: usize = 13;
 // cssVisualViewport의 크기는 스크롤바를 빼지만 JPEG는 포함한다. WebView2 호스트의
 // 실제 크기를 써서 원격 누름과 AI 커서가 서로 같은 점을 가리키게 한다.
 fn page_size(t: &Target) -> Option<(f64, f64)> {
-    if let Some((w, h)) = t.doc.remote_size.get() {
+    if let Some((w, h)) = t.doc.emulated() {
         return Some((w.into(), h.into()));
     }
     let popup::Seat::Page { host, .. } = t.seat else {
@@ -94,6 +94,33 @@ pub(super) struct Cast {
     motion: Option<Instant>,
     actions: Vec<Value>,
     highlight: Option<(Instant, Value)>,
+}
+
+/// AI 조작 중인 페이지와 숨은 페이지를 읽을 때의 고정 뷰포트(CSS px).
+pub(super) const AI_VIEW: (u32, u32) = (1280, 800);
+
+fn fit_scale(w: i32, h: i32, dpi: f64) -> f64 {
+    let (width, height) = AI_VIEW;
+    (f64::from(w.max(1)) / f64::from(width))
+        .min(f64::from(h.max(1)) / f64::from(height)) / dpi
+}
+
+// CDP의 캡처와 DOM 좌표는 원본 크기지만 마우스 위치와 휠 이동량은 표시 배율을 거친다.
+pub(super) fn scale_mouse(params: &mut Value, scale: f64) {
+    if scale == 1.0 { return; }
+    for key in ["x", "y", "deltaX", "deltaY"] {
+        if let Some(n) = params[key].as_f64() {
+            params[key] = json!(n * scale);
+        }
+    }
+}
+
+fn override_size(core: &ICoreWebView2, (width, height): (u32, u32)) {
+    fire(
+        core,
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width":width,"height":height,"deviceScaleFactor":1,"mobile":false}),
+    );
 }
 
 fn fire(core: &ICoreWebView2, method: &str, params: Value) {
@@ -173,11 +200,77 @@ impl Document {
                 .is_some_and(|c| c.active && c.last.elapsed() < IDLE)
     }
 
+    /// 원격 사람이 정한 크기가 AI 고정 크기보다 앞선다.
+    pub(super) fn emulated(&self) -> Option<(u32, u32)> {
+        self.remote_size.get().or(self.ai_view.get().then_some(AI_VIEW))
+    }
+
+    pub(super) fn display_scale(&self) -> f64 {
+        if self.shown.get() && self.ai_view.get() && self.remote_size.get().is_none() {
+            self.tile_scale.get()
+        } else {
+            1.0
+        }
+    }
+
+    fn apply_view(&self, core: &ICoreWebView2) {
+        if self.remote_size.get().is_some() { return; }
+        if self.ai_view.get() {
+            let (width, height) = AI_VIEW;
+            fire(core, "Emulation.setDeviceMetricsOverride", json!({
+                "width":width, "height":height, "deviceScaleFactor":1, "mobile":false,
+                "scale":self.display_scale(), "dontSetVisibleSize":self.shown.get()
+            }));
+        } else {
+            fire(core, "Emulation.clearDeviceMetricsOverride", json!({}));
+        }
+    }
+
+    pub(super) fn set_ai_view(&self, core: &ICoreWebView2, ctl: &ICoreWebView2Controller, fixed: bool) {
+        if self.ai_view.replace(fixed) == fixed { return; }
+        // WebView2는 확대율 125%에서 1280×800을 1024×640 CSS px로 보고한다.
+        // AI 화면을 쓰는 동안 사이트별 확대율은 보관만 하고 100%로 그린다.
+        unsafe {
+            if fixed {
+                let mut zoom = 1.0;
+                if ctl.ZoomFactor(&mut zoom).is_ok() {
+                    self.saved_zoom.set(Some(zoom));
+                    if zoom != 1.0 { let _ = ctl.SetZoomFactor(1.0); }
+                }
+            } else if let Some(zoom) = self.saved_zoom.take() {
+                let _ = ctl.SetZoomFactor(zoom);
+            }
+        }
+        self.view_pending.set(fixed);
+        self.image_scale.set((1.0, 1.0));
+        self.apply_view(core);
+        self.invalidate_frame();
+    }
+
+    pub(in crate::web_tile) fn resize_view(&self, core: &ICoreWebView2, w: i32, h: i32, dpi: f64) {
+        let scale = fit_scale(w, h, dpi);
+        if self.tile_scale.replace(scale) != scale && self.shown.get() && self.ai_view.get() {
+            self.apply_view(core);
+        }
+    }
+
     pub(in crate::web_tile) fn clear_remote_size(&self, core: &ICoreWebView2) {
         if self.remote_size.take().is_some() {
-            fire(core, "Emulation.clearDeviceMetricsOverride", json!({}));
+            self.apply_view(core);
             self.invalidate_frame();
         }
+    }
+
+    // 관찰은 조작권을 바꾸지 않는다. 읽기만 한 숨은 페이지는 다시 보일 때 타일로 돌아간다.
+    pub(in crate::web_tile) fn sync_visibility(&self, core: &ICoreWebView2, ctl: &ICoreWebView2Controller) {
+        if self.shown.get() {
+            self.clear_remote_size(core);
+            if !self.ai_driving() {
+                self.set_ai_view(core, ctl, false);
+                return;
+            }
+        }
+        if self.ai_view.get() { self.apply_view(core); }
     }
 
     fn release_pointer(&self, core: &ICoreWebView2) {
@@ -724,7 +817,7 @@ impl Reader<'_> {
                         fire(
                             &t.core,
                             "Page.startScreencast",
-                            options(moving, t.doc.remote_size.get(), capture),
+                            options(moving, t.doc.emulated(), capture),
                         );
                     }
                     (
@@ -775,7 +868,7 @@ impl Reader<'_> {
                     start,
                     cursor,
                     still,
-                    t.doc.remote_size.get(),
+                    t.doc.emulated(),
                     status,
                 ))
             })
@@ -921,6 +1014,7 @@ pub(crate) async fn remote_page(
             let who = t.doc.hand_back(Instant::now())?;
             t.doc.release_pointer(&t.core);
             t.doc.clear_remote_size(&t.core);
+            t.sync_control();
             watch::changed();
             Some(who.as_bytes().to_vec())
         }).await.ok()?;
@@ -981,6 +1075,8 @@ pub(crate) async fn remote_page(
                 }
                 let carry = group.owner() == Some(a.connection);
                 group.pause(&t.doc, takeover, carry, Instant::now());
+                group.sync_controls();
+                t.doc.set_ai_view(&t.core, &t.ctl, false);
                 let mut old = Vec::new();
                 for d in group.0 {
                     if d.controller.take().is_some() {
@@ -1141,6 +1237,38 @@ mod tests {
             assert_eq!(o["maxHeight"], h);
             assert_eq!(options(true, Some((1280, 720)), level)["maxWidth"], 1280);
         }
+    }
+
+    #[test]
+    fn ai_display_fits_logical_tile_and_scales_only_pointer_input() {
+        assert_eq!(fit_scale(640, 600, 1.0), 0.5);
+        assert_eq!(fit_scale(1200, 600, 1.5), 0.5);
+        assert_eq!(fit_scale(1920, 1200, 1.0), 1.5);
+        let d = Document::default();
+        d.tile_scale.set(0.5);
+        assert_eq!(d.display_scale(), 1.0);
+        d.ai_view.set(true);
+        let mut event = json!({"x":1240,"y":760,"deltaX":-40,"deltaY":100,"clickCount":2});
+        scale_mouse(&mut event, d.display_scale());
+        assert_eq!(event, json!({"x":620.0,"y":380.0,"deltaX":-20.0,"deltaY":50.0,"clickCount":2}));
+        d.shown.set(false);
+        assert_eq!(d.display_scale(), 1.0);
+        assert_eq!(d.emulated(), Some(AI_VIEW));
+        d.shown.set(true);
+        assert_eq!(d.display_scale(), 0.5);
+        assert_eq!(d.emulated(), Some(AI_VIEW));
+    }
+
+    #[test]
+    fn hidden_page_viewport_prefers_remote_size_over_ai_view() {
+        let d = Document::default();
+        assert_eq!(d.emulated(), None);
+        d.ai_view.set(true);
+        assert_eq!(d.emulated(), Some(AI_VIEW));
+        d.remote_size.set(Some((390, 700)));
+        assert_eq!(d.emulated(), Some((390, 700)));
+        d.remote_size.set(None);
+        assert_eq!(d.emulated(), Some(AI_VIEW));
     }
 
     #[test]

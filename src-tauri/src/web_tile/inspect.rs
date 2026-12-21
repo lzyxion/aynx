@@ -31,9 +31,19 @@ pub(in crate::web_tile) struct Document {
     controller: Cell<Option<cast::Controller>>,
     ai: RefCell<Option<turn::Ai>>,
     paused_ai: RefCell<Option<turn::Ai>>,
+    // 로컬 인계는 원격 구독 종료와 무관하다.
+    local_pause: RefCell<Option<turn::Ai>>,
+    control: Cell<&'static str>,
+    take_requested: Cell<bool>,
+    sink: Option<crate::web_tile::Sink>,
+    watching: Cell<bool>,
     handoff: Cell<Option<(u64,Instant)>>,
     remote_wait: Cell<Option<(u64,Instant)>>,
     remote_size: Cell<Option<(u32,u32)>>,
+    ai_view: Cell<bool>,
+    pub(in crate::web_tile) saved_zoom: Cell<Option<f64>>,
+    tile_scale: Cell<f64>,
+    view_pending: Cell<bool>,
     pressed: Cell<Option<(u64,u32,f64,f64)>>,
     pub(in crate::web_tile) history: Cell<(bool, bool)>,
     pub(in crate::web_tile) remote_link: RefCell<Option<tokio::sync::oneshot::Sender<String>>>,
@@ -67,9 +77,18 @@ impl Default for Document {
             controller: Cell::default(),
             ai: RefCell::default(),
             paused_ai: RefCell::default(),
+            local_pause: RefCell::default(),
+            control: Cell::new("idle"),
+            take_requested: Cell::new(false),
+            sink: None,
+            watching: Cell::new(false),
             handoff: Cell::default(),
             remote_wait: Cell::default(),
             remote_size: Cell::default(),
+            ai_view: Cell::new(false),
+            saved_zoom: Cell::new(None),
+            tile_scale: Cell::new(1.0),
+            view_pending: Cell::new(false),
             pressed: Cell::default(),
             history: Cell::default(),
             remote_link: RefCell::default(),
@@ -96,6 +115,10 @@ impl Default for Document {
 }
 
 impl Document {
+    pub(super) fn new(sink: crate::web_tile::Sink) -> Self {
+        Self { sink: Some(sink), ..Self::default() }
+    }
+
     pub(in crate::web_tile) fn keeps_app(&self) -> bool {
         now_ms() < self.keep_app.get()
     }
@@ -143,6 +166,7 @@ impl Document {
     pub(in crate::web_tile) fn invalidate(&self) {
         self.controller.set(None);
         self.paused_ai.take();
+        self.local_pause.take();
         self.ai.take();
         self.handoff.set(None);
         self.nav.set(0);
@@ -199,6 +223,12 @@ impl Target {
             self.ctl.ZoomFactor(&mut zoom).ok()?;
         }
         (scale > 0.0 && zoom > 0.0).then_some((scale,zoom))
+    }
+
+    /// 고정 뷰포트의 캡처 · 스냅숏은 화면에 표시한 배율과 무관하게 CSS px 단위다.
+    fn dpr(&self) -> Option<f64> {
+        if self.doc.emulated().is_some() { return Some(1.0); }
+        self.scales().map(|(scale,zoom)| scale*zoom)
     }
 
     fn begin(&self) -> Option<Page> {
@@ -324,6 +354,10 @@ impl Reader<'_> {
                     if r.is_ok() { let _ = tx.send(s); }
                     Ok(())
                 }));
+                let mut params = params;
+                if method == "Input.dispatchMouseEvent" {
+                    cast::scale_mouse(&mut params, t.doc.display_scale());
+                }
                 t.core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params.to_string()), &done).ok()
             }).await.ok()??;
             rx.await.ok()
@@ -399,7 +433,7 @@ impl Reader<'_> {
             if let Some(delta) = delta { out["changes"] = Value::String(delta); }
             if full {
                 if page_text::too_long(&lines) {
-                    let dpr = self.with(|t| t.scales().map(|(scale,zoom)| scale*zoom)).await?;
+                    let dpr = self.with(|t| t.dpr()).await?;
                     if let Some(snapshot) = self.cdp("DOMSnapshot.captureSnapshot",json!({"computedStyles":[]})).await {
                         page_text::layout(&mut lines,&snapshot,dpr);
                     }
@@ -411,7 +445,7 @@ impl Reader<'_> {
     }
 
     async fn screenshot(&self) -> Option<(String,(f64,f64))> {
-        let dpr = self.with(|t| t.scales().map(|(scale,zoom)| scale*zoom)).await?;
+        let dpr = self.with(|t| t.dpr()).await?;
         // 경고: clip 으로 축소하면 사용자가 보는 페이지가 깜빡인다. 받은 JPEG 만 줄인다.
         let mut shot = self.cdp("Page.captureScreenshot", json!({"format":"jpeg","quality":80})).await?;
         let Value::String(data) = shot["data"].take() else { return None };
@@ -446,6 +480,25 @@ impl Reader<'_> {
         if let Ok(mut items) = events.lock() {
             out["errors"] = Value::Array(std::mem::take(&mut *items));
         };
+    }
+
+    // 경고: 덮어쓴 크기는 다음 프레임에야 렌더러에 닿는다. 기다리지 않으면 첫 읽기가 옛 타일 크기의 배치를 돌려준다.
+    async fn settle_view(&self) -> bool {
+        let (w, h) = cast::AI_VIEW;
+        for _ in 0..20 {
+            if let Some(m) = self.cdp("Page.getLayoutMetrics",json!({})).await {
+                let view = &m["cssLayoutViewport"];
+                // 스크롤바만큼은 모자랄 수 있다.
+                let near = |key: &str, want: u32| view[key].as_f64().is_some_and(|v| (f64::from(want) - v).abs() <= 24.0);
+                if near("clientWidth", w) && near("clientHeight", h) {
+                    // 페이지의 resize 처리기는 다음 프레임에 돈다. 그 결과까지 읽게 몇 프레임 더 둔다.
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    return true;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
     }
 
     async fn capture(&self, body: &Value, frames: Vec<String>, before: Option<&[page_text::Line]>, out: &mut Value) {
@@ -508,7 +561,7 @@ async fn reply(app: &AppHandle, body: &Value) -> Option<Value> {
     let wait_read = !write && body["waitForControl"] == true;
     let mut held = None;
     let mut last_check = Instant::now();
-    let (page, refresh) = loop {
+    let (page, refresh, fixed) = loop {
         let key = id.clone();
         let driver = driver.clone();
         // 제어권 확인과 begin을 같은 UI 작업에서 한다. 대기 중에는 페이지를 빌리지 않는다.
@@ -550,11 +603,22 @@ async fn reply(app: &AppHandle, body: &Value) -> Option<Value> {
                         target.doc.remote_wait.set(Some((revision,now)));
                     }
                     let _ = tx.send(Err(step));
+                } else if write && !refresh && !target.doc.ai_driving() && target.user_busy() {
+                    // 호스트 입력을 막기 전에 확인한다. 막은 뒤에는 포커스가 이미 빠질 수 있다.
+                    let _ = tx.send(Err(turn::Step::Busy));
                 } else if let Some(page) = target.begin() {
-                    if write && !refresh { group.start(&target.doc, driver, who); }
-                    if tx.send(Ok((page,refresh))).is_err() {
+                    if write && !refresh {
+                        group.start(&target.doc, driver, who);
+                        group.sync_controls();
+                    } else if !target.doc.shown.get() && !target.doc.remote_driving() && target.doc.remote_size.get().is_none()
+                        && target.doc.local_pause.borrow().is_none() {
+                        target.doc.set_ai_view(&target.core, &target.ctl, true);
+                    }
+                    let fixed = target.doc.view_pending.replace(false);
+                    if tx.send(Ok((page,refresh,fixed))).is_err() {
                         if write && !refresh { target.doc.finish_write(false); }
                         target.restore();
+                        target.sync_control();
                     }
                 }
             } else if wait_read || held.is_some() {
@@ -564,6 +628,7 @@ async fn reply(app: &AppHandle, body: &Value) -> Option<Value> {
         let next = tokio::time::timeout(Duration::from_millis(expires.saturating_sub(now_ms())),rx).await.ok()?.ok()?;
         match next {
             Ok(page) => break page,
+            Err(turn::Step::Busy) => return Some(json!({"denied":"busy"})),
             Err(turn::Step::Wait { revision, paused }) => {
                 // 원래 요청의 시한을 늘리거나 이동 뒤의 문서에 보류해 둔 동작을 보내지 않는다.
                 if expires.saturating_sub(now_ms()) < 5000 {
@@ -583,22 +648,33 @@ async fn reply(app: &AppHandle, body: &Value) -> Option<Value> {
     let switched = id != page.page;
     let id = page.page.clone();
     let mut reader = Reader { app, page, expires, ticket, who, remote: None };
+    let settled = !fixed || reader.settle_view().await;
     let mut out = json!({});
+    // 타일에서 읽은 절대 좌표는 반응형 배치가 바뀌면 다른 요소를 가리킨다.
+    let stale_point = fixed && !refresh && body["actions"].as_array()
+        .is_some_and(|rows| rows.iter().any(|a| a["x"].is_number() && a["y"].is_number()));
     // 새 페이지에서도 권한과 프레임 검사는 그대로 거친다. 보류된 쓰기는 좌표 ·
     // 입력값 · 이동 목적지를 모두 버리고 현재 구조만 반환한다.
-    let result = if refresh && (write || wait_read || switched) {
+    let result = if !settled {
+        Err("busy")
+    } else if refresh && (write || wait_read || switched) {
         out["resumed"] = json!(true);
         reader.run(&json!({"include":["structure"]}), &mut out).await
+    } else if stale_point {
+        out["actions"] = json!([{"ok":false,"error":"Viewport changed. Nothing ran. Use the new screenshot to choose coordinates."}]);
+        reader.run(&json!({"include":["structure","screenshot"]}), &mut out).await
     } else {
         reader.run(body, &mut out).await
     };
-    let keep = result.is_ok() && out["actions"].as_array().is_none_or(|rows| rows.iter().all(|v| v["ok"] != false));
+    let keep = result.is_ok() && (stale_point || out["actions"].as_array().is_none_or(|rows| rows.iter().all(|v| v["ok"] != false)));
     let observed = refresh && keep && (out["structure"].is_string() || out["screenshot"].is_string());
     let before = reader.page.clone();
     let after = on_ui(app, move || {
         let t = targets(&id).pop()?;
         t.restore();
+        if !settled { t.doc.view_pending.set(t.doc.ai_view.get()); }
         if write && !refresh { t.doc.finish_write(keep); }
+        t.sync_control();
         let page = t.snapshot_at(true)?;
         if observed && before.same(&page) {
             t.group()?.observed(&driver, &page.page);

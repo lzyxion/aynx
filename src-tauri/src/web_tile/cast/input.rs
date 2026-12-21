@@ -175,11 +175,7 @@ impl Reader<'_> {
             if width == 0 {
                 t.doc.clear_remote_size(&t.core);
             } else {
-                fire(
-                    &t.core,
-                    "Emulation.setDeviceMetricsOverride",
-                    json!({"width":width,"height":height,"deviceScaleFactor":1,"mobile":false}),
-                );
+                override_size(&t.core, (width, height));
                 t.doc.remote_size.set(Some((width, height)));
                 t.doc.invalidate_frame();
             }

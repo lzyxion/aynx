@@ -11,7 +11,7 @@
 import { invoke, isRemote, listen } from "$lib/ipc";
 import { currentWindowLabel } from "$lib/context";
 import { bandColour, holesClipPath, type Hole, type Rect } from "$lib/web/hole";
-import { parseWebEvent, WEB_TILE_EVENT, type WebEvent } from "$lib/web/events";
+import { parseWebEvent, WEB_TILE_EVENT, type WebControl, type WebEvent } from "$lib/web/events";
 import { originOf, shrinkFavicon } from "$lib/web/favicon";
 import { sinkThenHide, type SinkIo } from "$lib/web/sink-order";
 import { backTarget, restoreVerdict, wantVerdict, type FocusCheck, type RecentPage } from "$lib/web/page-focus";
@@ -36,6 +36,11 @@ export class WebPage {
   playingAudio = $state(false);
   muted = $state(false);
   zoom = $state(1.0);
+  control = $state<WebControl>("idle");
+  aiHit = $state(0);
+  get observing(): boolean {
+    return this.control === "ai" || this.control === "pending";
+  }
   focused = $state(false);
   /** Rust 쪽 페이지가 섰다 */
   opened = $state(false);
@@ -287,6 +292,12 @@ function applyWebEvent(page: WebPage, ev: WebEvent): void {
     case "audio":
       page.playingAudio = ev.playing;
       page.muted = ev.muted;
+      return;
+    case "control":
+      page.control = ev.state;
+      return;
+    case "aiHit":
+      if (page.observing) page.aiHit++;
       return;
     case "zoom":
       page.zoom = ev.factor;
@@ -639,7 +650,8 @@ async function applyZ(force: boolean): Promise<void> {
 
 function focusCheck(page: WebPage): FocusCheck {
   return {
-    live: page.opened && page.crashed === null,
+    // 관찰하려고 탭을 고른 것만으로 페이지 포커스를 옮기면 AI가 사람 입력으로 오인한다.
+    live: page.opened && page.crashed === null && !page.observing,
     sunk: page.sunk,
     tileActive: page.tileActive(),
     editing: typeof document !== "undefined" && isEditableTarget(document.activeElement),
