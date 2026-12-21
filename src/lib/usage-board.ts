@@ -319,45 +319,98 @@ export function foldModels<T extends { total: number; share: number }>(items: re
 export interface TrendDay {
   date: string;
   total: number;
-  /** `DailyTrend.agents` 와 같은 순서 */
-  byAgent: number[];
+  /** `DailyTrend.series` 와 같은 순서 */
+  bySeries: number[];
+}
+
+/** 추이의 선 하나 — 에이전트가 둘 이상이면 에이전트별, 하나면 그 에이전트의 모델별(접힌 나머지는 "그 밖" 한 선) */
+export interface TrendSeries {
+  /** 에이전트 id · `${agent}:${model}` · 그 밖은 `__other` */
+  key: string;
+  kind: "agent" | "model" | "other";
+  agent: string;
+  model?: string;
+  /** "그 밖" 에 접힌 모델 수 */
+  count?: number;
+  color: string;
 }
 
 export interface DailyTrend {
   days: TrendDay[];
   /** 기간 안에 토큰이 있는 에이전트 — 많은 순 */
   agents: string[];
+  /** 합계 선과 겹치는 선은 두지 않는다 — 에이전트 하나 · 모델 하나면 비어 있다 */
+  series: TrendSeries[];
   total: number;
   /** 요약 띠의 "하루 평균" 과 같은 값 — 기록이 시작된 뒤의 날로만 나눈다 */
   avg: number;
   max: number;
 }
 
+export const TREND_OTHER_KEY = "__other";
+
 /** `s.daily` 는 빈 날까지 하루 한 줄로 오늘에서 끝난다(Rust `agent_usage_summary`) — 선의 점은 그 줄을 그대로 따른다 */
 export function dailyTrend(s: UsageSummary): DailyTrend {
   const dates = new Set(s.daily.map((d) => d.date));
-  const perAgent = new Map<string, Map<string, number>>();
-  const agentTotal = new Map<string, number>();
-  for (const b of s.buckets) {
-    if (!dates.has(b.date) || b.total <= 0) continue;
-    const m = perAgent.get(b.agent) ?? new Map<string, number>();
-    m.set(b.date, (m.get(b.date) ?? 0) + b.total);
-    perAgent.set(b.agent, m);
-    agentTotal.set(b.agent, (agentTotal.get(b.agent) ?? 0) + b.total);
+  const rows = s.buckets.filter((b) => dates.has(b.date) && b.total > 0);
+  /** 키별 날짜별 합 · 키별 기간 합 — 많은 순으로 */
+  function group(keyOf: (b: UsageBucket) => string): { key: string; total: number; byDate: Map<string, number> }[] {
+    const out = new Map<string, { key: string; total: number; byDate: Map<string, number> }>();
+    for (const b of rows) {
+      const k = keyOf(b);
+      const g = out.get(k) ?? { key: k, total: 0, byDate: new Map<string, number>() };
+      g.total += b.total;
+      g.byDate.set(b.date, (g.byDate.get(b.date) ?? 0) + b.total);
+      out.set(k, g);
+    }
+    return [...out.values()].sort((a, b) => b.total - a.total);
   }
-  const agents = [...agentTotal].sort((a, b) => b[1] - a[1]).map(([a]) => a);
+  const agentGroups = group((b) => b.agent);
+  const agents = agentGroups.map((g) => g.key);
+
+  let series: TrendSeries[] = [];
+  let lines: Map<string, number>[] = [];
+  if (agents.length > 1) {
+    series = agents.map((a) => ({ key: a, kind: "agent", agent: a, color: modelColor(a, 0) }));
+    lines = agentGroups.map((g) => g.byDate);
+  } else if (agents.length === 1) {
+    const agent = agents[0];
+    const models = group((b) => `${b.agent}:${b.model}`);
+    // 모델이 하나뿐이면 그 선은 합계와 겹친다
+    if (models.length > 1) {
+      const colors = usageColors(s);
+      const model = (key: string) => key.slice(agent.length + 1);
+      const fold = foldModels(models.map((m) => ({ ...m, share: 0 })));
+      series = fold.shown.map((m) => ({
+        key: m.key,
+        kind: "model",
+        agent,
+        model: model(m.key),
+        color: colors.get(m.key) ?? modelColor(null, 0),
+      }));
+      lines = fold.shown.map((m) => m.byDate);
+      if (fold.rest.length > 0) {
+        series.push({ key: TREND_OTHER_KEY, kind: "other", agent, count: fold.rest.length, color: modelColor(null, 0) });
+        const rest = new Map<string, number>();
+        for (const m of fold.rest) for (const [d, v] of m.byDate) rest.set(d, (rest.get(d) ?? 0) + v);
+        lines.push(rest);
+      }
+    }
+  }
+
   const days = s.daily.map((d) => ({
     date: d.date,
     total: d.total,
-    byAgent: agents.map((a) => perAgent.get(a)?.get(d.date) ?? 0),
+    bySeries: lines.map((l) => l.get(d.date) ?? 0),
   }));
   const strip = summaryStrip(s);
   return {
     days,
     agents,
+    series,
     total: strip.periodTotal,
     avg: strip.dailyAvg,
-    max: Math.max(0, ...days.map((d) => Math.max(d.total, ...d.byAgent))),
+    max: Math.max(0, ...days.map((d) => Math.max(d.total, ...d.bySeries))),
   };
 }
 

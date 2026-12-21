@@ -184,16 +184,67 @@ describe("고른 날 · 일별 추이", () => {
     expect(tr.days.filter((d) => d.total === 0)).toHaveLength(28);
     // 기간 합은 codex 55 > claude 45 — 많은 순
     expect(tr.agents).toEqual(["codex", "claude"]);
-    expect(tr.days.at(-1)?.byAgent).toEqual([15, 45]);
-    expect(tr.days.find((d) => d.date === "2026-09-24")?.byAgent).toEqual([0, 0]);
+    // 에이전트가 둘이면 에이전트 선 — 빛깔은 그 에이전트의 첫 빛깔
+    expect(tr.series).toEqual([
+      { key: "codex", kind: "agent", agent: "codex", color: modelColor("codex", 0) },
+      { key: "claude", kind: "agent", agent: "claude", color: modelColor("claude", 0) },
+    ]);
+    expect(tr.days.at(-1)?.bySeries).toEqual([15, 45]);
+    expect(tr.days.find((d) => d.date === "2026-09-24")?.bySeries).toEqual([0, 0]);
     expect(tr.total).toBe(100);
     expect(tr.max).toBe(60);
     const strip = summaryStrip(summary(30, [0, 40, 0, 0, 60]));
     expect(tr.avg).toBe(strip.dailyAvg);
     expect(tr.avg).toBe(25); // 기록 시작(9-23) 뒤 나흘
-    // 한 에이전트만 있으면 에이전트도 하나
-    expect(dailyTrend(summary(7, [5], { buckets: [B("2026-09-26", "claude", "a", 5)] })).agents).toEqual(["claude"]);
+    // 한 에이전트 · 한 모델이면 선은 합계와 겹친다 — 계열 없음
+    const one = dailyTrend(summary(7, [5], { buckets: [B("2026-09-26", "claude", "a", 5)] }));
+    expect(one.agents).toEqual(["claude"]);
+    expect(one.series).toEqual([]);
+    expect(one.days.at(-1)?.bySeries).toEqual([]);
     expect(dailyTrend(summary(7, [0])).avg).toBe(0);
+    expect(dailyTrend(summary(7, [0])).series).toEqual([]);
+  });
+
+  it("추이 — 에이전트가 하나면 그 에이전트의 모델별 선 · 많은 순 · 빛깔은 usageColors 와 같다", () => {
+    const s = summary(7, [30, 0, 70], {
+      buckets: [
+        B("2026-09-24", "claude", "claude-sonnet-5", 20),
+        B("2026-09-24", "claude", "claude-haiku-5", 10),
+        B("2026-09-26", "claude", "claude-opus-5", 50),
+        B("2026-09-26", "claude", "claude-sonnet-5", 20),
+        // 기간 밖은 세지 않는다 — 많은 순도 뒤집지 않는다
+        B("2026-08-01", "claude", "claude-haiku-5", 999),
+      ],
+      models: [
+        { agent: "claude", model: "claude-opus-5", tokens: T(50, 0, 0, 0), total: 50, conversations: 1 },
+        { agent: "claude", model: "claude-sonnet-5", tokens: T(40, 0, 0, 0), total: 40, conversations: 1 },
+        { agent: "claude", model: "claude-haiku-5", tokens: T(10, 0, 0, 0), total: 10, conversations: 1 },
+      ],
+    });
+    const tr = dailyTrend(s);
+    const colors = usageColors(s);
+    expect(tr.agents).toEqual(["claude"]);
+    expect(tr.series.map((se) => [se.key, se.kind, se.model])).toEqual([
+      ["claude:claude-opus-5", "model", "claude-opus-5"],
+      ["claude:claude-sonnet-5", "model", "claude-sonnet-5"],
+      ["claude:claude-haiku-5", "model", "claude-haiku-5"],
+    ]);
+    for (const se of tr.series) expect(se.color).toBe(colors.get(se.key));
+    expect(tr.days.find((d) => d.date === "2026-09-24")?.bySeries).toEqual([0, 20, 10]);
+    expect(tr.days.find((d) => d.date === "2026-09-25")?.bySeries).toEqual([0, 0, 0]);
+    expect(tr.days.at(-1)?.bySeries).toEqual([50, 20, 0]);
+    expect(tr.max).toBe(70);
+  });
+
+  it("추이 — 모델이 다섯을 넘으면 넷 + 그 밖 한 선(접힌 모델의 합)", () => {
+    const totals = [60, 50, 40, 30, 20, 10];
+    const buckets = totals.flatMap((v, i) => [B("2026-09-25", "codex", `m${i}`, v), B("2026-09-26", "codex", `m${i}`, 1)]);
+    const tr = dailyTrend(summary(7, [210, 6], { agents: ["codex"], buckets }));
+    expect(tr.series.map((se) => se.key)).toEqual(["codex:m0", "codex:m1", "codex:m2", "codex:m3", "__other"]);
+    const other = tr.series.at(-1);
+    expect(other).toMatchObject({ kind: "other", agent: "codex", count: 2, color: modelColor(null, 0) });
+    expect(tr.days.find((d) => d.date === "2026-09-25")?.bySeries).toEqual([60, 50, 40, 30, 30]);
+    expect(tr.days.at(-1)?.bySeries).toEqual([1, 1, 1, 1, 2]);
   });
 });
 

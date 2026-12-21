@@ -1,8 +1,9 @@
 <script lang="ts">
-  /** 일별 추이 — 고른 기간의 하루 합계 선 + 에이전트별 선 + 하루 평균 점선. 올리거나 ←→ 로 그날의 풀이 */
+  /** 일별 추이 — 고른 기간의 하루 합계 선 + 계열 선(에이전트가 둘 이상이면 에이전트별, 하나면 그 에이전트의 모델별 · 다섯 넘으면 넷 + 그 밖) + 하루 평균 점선. 올리거나 ←→ 로 그날의 풀이.
+      범례의 계열을 누르면 그 선 하나만 그 선의 눈금으로 그린다(합계 · 평균 · 다른 선은 걷음) — 다시 누르거나 [합계] 로 되돌린다 */
   import { formatTokens } from "$lib/agent-usage";
   import { gridSteps } from "$lib/chart-geom";
-  import { modelColor, monthDay, type DailyTrend } from "$lib/usage-board";
+  import { monthDay, shortModel, type DailyTrend, type TrendSeries } from "$lib/usage-board";
   import { aiDisplayName } from "$lib/pane-icons";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
 
@@ -21,9 +22,14 @@
   const active = $derived(hover ?? focusAt);
 
   const n = $derived(trend.days.length);
-  /** 에이전트가 하나뿐이면 그 선은 합계와 겹친다 — 합계만 그린다 */
-  const lines = $derived(trend.agents.length > 1 ? trend.agents : []);
-  const top = $derived(Math.max(trend.max, trend.avg) * 1.05);
+  /** 합계와 겹치는 선(에이전트 하나 · 모델 하나)은 `dailyTrend` 가 이미 뺐다 */
+  const lines = $derived(trend.series);
+  /** 범례에서 고른 계열 — 필터가 바뀌어 그 계열이 없어지면 저절로 풀린다 */
+  let solo = $state<string | null>(null);
+  const soloAt = $derived(solo === null ? -1 : lines.findIndex((se) => se.key === solo));
+  const soloSe = $derived(soloAt >= 0 ? lines[soloAt] : null);
+  const soloValues = $derived(soloAt >= 0 ? trend.days.map((d) => d.bySeries[soloAt]) : []);
+  const top = $derived((soloSe ? Math.max(0, ...soloValues) : Math.max(trend.max, trend.avg)) * 1.05);
   const grid = $derived(gridSteps(top));
   const yTop = $derived(top > 0 ? top : 1);
 
@@ -35,10 +41,12 @@
   }
 
   const totalPath = $derived(width > 0 ? path(trend.days.map((d) => d.total)) : "");
+  /** 바탕 면은 그려진 맨 위 선(합계 · 고른 계열)을 따른다 */
+  const areaTop = $derived(soloSe ? (width > 0 ? path(soloValues) : "") : totalPath);
   const areaPath = $derived(
-    width > 0 && n > 0 ? `${totalPath} L${x(n - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z` : "",
+    width > 0 && n > 0 ? `${areaTop} L${x(n - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z` : "",
   );
-  const agentPaths = $derived(width > 0 ? lines.map((_, ai) => path(trend.days.map((d) => d.byAgent[ai]))) : []);
+  const seriesPaths = $derived(width > 0 ? lines.map((_, si) => path(trend.days.map((d) => d.bySeries[si]))) : []);
 
   /** 처음 · 셋으로 나눈 자리 · 오늘 — 7일이면 이틀 걸러 */
   const ticks = $derived.by(() => {
@@ -47,8 +55,13 @@
     return at.map((i) => ({ i, label: trend.days[i].date === today ? t("board.usage.day.today") : monthDay(trend.days[i].date, locale()) }));
   });
 
-  const agentName = (a: string) => aiDisplayName(a) ?? a;
-  const agentColor = (a: string) => modelColor(a, 0);
+  /** 이름 규칙은 사용량 보드의 고른 날 · 모델별 카드와 같다 */
+  function seriesName(se: TrendSeries): string {
+    if (se.kind === "agent") return aiDisplayName(se.agent) ?? se.agent;
+    if (se.kind === "other") return t("board.usage.fold.other", { n: se.count ?? 0 });
+    const m = shortModel(se.model ?? "");
+    return m === "" ? t("board.usage.model.unknown") : m;
+  }
 
   /** 하루 한 칸 — 선이 아니라 그날의 세로 띠 전체가 과녁이다 */
   function onMove(ev: PointerEvent): void {
@@ -68,8 +81,14 @@
     hover = null;
   }
 
+  function pick(key: string | null): void {
+    solo = key === null || solo === key ? null : key;
+  }
+
   const day = $derived(active === null ? null : (trend.days[active] ?? null));
-  const tipText = $derived(day ? `${monthDay(day.date, locale())} · ${formatTokens(day.total)}` : "");
+  const tipText = $derived(
+    day ? `${monthDay(day.date, locale())} · ${formatTokens(soloSe ? day.bySeries[soloAt] : day.total)}` : "",
+  );
 </script>
 
 <div class="trend" data-usage-trend>
@@ -92,19 +111,27 @@
         <text class="g-label" x={width} y={y(g) - 3} text-anchor="end">{formatTokens(g)}</text>
       {/each}
       <line class="base" x1="0" x2={width} y1={H - 0.5} y2={H - 0.5} />
-      <path class="area" d={areaPath} />
-      {#if trend.avg > 0}
+      <path class="area" d={areaPath} style:--area={soloSe ? soloSe.color : "var(--trend-total)"} />
+      {#if trend.avg > 0 && !soloSe}
         <line class="avg" data-trend-avg x1="0" x2={width} y1={y(trend.avg)} y2={y(trend.avg)} />
       {/if}
-      {#each agentPaths as d, ai (lines[ai])}
-        <path class="line agent" {d} style:stroke={agentColor(lines[ai])} data-trend-line={lines[ai]} />
+      {#each seriesPaths as d, si (lines[si].key)}
+        {#if !soloSe || si === soloAt}
+          <path class="line series" class:solo={si === soloAt} {d} style:stroke={lines[si].color} data-trend-line={lines[si].key} />
+        {/if}
       {/each}
-      <path class="line total" d={totalPath} data-trend-line="total" />
+      {#if !soloSe}
+        <path class="line total" d={totalPath} data-trend-line="total" />
+      {/if}
       {#if day && active !== null}
         <line class="cross" x1={x(active)} x2={x(active)} y1="0" y2={H} />
-        <circle class="dot" cx={x(active)} cy={y(day.total)} r="3.5" style:fill="var(--trend-total)" />
-        {#each lines as a, ai (a)}
-          <circle class="dot" cx={x(active)} cy={y(day.byAgent[ai])} r="3.5" style:fill={agentColor(a)} />
+        {#if !soloSe}
+          <circle class="dot" cx={x(active)} cy={y(day.total)} r="3.5" style:fill="var(--trend-total)" />
+        {/if}
+        {#each lines as se, si (se.key)}
+          {#if !soloSe || si === soloAt}
+            <circle class="dot" cx={x(active)} cy={y(day.bySeries[si])} r="3.5" style:fill={se.color} />
+          {/if}
         {/each}
       {/if}
     </svg>
@@ -116,12 +143,14 @@
     {#if day && active !== null}
       <div class="pop" class:flip={x(active) > width / 2} style:left="{x(active)}px" role="tooltip" data-trend-tip>
         <span class="p-head">{tipText}</span>
-        {#each lines as a, ai (a)}
-          <span class="p-row" data-trend-agent={a}>
-            <span class="p-dot" style:background={agentColor(a)} aria-hidden="true"></span>
-            <span class="p-name">{agentName(a)}</span>
-            <span class="p-n">{formatTokens(day.byAgent[ai])}</span>
+        {#each lines as se, si (se.key)}
+          {#if !soloSe || si === soloAt}
+          <span class="p-row" data-trend-series={se.key} data-trend-agent={se.kind === "agent" ? se.agent : undefined}>
+            <span class="p-dot" style:background={se.color} aria-hidden="true"></span>
+            <span class="p-name">{seriesName(se)}</span>
+            <span class="p-n">{formatTokens(day.bySeries[si])}</span>
           </span>
+          {/if}
         {/each}
       </div>
     {/if}
@@ -136,19 +165,37 @@
       >
     {/each}
   </div>
+  <!-- 계열이 없으면(합계 선 하나) 고를 것이 없다 — 범례는 글자로만 둔다 -->
   <ul class="legend">
-    <li><span class="ln" style:background="var(--trend-total)"></span>{t("board.usage.trend.total")}</li>
-    {#each lines as a (a)}
-      <li><span class="ln" style:background={agentColor(a)}></span>{agentName(a)}</li>
+    <li>
+      {#if lines.length > 0}
+        <button type="button" class="pick" class:off={soloSe !== null} aria-pressed={soloSe === null} data-trend-pick="total" onclick={() => pick(null)}
+          ><span class="ln" style:background="var(--trend-total)"></span>{t("board.usage.trend.total")}</button
+        >
+      {:else}
+        <span class="ln" style:background="var(--trend-total)"></span>{t("board.usage.trend.total")}
+      {/if}
+    </li>
+    {#each lines as se, si (se.key)}
+      <li data-trend-series={se.key}>
+        <button
+          type="button"
+          class="pick"
+          class:off={soloSe !== null && si !== soloAt}
+          aria-pressed={si === soloAt}
+          data-trend-pick={se.key}
+          onclick={() => pick(se.key)}><span class="ln" style:background={se.color}></span>{seriesName(se)}</button
+        >
+      </li>
     {/each}
-    <li><span class="ln dash"></span>{t("board.usage.trend.avg")}</li>
+    <li class:off={soloSe !== null}><span class="ln dash"></span>{t("board.usage.trend.avg")}</li>
   </ul>
 </div>
 
 <style>
   .trend {
-    /* 합계 선 — Codex 첫 빛깔(어두운 판 거의 흰색 · 밝은 판 중간 회색)과 두 판 모두에서 갈리는 밝기. 글자 토큰은 유리 판에서 다 희어져 못 쓴다 */
-    --trend-total: color-mix(in srgb, var(--fg-1) 75%, var(--surface-raised-solid));
+    /* 합계 선 = 제3 역할 색 — 회색이면 Codex 모델 선(무채)과 섞이고, 강조색은 사용량 칸에서 게이지 채움(옆 카드 도넛) 몫이다 */
+    --trend-total: var(--m3-tertiary);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -190,7 +237,7 @@
   }
 
   .area {
-    fill: color-mix(in srgb, var(--trend-total) 8%, transparent);
+    fill: color-mix(in srgb, var(--area) 8%, transparent);
   }
 
   .avg {
@@ -204,6 +251,10 @@
     stroke-width: 1.5;
     stroke-linejoin: round;
     stroke-linecap: round;
+  }
+
+  .line.series.solo {
+    stroke-width: 2;
   }
 
   .line.total {
@@ -328,6 +379,40 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+  }
+
+  .pick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin: -2px -6px;
+    padding: 2px 6px;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .pick:hover {
+    color: var(--fg-1);
+    background: var(--bg-hover);
+  }
+
+  .pick:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 0;
+  }
+
+  /* 한 선만 볼 때 — 고른 것만 진하게 */
+  .pick[aria-pressed="true"]:not([data-trend-pick="total"]) {
+    color: var(--fg-1);
+    font-weight: var(--fw-semibold);
+  }
+
+  .off {
+    opacity: 0.45;
   }
 
   .ln {
