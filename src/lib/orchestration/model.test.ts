@@ -618,6 +618,13 @@ describe("supervision notices (review F11)", () => {
       const text = turnReasonText("codex-untested-version", (k) => translate(lang, k));
       expect(text).toContain("0.177");
       expect(text).toContain("0.179");
+      for (const key of ["orch.artists.agyVersion", "orch.turn.reason.agy-untested-version", "orch.reviewer.turn.agyVersion"] as const) {
+        const notice = translate(lang, key, { cli: "Antigravity 1.6.1" });
+        expect(notice).toContain("1.5.21");
+        expect(notice).toContain("1.6.2");
+        if (key === "orch.reviewer.turn.agyVersion") expect(notice).toContain("Antigravity 1.6.1");
+        else expect(notice).toContain(lang === "ko" ? "검토자" : "Reviewers");
+      }
     }
   });
 });

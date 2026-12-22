@@ -2,7 +2,9 @@
   // Escape 는 여기서 끊는다 — 뒤의 독까지 닫지 않게.
   import { t } from "$lib/i18n/i18n.svelte.js";
   import { trapTab } from "$lib/focus-trap";
+  import DeletionProgress from "./DeletionProgress.svelte";
   import {
+    branchRemoving,
     cancelWorktreeBranch,
     pickBranch,
     submitWorktreeBranch,
@@ -45,22 +47,24 @@
       <p class="lead">{t("app.projects.worktrees.branch.delete.lead")}</p>
       <div class="list" role="radiogroup" aria-label={t("app.projects.worktrees.branch.list.aria")}>
         {#each d.choices.deletable as b (b)}
-          <label class="pick">
+          {@const deleting = branchRemoving(d.project, b)}
+          <label class="pick" class:deleting>
             <input
               type="radio"
               name="worktree-branch-pick"
               data-worktree-branch-pick={b}
               checked={d.picked === b}
-              disabled={d.busy}
+              disabled={deleting}
               onchange={() => pickBranch(b)}
             />
             <span>{b}</span>
+            {#if deleting}<DeletionProgress />{/if}
           </label>
         {/each}
       </div>
 
       <div class="actions">
-        <button type="button" class="btn btn-secondary" disabled={d.busy} onclick={() => cancelWorktreeBranch()}
+        <button type="button" class="btn btn-secondary" onclick={() => cancelWorktreeBranch()}
           >{t("app.projects.worktrees.branch.cancel")}</button
         >
         <button
@@ -68,7 +72,7 @@
           class="btn danger"
           data-worktree-branch-submit
           bind:this={submitEl}
-          disabled={d.busy || !d.picked}
+          disabled={!d.picked || branchRemoving(d.project, d.picked)}
           onclick={() => void submitWorktreeBranch()}>{t("app.projects.worktrees.branch.delete.submit")}</button
         >
       </div>
@@ -145,6 +149,8 @@
     font-family: var(--font-mono);
     overflow-wrap: anywhere;
   }
+
+  .pick.deleting { opacity: 0.65; cursor: default; }
 
   .actions {
     display: flex;

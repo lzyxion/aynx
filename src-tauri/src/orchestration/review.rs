@@ -222,6 +222,28 @@ fn findings_arg(args: Option<&Value>) -> Result<Vec<String>, OrchError> {
 }
 
 impl Orchestration {
+    /// 가짜 ACP 프로세스 시험용 — 수락에 agy 판정 하나가 필요한 트랙과 쓰기형 작업자를 만든다.
+    #[cfg(all(test, windows))]
+    pub(crate) fn test_agy_review_run(&self) -> String {
+        use super::test_album as td;
+        self.set_ephemeral(true);
+        self.set_probe(std::sync::Arc::new(|_, _| {
+            Ok(super::report::WorktreeState { head: Some("2".repeat(40)), ..Default::default() })
+        }));
+        td::delegate_with(self, td::block("C:/repo", td::default_roles(), vec![(td::JUDGE_AGY, 1)], None));
+        let run = self.start_run(super::store::StartRun {
+            verify: None,
+            name: "agy review".into(),
+            repo: "C:/repo".into(),
+            worktree_dir: "C:/repo-wt".into(),
+            limits: Limits::default(),
+        }).unwrap().0;
+        let c = self.coordinator_caller(&run).unwrap();
+        let task = self.call_tool(&c, "create_task", Some(&json!({"requestId":"t","title":"T","goal":"g"}))).unwrap();
+        self.call_tool(&c, "spawn_worker", Some(&json!({"requestId":"w","taskId":task["task"]["id"],"role":td::WRITER}))).unwrap();
+        run
+    }
+
     /// 멤버 · 임시 역할 모두 **늘 읽기 전용**(판정형 고정 인자).
     pub(super) fn spawn_reviewer(
         &self,
@@ -282,9 +304,10 @@ impl Orchestration {
             }
             let max = lookup.max_reviews(&slot.run);
             if slot.run.review_count() as u32 >= max {
+                self.raise(slot, "limit", None, Some("maxReviews"));
                 return Err(OrchError::new(
                     reason::REVIEW_BUDGET_EXHAUSTED,
-                    format!("this repository's delegation allows at most {max} judgments per run — they are used up"),
+                    format!("maxReviews ({max}) reached — ask the person to increase it in Swarm permissions (스웜 권한)"),
                 ));
             }
             slot.run.attempts.push(Attempt {

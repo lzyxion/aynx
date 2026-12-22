@@ -8,7 +8,7 @@
    *   고르지 않은 탭의 뿌리는 `display: none` — 슬롯 크기가 0 이 되어 `canShow` 가 꺼진다(`visible` 과 이중으로 막는다).
    * - 구멍은 페이지가 그 자리에 보이는 동안에만 연다. 숨길 때는 구멍을 먼저 닫고 두 프레임 뒤 `visible(false)`.
    * - 열기 · 다시 보이기 뒤 페이지는 **뒤**에 있다 — 자리를 보낸 뒤 구멍을 열고 앞으로 올린다(`queueWebZ(true)`).
-   * - 슬롯은 아무것도 칠하지 않는다 — 구멍 둘레의 틈만 페이지 바탕색(`.band` 의 그림자)으로 칠한다.
+   * - 페이지 위는 투명하게 둔다. 슬롯 밖 관찰 여백은 슬롯의 바깥 그림자, 슬롯 안 구멍 둘레는 `.band` 의 그림자가 칠한다.
    * - MCP 가 연 페이지 외에는 처음 보일 때 열고 타일이 사라지면 닫는다. 페이지 id 는 마운트마다 새로 — 창을 건너도 겹치지 않는다.
    * - Rust 쪽 보이기가 바뀌면 `setWebPageShown` 으로 알린다 — 가림막이 이것으로 뒤로 보낼지 · 한도에서 닫을지 정한다.
    * - 키보드: 앱이 이 타일로 포커스를 옮기면(뿌리 `focus`) 페이지로 넘기고, 페이지가 쥔 채 포커스 타일이 바뀌면 앱으로 돌린다.
@@ -69,7 +69,7 @@
   } from "$lib/app/web-snaps.svelte.js";
   import { tabSlide } from "$lib/pane/tab-slide.svelte.js";
   import { suppressWebFloats } from "$lib/app/web-occlusion.svelte.js";
-  import { HOLE_INSET, innerRadius, inset, inter, rectKey, snapIn, toLogical, type Rect } from "$lib/web/hole";
+  import { HOLE_INSET, innerRadius, inset, inter, observationMargins, rectKey, snapIn, toLogical, type Rect } from "$lib/web/hole";
   import { BoundsPump } from "$lib/web/pump";
   import { addressOrSearch, addressParts, webHost } from "$lib/web/url";
   import {
@@ -254,6 +254,8 @@
     },
   });
 
+  let keepMargins = false;
+
   /** 슬롯 안 틈 그림자와 앱 바탕의 구멍을 같은 틱에 맞춘다 */
   function updateHole(): void {
     const p = page;
@@ -261,10 +263,15 @@
     const open = p !== null && p.opened && shownState === true && p.crashed === null && !snapCover;
     // 경고: 사진이 걸린 동안은 사진 자리까지만 연다 — 커지는 배치에서 사진 옆 띠 자리로 새 크기의 페이지가 비쳐 같은 그림이 둘로 보였다
     const area = slot && snapSrc !== null ? inter(slot, { x: slot.x, y: slot.y, w: snapW, h: snapH }) : slot;
-    const r = open && area ? snapIn(inset(inter(pump.covered(), area), HOLE_INSET), devicePixelRatio) : null;
+    const covered = open && area ? inter(pump.covered(), area) : null;
+    const r = snapIn(inset(covered, HOLE_INSET), devicePixelRatio);
+    keepMargins = observationMargins(observing, keepMargins, slot, covered);
     const rad = Math.max(0, radius - HOLE_INSET);
     if (bandEl) {
       const s = bandEl.style;
+      // 인계 직후에는 커진 슬롯 안으로 여백이 들어온다. 페이지가 다 차면 원래 틈 색으로 돌아간다.
+      if (keepMargins) s.setProperty("--web-band", "var(--surface-raised-solid)");
+      else s.removeProperty("--web-band");
       s.left = r && slot ? `${r.x - slot.x}px` : "0px";
       s.top = r && slot ? `${r.y - slot.y}px` : "0px";
       s.width = r ? `${r.w}px` : "0px";
@@ -1870,9 +1877,6 @@
 
   <!-- AI_VIEW와 같은 비율로 호스트와 구멍을 함께 줄인다. 관찰 중에도 기존 자리·사진 처리를 그대로 쓴다. -->
   <div class="viewport" class:observing>
-  {#if observing && page && current && wantShown}
-    <WebControlLight hit={page.aiHit} />
-  {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="slot"
@@ -1961,6 +1965,10 @@
       {/if}
     {/if}
   </div>
+  <!-- 슬롯 그림자 위에 빛을 그린다. -->
+  {#if observing && page && current && wantShown}
+    <WebControlLight hit={page.aiHit} />
+  {/if}
   </div>
 </div>
 
@@ -2659,7 +2667,7 @@
     }
   }
 
-  /* ── 페이지 칸 ── 페이지가 있는 동안은 아무것도 칠하지 않는다(구멍 · 틈은 `.band` 하나) */
+  /* ── 페이지 칸 ── 바탕을 깔면 뒤로 간 페이지까지 가려진다. */
   .viewport {
     display: flex;
     flex: 1 1 auto;
@@ -2683,6 +2691,8 @@
     flex: none;
     width: var(--view-width);
     height: var(--view-height);
+    /* .band는 슬롯에서 잘린다. 슬롯 밖만 칠하고 .viewport에서 잘라 유리·배경 그림도 가린다. */
+    box-shadow: 0 0 0 100vmax var(--surface-raised-solid);
   }
 
   .addr-zoom.control {
@@ -2717,7 +2727,7 @@
     width: 0;
     height: 0;
     pointer-events: none;
-    box-shadow: 0 0 0 4000px var(--web-band, var(--bg-base));
+    box-shadow: 0 0 0 100vmax var(--web-band, var(--bg-base));
   }
 
   /* 자리가 움직이는 동안 페이지 대신 — 상자와 함께 움직인다. 크기는 찍은 자리 그대로(`snapW` · `snapH`) */

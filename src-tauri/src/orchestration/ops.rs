@@ -273,8 +273,8 @@ fn human_text(e: &OrchError) -> String {
             en: "Not a repository folder (no .git)"
         ),
         reason::LIMIT_REACHED => tr!(
-            ko: "조율 시간 한도가 지났습니다 — 중단하거나 새 앨범을 여세요",
-            en: "The coordination time limit has passed — stop the album or start a new one"
+            ko: "조율 시간이 지났습니다. [스웜 권한]에서 조율 시간을 늘리고 재개하세요",
+            en: "Increase coordination time in Swarm permissions, then resume"
         ),
         reason::INVALID_STATE => tr!(
             ko: "지금 상태에서는 할 수 없습니다 ({msg})",

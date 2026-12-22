@@ -33,22 +33,15 @@ pub(crate) enum SpawnVerdict {
     Reap,
 }
 
-/// 도는 턴 + 예약 < 한도. 잠금 안에서 부른다.
-pub(super) fn check_worker_slot(slot: &Slot) -> Result<(), OrchError> {
-    let l = slot.run.limits;
-    // 검토자는 작업자 한도와 따로다 · `idle` 은 자리를 차지하지 않는다.
-    let live = slot.run.live_workers() as u32 + slot.reserved_workers;
-    let total = slot.run.worker_count() as u32 + slot.reserved_workers;
-    if live >= l.max_concurrent_workers {
+/// 총 한도는 새 시도에만 적용한다. 진행 중인 시도는 줄어든 한도와 무관하게 유지한다.
+fn check_worker_slot(o: &Orchestration, slot: &Slot) -> Result<(), OrchError> {
+    check_concurrent_slot(slot)?;
+    let max = slot.run.limits.max_total_workers;
+    if slot.run.worker_count() as u32 + slot.reserved_workers >= max {
+        o.raise(slot, "limit", None, Some("maxTotalWorkers"));
         return Err(OrchError::new(
             reason::WORKER_LIMIT,
-            format!("at most {} workers can run a turn at once in this run", l.max_concurrent_workers),
-        ));
-    }
-    if total >= l.max_total_workers {
-        return Err(OrchError::new(
-            reason::WORKER_LIMIT,
-            format!("this run may start at most {} workers in total", l.max_total_workers),
+            format!("maxTotalWorkers ({max}) reached — ask the person to increase it in Swarm permissions (스웜 권한)"),
         ));
     }
     Ok(())
@@ -61,7 +54,7 @@ pub(super) fn check_concurrent_slot(slot: &Slot) -> Result<(), OrchError> {
     if live >= l.max_concurrent_workers {
         return Err(OrchError::new(
             reason::WORKER_LIMIT,
-            format!("at most {} workers can run a turn at once in this run — wait for one (wait_run)", l.max_concurrent_workers),
+            format!("maxConcurrentWorkers ({}) reached — wait (wait_run) or ask the person to increase it in Swarm permissions (스웜 권한)", l.max_concurrent_workers),
         ));
     }
     Ok(())
@@ -463,7 +456,7 @@ impl Orchestration {
                 }
                 (None, false) => resolve_base(&slot.run, &task, base_arg.as_deref())?,
             };
-            check_worker_slot(slot)?;
+            check_worker_slot(self, slot)?;
             // 공유 자리도 의존 · 통합 머리 검사를 지난다. 실제 기준은 합류할 때 공유 브랜치에서 읽는다.
             let reuse = if workspace == WorkspaceMode::Shared {
                 if !matches!(base, Base::Commit(_)) {

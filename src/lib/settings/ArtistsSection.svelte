@@ -147,6 +147,9 @@
     <div class="fr"><span id="artist-kind-label">{t("orch.artists.kind")}</span><div class="seg" role="group" aria-labelledby="artist-kind-label" title={original ? t("orch.artists.kindLocked") : undefined} data-artist-kind-locked={original ? "" : undefined}>
       {#each ["write", "judge"] as kind (kind)}<button type="button" class="opt" aria-pressed={form.kind === kind} data-artist-kind-choice={kind} disabled={busy || original !== null} onclick={() => (form.kind = kind as "write" | "judge")}>{t(kind === "write" ? "orch.artists.write.long" : "orch.artists.judge.long")}</button>{/each}
     </div></div>
+    {#if form.cli === "agy"}
+      <p class="agy-version" data-artist-agy-version>{t("orch.artists.agyVersion")}</p>
+    {/if}
     <div class="fr"><span>{t("settings.artists.modelEffort")}</span><div class="pair">
       <Combobox inputClass="value" suggestions={lists.models} label={modelLabel} placeholder={t("orch.config.role.cliDefault")} disabled={busy} openOnClick data-artist-model bind:value={form.model} />
       <span data-artist-effort title={t("orch.artists.effort")}><span id="artist-effort-label" class="sr-only">{t("orch.artists.effort")}</span><Dropdown value={form.effort} options={efforts} disabled={busy} labelledby="artist-effort-label" onchange={(v) => (form.effort = v)} /></span>
@@ -208,6 +211,7 @@
 
 
 <style>
+  .agy-version { margin: 0; color: var(--fg-2); font-size: 0.9em; }
   .avatar-lead.judge :global(.avatar) { box-shadow: 0 0 0 2px var(--tertiary); }
   .kind[data-kind="judge"] { background: var(--tertiary-soft); color: var(--m3-on-tertiary-container, var(--fg-1)); }
 </style>

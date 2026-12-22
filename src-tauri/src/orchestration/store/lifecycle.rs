@@ -4,6 +4,13 @@ use serde_json::{json, Value};
 
 use super::*;
 
+impl Limits {
+    pub(in crate::orchestration) fn deadlines(self, start: u64) -> (u64, u64) {
+        let coordination = start.saturating_add(u64::from(self.coordination_minutes) * MINUTE_MS);
+        (coordination, coordination.saturating_add(u64::from(self.execution_grace_minutes) * MINUTE_MS))
+    }
+}
+
 impl Orchestration {
     // ── 사람 명령 ──
 
@@ -64,8 +71,7 @@ impl Orchestration {
                     return Err(OrchError::new("already-produced", json!({"runId": other}).to_string()));
                 }
             }
-            let coordination = u64::from(limits.coordination_minutes) * MINUTE_MS;
-            let execution = coordination + u64::from(limits.execution_grace_minutes) * MINUTE_MS;
+            let (coordination_deadline_at, execution_deadline_at) = limits.deadlines(now);
             let mut run = Run {
                 album: human.map(|(p, _)| p.album.clone()),
                 id: id.clone(),
@@ -85,8 +91,8 @@ impl Orchestration {
                 repo: s.repo,
                 worktree_dir: s.worktree_dir,
                 shared_worktree: None,
-                coordination_deadline_at: now + coordination,
-                execution_deadline_at: now + execution,
+                coordination_deadline_at,
+                execution_deadline_at,
                 pause_reason: None,
                 seq: 0,
                 board_seq: 0,
@@ -203,7 +209,7 @@ impl Orchestration {
             if now >= slot.run.coordination_deadline_at {
                 return Err(OrchError::new(
                     reason::LIMIT_REACHED,
-                    "the coordination time limit of this run has passed — stop it or start a new run",
+                    "coordinationMinutes reached — ask the person to increase it in Swarm permissions (스웜 권한) and resume",
                 ));
             }
             if !has_coordinator(slot) {

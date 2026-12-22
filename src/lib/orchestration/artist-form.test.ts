@@ -20,6 +20,7 @@ describe("스웜 워커 폼", () => {
   it("종류는 만들 때 고르고 저장 뒤 잠긴다", () => {
     const original = { ...valid(), id: "a-12345678" };
     expect(artistFormError({ ...valid(), kind: "judge" })).toBeNull();
+    expect(artistFormError({ ...valid(), cli: "agy", kind: "judge" })).toBeNull();
     expect(artistFormError({ ...original, kind: "judge" }, original)).toBe("orch.artists.error.kind");
     expect(artistFormError({ ...original, cli: "codex" }, original)).toBeNull();
   });

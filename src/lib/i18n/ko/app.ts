@@ -1472,6 +1472,8 @@ export const app = {
   "projects.worktrees.open.title": "{path}",
   "projects.worktrees.remove": "제거…",
   "projects.worktrees.remove.aria": "{branch} 워크트리 제거",
+  "deleting": "삭제 중",
+  "cleanupSkipped": "선택한 폴더를 이미 삭제하고 있어 요청을 실행하지 않았습니다. 잠시 뒤 다시 시도하세요.",
   "projects.worktrees.remove.title": "워크트리 제거",
   "projects.worktrees.remove.confirm": "'{branch}' 워크트리를 지웁니다 ({path}). 커밋하지 않은 변경이 있으면 git 이 거절합니다.",
   "projects.worktrees.remove.deleteBranch": "브랜치 {branch} 도 삭제",

@@ -23,6 +23,22 @@ export function swipeAxis(dx: number, dy: number): "swipe" | "other" | null {
   return ax > ay * 1.2 ? "swipe" : "other";
 }
 
+/** 폰에서는 첫 입력으로 조작권을 잡은 뒤에도 가로로 타일을 넘긴다. 넓은 화면은 두 손가락으로 확대한 뒤 옮긴다. */
+export function browserSwipeThrough({ mobile, scale, fullscreen, expanded }: {
+  mobile: boolean; scale: number; fullscreen: boolean; expanded: boolean;
+}): boolean {
+  return mobile && scale === 1 && !fullscreen && !expanded;
+}
+
+/** 세로로 정한 뒤에는 손을 뗄 때까지 페이지에 세로 스크롤만 보낸다. */
+export function browserSwipeMove(axis: "pending" | "vertical", dx: number, dy: number) {
+  if (axis === "pending") {
+    const direction = swipeAxis(dx, dy);
+    if (direction !== "other") return direction;
+  }
+  return { dx: 0, dy: dy * 2 };
+}
+
 /** `ids` 는 탭 순서대로 이어 붙인 타일 줄이다 */
 export function swipeNeighbor(ids: readonly string[], from: string, dir: SwipeDir): string | null {
   const i = ids.indexOf(from);
@@ -57,7 +73,7 @@ export function hasScrollRoom(el: ScrollRoom, dir: SwipeDir): boolean {
 const OWN_TOUCH =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"], [role="listbox"], [role="slider"]';
 
-/** 닿은 자리가 손가락을 제가 쓰나 — 입력 칸 · 떠 있는 메뉴 · `touch-action: none`(두 손가락만 쓰는 자리는 `data-swipe-through` 로 내준다) · 가로로 더 볼 것이 남은 상자 */
+/** 닿은 자리가 손가락을 제가 쓰나 — 입력 칸 · 떠 있는 메뉴 · `touch-action: none`(한 손가락 가로 밀기는 `data-swipe-through` 로 내준다) · 가로로 더 볼 것이 남은 상자 */
 export function ownsHorizontalTouch(target: EventTarget | null, root: Element, dir: SwipeDir): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== root; el = el.parentElement) {
     if (el.matches(OWN_TOUCH)) return true;

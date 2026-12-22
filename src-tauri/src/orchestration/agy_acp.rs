@@ -17,7 +17,7 @@
 //! - PreToolUse 훅은 권한 요청 없이 실행시키거나(`auto_approve`) 카드에 보인 것과 다른 인자로 실행시킬 수 있다(`overwrite` — 11.1). 작업 공간 훅이 시작 커밋에
 //!   있으면 턴 자체가 서지 않고(`agy_workspace`), 사용자 범위 훅이 인자를 바꾼 표지(도구 결과의 [`HOOK_OVERWRITE_MARK`])를 보면 그 턴을 끊는다(`agy-hook-overwrite`).
 //! - `run_workflow`(파이썬 스크립트)는 카드 없이 거절한다 — 스크립트 안의 일은 앱이 가를 수 없다.
-//! - 판이 확인한 판(`agy_cli::tested` — 채팅 타일과 같은 표) 밖이면 세션 요청을 보내기 **전에** 끊는다(`agy-untested-version`). Aynx MCP 는 HTTP 라 agy 가
+//! - 판이 확인한 판(`agy_cli::tested` · 판정형만 `agy_cli::reviewer_only` 추가) 밖이면 세션 요청을 보내기 **전에** 끊는다(`agy-untested-version`). Aynx MCP 는 HTTP 라 agy 가
 //!   `mcpCapabilities.http` 를 알리지 않으면 끊는다(`mcp-unavailable` — 보고할 길이 없는 턴이다).
 //! - stdin 에 드는 줄은 이 파일이 짓는 [`AcpLine`] 뿐이다(악수 · 세션 열기 · 고르기 셋 · 지시 · 끊기 · 권한 답 · 모르는 요청 거절).
 //! - Aynx 서버 이름은 턴마다 난수 꼬리를 붙인다([`turn_server_name`]) — 묻지 않고 허용하는 Aynx 도구는 그 이름의 서버 것뿐이다(저장소의 프로젝트
@@ -27,7 +27,7 @@
 //! - **거절하면 agy 는 그 턴을 곧바로 끝낸다**(도구 failed → `end_turn` · 실측 A1). 쓰기형은 작업자가 `report_done{blocked}` 를 부를 틈이 없어
 //!   서버가 같은 기록을 대신 세운다(`Orchestration::agy_denied_blocked`). 판정형은 판정 없이 끝나 판정 실패다.
 //! - 판정형(검토자)은 사람 카드로 보내지 않는다(비대화형 그대로 — 전문 4): 편집 · 명령 · 그 밖의 도구는 모두 거절, MCP 는 Aynx 검토 · 공용 보드 도구만,
-//!   읽기 · 검색은 검토 자리 안만 허용한다.
+//!   읽기 · 검색은 검토 자리와 빈 cwd 안의 절대 경로만 허용한다.
 
 use std::collections::VecDeque;
 
@@ -48,6 +48,8 @@ pub(crate) const MCP_CALL: &str = "call_mcp_tool";
 /// 파이썬 스크립트를 돌리는 agy 도구(실측 1.5.30 — `kind: "other"` · rawInput `{Description, Script, WaitMsBeforeAsync}`). 작업자에서는 늘 거절한다.
 pub(crate) const RUN_WORKFLOW: &str = "run_workflow";
 /// PreToolUse 훅이 도구 인자를 바꿔 실행했다는 agy 의 머리말(실측 1.5.30 — 도구 결과의 첫 줄). 권한 요청 · `rawInput` 은 끝까지 원래 인자다.
+/// 1.6.2 실측에서는 권한 요청에 이미 바뀐 CommandLine · Path 가 왔다. run_command 결과에는 이 머리말이 있었으나
+/// read_file 은 바뀐 파일을 읽고도 머리말이 없었다. 판정형만 이 판을 받고 권한 요청의 실제 경로를 검사한다.
 pub(crate) const HOOK_OVERWRITE_MARK: &str = "A pre-tool hook changed the arguments of this tool call";
 /// 그 머리말을 본 턴의 실패 낱말.
 pub(crate) const HOOK_OVERWRITE: &str = "agy-hook-overwrite";
@@ -201,6 +203,48 @@ fn paths_of(tc: &Value, raw: &Value) -> Vec<String> {
     out
 }
 
+/// 검토자의 cwd 는 검토 자리와 다르다. 상대 경로는 추측하지 않고, 정션을 따라간 실체도
+/// 허용한 자리 안이어야 한다. 없는 파일은 agy 가 직접 읽어 보게 한다 — 거절하면 판정 없이 턴이 끝난다.
+fn review_path_inside(path: &str, roots: &[String]) -> bool {
+    use std::io::ErrorKind::NotFound;
+
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() || path.trim() != path || !inside(path, roots) {
+        return false;
+    }
+    let mut candidate = p;
+    let target = loop {
+        match candidate.canonicalize() {
+            Ok(real) if candidate == p || real.is_dir() => break real,
+            // 끊어진 링크 · 정션은 항목 자체가 남아 있다. 항목도 없을 때만 부모를 본다.
+            Err(e) if e.kind() == NotFound && candidate.symlink_metadata().is_err_and(|e| e.kind() == NotFound) => {
+                let Some(parent) = candidate.parent() else { return false };
+                candidate = parent;
+            }
+            _ => return false,
+        }
+    };
+    roots.iter().any(|root| {
+        let root = std::path::Path::new(root);
+        root.symlink_metadata().is_ok_and(|m| m.is_dir() && !m.is_symlink())
+            && root.canonicalize().is_ok_and(|dir| target.starts_with(dir))
+    })
+}
+
+/// 카드 목록의 수 제한과 무관하게 모든 경로를 검사한다. 1.6.x 는 훅 적용 뒤의 rawInput 이
+/// 필수다. 1.5.x 의 위치만 있는 요청도 허용한 자리 안에서만 받는다.
+fn reviewer_paths_ok(tc: &Value, raw: &Value, roots: &[String], strict: bool) -> bool {
+    let valid = |p: &Value| p.as_str().is_some_and(|s| review_path_inside(s, roots));
+    if strict && tc["name"] == "read_file" && raw.get("Path").is_none() {
+        return false;
+    }
+    let mut paths = crate::agy_cli::PATH_KEYS.into_iter().filter_map(|key| raw.get(key)).peekable();
+    let locations = tc["locations"].as_array();
+    (paths.peek().is_some() || (!strict && locations.is_some_and(|loc| !loc.is_empty())))
+        && paths.all(valid)
+        && locations.into_iter().flatten().all(|l| valid(&l["path"]))
+}
+
 /// 하위 에이전트의 도구 id — `<uuid>:<call_id>`.
 fn sub_agent_call(id: &str) -> bool {
     id.split_once(':').is_some_and(|(pre, rest)| crate::agent_sessions::uuid_shape(pre) && !rest.is_empty())
@@ -239,12 +283,9 @@ pub(crate) fn acp_event(line: &[u8], resume: Option<&str>) -> Option<TurnEvent> 
             match (id.as_u64(), err) {
                 (Some(INIT_ID), Some(e)) => TurnEvent::Fail(login_or(e, "handshake-failed")),
                 (Some(INIT_ID), None) => {
+                    // 역할을 아는 AcpTurn::on_line 이 판 → HTTP MCP 순으로 확인한다.
                     if r["protocolVersion"] != 1 {
                         TurnEvent::Fail("handshake-failed")
-                    } else if !crate::agy_cli::tested(r["agentInfo"]["version"].as_str()) {
-                        TurnEvent::Fail("agy-untested-version")
-                    } else if r["agentCapabilities"]["mcpCapabilities"]["http"] != true {
-                        TurnEvent::Fail("mcp-unavailable")
                     } else {
                         TurnEvent::Known
                     }
@@ -335,7 +376,7 @@ pub(crate) struct AcpTurn {
     allowed: Vec<String>,
     /// 외부 서버 `(HTTP 인가, 항목)` — 꺼내 쓰고 비운다.
     external: Vec<(bool, Value)>,
-    /// 읽기 · 검색 요청을 묻지 않고 허용하는 자리(쓰기형 = worktree · 지시 파일 폴더, 판정형 = 검토 자리).
+    /// 읽기 · 검색 요청을 묻지 않고 허용하는 자리(쓰기형 = worktree · 지시 파일 폴더, 판정형 = 검토 자리 · 빈 cwd).
     read_roots: Vec<String>,
     session: Option<String>,
     setup: VecDeque<u64>,
@@ -427,13 +468,23 @@ impl AcpTurn {
                 self.check_mode(&v["params"]["update"], log);
                 Vec::new()
             }
-            (None, Some(id)) if log.abort.is_none() && v.get("error").is_none() => {
+            (None, Some(id)) if v.get("error").is_none() => {
                 let r = &v["result"];
+                // 거절한 판도 화면에 보이게 남긴다. 이 턴의 역할을 확인하기 전에는 세션 줄(토큰)을 보내지 않는다.
+                if id == INIT_ID {
+                    log.cli_version = word(&r["agentInfo"]["version"]);
+                    let version = log.cli_version.as_deref();
+                    if !(crate::agy_cli::tested(version) || self.judge && crate::agy_cli::reviewer_only(version)) {
+                        log.abort.get_or_insert("agy-untested-version");
+                    } else if r["agentCapabilities"]["mcpCapabilities"]["http"] != true {
+                        log.abort.get_or_insert("mcp-unavailable");
+                    }
+                }
+                if log.abort.is_some() {
+                    return Vec::new();
+                }
                 match id.as_u64() {
                     Some(INIT_ID) => {
-                        if let Some(ver) = word(&r["agentInfo"]["version"]) {
-                            log.cli_version = Some(ver);
-                        }
                         let append_ok = r["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"] == true;
                         vec![AcpOut::Line(self.session_line(append_ok))]
                     }
@@ -546,7 +597,8 @@ impl AcpTurn {
     fn on_permission(&mut self, request_id: String, raw_id: &Value, p: &Value, log: &mut TurnLog) -> Vec<AcpOut> {
         let tc = &p["toolCall"];
         let name = tc["name"].as_str().unwrap_or("");
-        let raw = if tc["rawInput"].is_null() { &tc["args"] } else { &tc["rawInput"] };
+        let strict = self.judge && !crate::agy_cli::tested(log.cli_version.as_deref());
+        let raw = if !strict && tc["rawInput"].is_null() { &tc["args"] } else { &tc["rawInput"] };
         let reply = Reply { raw_id: raw_id.clone(), allow: option_id(p, "allow_once"), deny: option_id(p, "reject_once") };
         let sub_agent = tc["toolCallId"].as_str().is_some_and(sub_agent_call);
         let allow = |r: &Reply| vec![AcpOut::Line(reply_line(r, AskReply::Once))];
@@ -599,9 +651,16 @@ impl AcpTurn {
         if name == RUN_WORKFLOW {
             return deny(&reply, log);
         }
+        let kind = tc["kind"].as_str().unwrap_or("");
+        if self.judge {
+            return if matches!(kind, "read" | "search") && reviewer_paths_ok(tc, raw, &self.read_roots, strict) {
+                allow(&reply)
+            } else {
+                deny(&reply, log)
+            };
+        }
         let paths = paths_of(tc, raw);
-        match tc["kind"].as_str().unwrap_or("") {
-            _ if self.judge && !matches!(tc["kind"].as_str(), Some("read" | "search")) => deny(&reply, log),
+        match kind {
             "edit" => ask(reply, EDIT_TOOL.into(), json!({"paths": paths}), None, None),
             "execute" => {
                 let input = match raw["CommandLine"].as_str().filter(|c| !c.trim().is_empty()) {
@@ -613,8 +672,6 @@ impl AcpTurn {
             "read" | "search" => {
                 if !paths.is_empty() && paths.iter().all(|x| inside(x, &self.read_roots)) {
                     allow(&reply)
-                } else if self.judge {
-                    deny(&reply, log)
                 } else {
                     let input = paths.first().map(|x| json!({"path": x})).unwrap_or_else(|| json!({}));
                     ask(reply, word(&tc["name"]).unwrap_or_else(|| "read".into()), input, None, None)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasScrollRoom, swipeAxis, swipeCommits, swipeNeighbor, swipeRatio } from "./tile-swipe";
+import { browserSwipeMove, browserSwipeThrough, hasScrollRoom, swipeAxis, swipeCommits, swipeNeighbor, swipeRatio } from "./tile-swipe";
 
 describe("swipeAxis", () => {
   it("조금 움직인 동안은 정하지 않고 · 가로가 뚜렷할 때만 넘기기다", () => {
@@ -7,6 +7,31 @@ describe("swipeAxis", () => {
     expect(swipeAxis(-20, 4)).toBe("swipe");
     expect(swipeAxis(4, 20)).toBe("other");
     expect(swipeAxis(20, 18)).toBe("other");
+  });
+});
+
+describe("원격 브라우저 타일의 한 손가락", () => {
+  const phone = { mobile: true, scale: 1, fullscreen: false, expanded: false };
+  it("폰 배치의 원래 크기에서만 가로 밀기를 내준다", () => {
+    expect(browserSwipeThrough(phone)).toBe(true);
+    expect(browserSwipeThrough({ ...phone, scale: 1.1 })).toBe(false);
+    expect(browserSwipeThrough({ ...phone, mobile: false })).toBe(false);
+  });
+
+  it("전체 화면과 대체 확장 화면에서는 1배율이어도 페이지가 가로 밀기를 받는다", () => {
+    expect(browserSwipeThrough({ ...phone, fullscreen: true })).toBe(false);
+    expect(browserSwipeThrough({ ...phone, expanded: true })).toBe(false);
+  });
+
+  it("페이지 끌기 문턱(6px)을 넘어도 방향을 정하기 전이나 가로 밀기에는 스크롤이 없다", () => {
+    expect(browserSwipeMove("pending", 7, 2)).toBeNull();
+    expect(browserSwipeMove("pending", 8, 2)).toBe("swipe");
+    expect(browserSwipeMove("pending", -20, 4)).toBe("swipe");
+  });
+
+  it("세로로 시작하면 가로로 꺾어도 세로 스크롤만 보낸다", () => {
+    expect(browserSwipeMove("pending", -4, 10)).toEqual({ dx: 0, dy: 20 });
+    expect(browserSwipeMove("vertical", 30, -7)).toEqual({ dx: 0, dy: -14 });
   });
 });
 

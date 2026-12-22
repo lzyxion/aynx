@@ -17,6 +17,9 @@ vi.mock("$lib/ipc", () => ({ Channel: class {}, invoke: vi.fn(async () => undefi
 vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({ askConfirm: vi.fn() }));
 vi.mock("$lib/app/window.svelte.js", () => ({ get isMainWindow() { return !h.remote; }, get isRemote() { return h.remote; } }));
 vi.mock("$lib/app/notice", () => ({ showNotice: vi.fn() }));
+vi.mock("$lib/app/veil.svelte.js", () => ({ veilVisible: () => false }));
+vi.mock("$lib/app/producer-chat.svelte.js", () => ({ rememberAlbumFirst: vi.fn(), fillProducer: vi.fn() }));
+vi.mock("$lib/app/orch-pulse.svelte.js", () => ({ runSummaryOf: () => null }));
 vi.mock("$lib/i18n/i18n.svelte.js", () => ({ t: (key: string) => key }));
 vi.mock("$lib/app/doc-dirty.svelte.js", () => ({ isDocDirty: vi.fn(() => false), setDocDirty: vi.fn() }));
 vi.mock("$lib/app/db-tx", () => ({ hasOpenDbTx: () => false, confirmDbTxClose: vi.fn(async () => true) }));
@@ -84,6 +87,9 @@ import { noteSession } from "$lib/app/sessions.svelte.js";
 import { linkOpenedConversation, resumeChatTile } from "$lib/app/agent-sessions.svelte.js";
 import { agentTurnBusy } from "$lib/app/agent-status.svelte.js";
 import { showNotice } from "$lib/app/notice";
+import { fillProducer } from "$lib/app/producer-chat.svelte.js";
+import { focusPaneBody } from "$lib/pane/focus";
+import { focusAuxTile } from "$lib/app/workspace-status.svelte.js";
 import { chatTileBusy, setChatTileBusy } from "$lib/app/chat-tile-busy";
 import { setTileWorkProbe } from "$lib/app/working-tiles";
 import { applyLayoutRequest, startMirrorRequests, startRemoteLayoutRequests } from "./mirror-requests.svelte";
@@ -213,6 +219,49 @@ function hiddenLayout() {
 
 const apply = (req: LayoutRequest) => applyLayoutRequest(req, "phone");
 const key = (target: { id: string }) => `i:${target.id}`;
+
+it.each([
+  { workspace: "w-hidden", closed: false },
+  { workspace: "w-hidden", closed: true },
+  { workspace: "w", closed: false },
+  { workspace: "w", closed: true },
+])("원격 스웜은 메인 PC 화면과 키보드 포커스를 유지한다 ($workspace, 닫힘 $closed)", async ({ workspace, closed }) => {
+  const { startMirroredAlbum } = await import("./album-tile.svelte.js");
+  const { hidden, expectSameHome } = hiddenLayout();
+  const chat = chatPane();
+  hidden.root = leafOf(chat);
+  hidden.workspaceId = workspace;
+  vi.mocked(invoke).mockResolvedValueOnce({ chat: "pc", runId: "run", repo: "repo", sent: false });
+  const pending = startMirroredAlbum({ tile: chat.chat!.chatId, clientId: "id", text: "목표", mentions: [] });
+  if (closed) h.tabs.splice(h.tabs.indexOf(hidden), 1);
+  await pending;
+  const placed = h.tabs.find((tab) => listPanes(tab.root).some((p) => p.producer?.chatId === "pc"))!;
+  expect(placed.workspaceId).toBe(workspace);
+  expect(placed === hidden).toBe(!closed);
+  const [producer, progress] = listPanes(placed.root);
+  expect(paneOf(placed)).toBe(producer.id);
+  expect(progress.run?.runId).toBe("run");
+  expectSameHome();
+  expect(focusAuxTile).not.toHaveBeenCalled();
+  expect(focusPaneBody).not.toHaveBeenCalled();
+  expect(fillProducer).not.toHaveBeenCalled();
+});
+
+it("현재 탭의 다른 타일에서 원격 스웜을 시작해도 쓰던 타일이 선택되어 있다", async () => {
+  const { startMirroredAlbum } = await import("./album-tile.svelte.js");
+  h.remote = false;
+  const chat = chatPane();
+  const typing = newLocalPane();
+  const tab = tabOf(chat, typing);
+  selectTab(tab.id);
+  focusPane(tab.id, typing.id);
+  vi.mocked(invoke).mockResolvedValueOnce({ chat: "pc", runId: "run", repo: "repo", sent: true });
+  await startMirroredAlbum({ tile: chat.chat!.chatId, clientId: "id", text: "목표", mentions: [] });
+  expect(listPanes(tab.root).map((p) => p.kind)).toEqual(["producer", "run", "local"]);
+  expect(paneOf(tab)).toBe(typing.id);
+  expect(focusAuxTile).not.toHaveBeenCalled();
+  expect(focusPaneBody).not.toHaveBeenCalled();
+});
 
 it("숨은 탭에서 방향 이동 · 크기 변경 · 분할 · tmux · 열기 · 교체는 대상 트리만 바꾼다", () => {
   const { hidden, a, b, expectSameHome } = hiddenLayout();
@@ -402,6 +451,13 @@ it("원격 창 — 적용 · 거절 · 주 창 없음 · 응답 유실을 구분
   expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.busy");
   vi.mocked(invoke).mockRejectedValueOnce("[mirror-timeout]");
   expect(await h.sink!(req)).toBeNull();
+  expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.timeout");
+  vi.mocked(invoke).mockRejectedValueOnce("internal /private/file");
+  expect(await h.sink!(req)).toBeNull();
+  expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.other");
+  vi.mocked(invoke).mockRejectedValueOnce("[mirror-invalid]");
+  expect(await h.sink!(req)).toBe(false);
+  expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.invalid");
   h.source = "file";
   expect(await h.sink!(req)).toBe(false);
   expect(showNotice).toHaveBeenLastCalledWith("app.mirror.refuse.no-home");
@@ -454,6 +510,27 @@ it("원격 창 — 채팅의 대화가 확인되면 기존 채팅 id 를 기대�
   await switchTile(pane);
   expect(sent()).toEqual([{ ...switchRequest(pane), tile: `i:${pane.id}` }]);
   expect(agentSessionLaunchSpec).not.toHaveBeenCalled();
+});
+
+it("메인 PC — 일반 배치 요청에 넣은 album은 거절하고 재확인한 별도 요청에만 결과를 돌려준다", async () => {
+  h.remote = false;
+  const startMirroredAlbum = vi.fn(async () => ({ runId: "run" }));
+  vi.doMock("$lib/app/album-tile.svelte.js", () => ({ startMirroredAlbum }));
+  try {
+    await startMirrorRequests();
+    const { channel } = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "mirror_request_inbox")![1] as {
+      channel: { onmessage: (msg: unknown) => void };
+    };
+    const album = { tile: "ct", clientId: "id", text: "목표", mentions: [], locale: "ko" };
+    channel.onmessage({ id: 1, request: { op: "album", album } });
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("mirror_respond", { id: 1, error: expect.stringContaining("mirror-invalid") }));
+    expect(startMirroredAlbum).not.toHaveBeenCalled();
+    channel.onmessage({ id: 2, album });
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("mirror_respond", { id: 2, error: null, album: { runId: "run" } }));
+    expect(startMirroredAlbum).toHaveBeenCalledWith(album);
+  } finally {
+    vi.doUnmock("$lib/app/album-tile.svelte.js");
+  }
 });
 
 it("메인 PC — 숨은 워크스페이스의 채팅 종료를 기다리고 새 스트림 · 최대화를 이어 준다", async () => {

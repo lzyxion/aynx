@@ -1,4 +1,4 @@
-//! 채팅 타일 `/album`(`producer_tile_album`) 계약 시험. 프로듀서는 실행 파일 자신인 가짜 Claude · 채팅 타일은 띄우지 않는 가짜(모델 호출 없음).
+//! 채팅 타일 `/swarm`(`producer_tile_album`) 계약 시험. 프로듀서는 실행 파일 자신인 가짜 CLI · 채팅 타일은 띄우지 않는 가짜(모델 호출 없음).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,6 +47,14 @@ fn same(a: &str, b: &Path) -> bool {
     crate::worktree::comparable(a) == crate::worktree::comparable(&b.display().to_string())
 }
 
+fn wait_gone(p: &Path) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while p.exists() {
+        assert!(Instant::now() < until, "{} 가 남았다", p.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn set_old(path: &Path) {
     let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     f.set_modified(std::time::SystemTime::now() - Duration::from_secs(600)).unwrap();
@@ -77,15 +85,27 @@ impl H {
             env: Vec::new(),
             root: root.join("ct"),
             mcp_port: None,
-            conv_roots: vec![("claude", index.clone()), ("codex", codex.clone())],
+            conv_roots: vec![("claude", index.clone()), ("codex", codex.clone()), ("agy", root.join("agy"))],
             servers: vec![ext],
         }));
         chat_tile::set_enabled_for_test(Some(true));
         let o = lock(&TEST_ORCH).as_ref().unwrap().clone();
         o.set_ephemeral(true);
-        o.set_integrator(Arc::new(GitRefs));
-        o.set_album_source(Arc::new(|repo| AlbumInputs { identity: identity_now(Path::new(repo)), artists: Ok(artists()) }));
-        H { root, repo, index, codex, o }
+        let h = H { root, repo, index, codex, o };
+        h.configure();
+        h
+    }
+
+    fn configure(&self) {
+        self.o.set_integrator(Arc::new(GitRefs));
+        self.o.set_album_source(Arc::new(|repo| AlbumInputs { identity: identity_now(Path::new(repo)), artists: Ok(artists()) }));
+    }
+
+    fn reload_runs(&mut self) {
+        self.o.flush_saves();
+        self.o = Arc::new(Orchestration::new(Some(self.root.join("runs")), Arc::new(|_, _| {}), None));
+        self.configure();
+        *lock(&TEST_ORCH) = Some(self.o.clone());
     }
 
     /// Claude 대화 파일(`<색인>/project/<id>.jsonl`) — 10분 전에 쓰인 것으로.
@@ -214,6 +234,17 @@ fn tile_album_from_conversation() {
     crate::agent_state::forget_conversation_for_test("claude", &pconv);
     let snap = tile_open(back).unwrap();
     assert_eq!(snap["conversationId"], pconv.as_str());
+
+    let log = h.root.join("next-cwd.txt");
+    lock(&FAKE).as_mut().unwrap().env.push(("AYNX_TEST_SIDE_CHAT_CWD".into(), log.display().to_string()));
+    let next = ok("producer_tile_album", json!({"tile": tid(2), "clientId": "again", "text": "다음 목표"}));
+    assert!(same(next["repo"].as_str().unwrap(), &h.repo));
+    wait_ev(next["chat"].as_str().unwrap(), |e| e["t"] == "turnEnded");
+    assert!(same(&std::fs::read_to_string(log).unwrap(), &h.repo));
+    let argv = lock(&super::super::TEST_ARGV).clone();
+    assert!(argv.windows(2).any(|pair| pair[0] == "--resume" && pair[1] == pconv));
+    assert!(argv.iter().any(|arg| arg == "--fork-session"));
+    h.o.stop(next["runId"].as_str().unwrap()).unwrap();
 }
 
 /// 거절은 타일을 그대로 둔다(예약 · 토큰) — 칩 거절 셋(agy plan 포함) · 바쁜 타일 · 멘션 · 저장소 · 시작 실패. 실패는 첫 결과로 남지 않는다.
@@ -295,7 +326,7 @@ fn tile_album_reservation_blocks_turns() {
     assert!(!e.contains("[tile-moving]"), "풀면 보통 길(가짜는 띄우지 못한다): {e}");
 }
 
-/// Codex 프로듀서 대화는 기록된 폴더가 서버 임시 자리 — 앨범 뒤 채팅은 몸의 `cwd` 에서 잇는다(그 밖의 대화에는 `cwd` 를 쓰지 않는다).
+/// Codex 조정자 대화이고 서버 장부에 해당 Run 이 없을 때만 요청의 `cwd` 를 검증해 그 폴더에서 대화를 잇는다.
 #[test]
 fn producer_conversation_resumes_in_given_folder() {
     let _serial = SERIAL.blocking_lock();
@@ -312,11 +343,118 @@ fn producer_conversation_resumes_in_given_folder() {
     assert!(open(&tid(31), None).unwrap_err().contains("[conversation-folder-missing]"));
     let snap = open(&tid(31), Some(&h.repo)).unwrap();
     assert!(same(snap["cwd"].as_str().unwrap(), &h.repo), "{snap}");
+    // 장부에 없는 옛 조정자여도 서버가 예약한 타일 폴더는 다시 검증해 쓴다.
+    let src = chat_tile::album::source(&tid(31)).unwrap();
+    let repo = super::super::album::fork_repo(super::super::Cli::Codex, conv, &src.cwd).unwrap();
+    assert!(same(&repo, &h.repo));
+    chat_tile::album::release(&tid(31));
     // 보통 대화는 몸의 cwd 를 무시한다
     let other = "0c0c0c0c-1111-4222-8333-444444444444";
     h.codex_conv(other, &h.repo.join("sub"));
     let snap = tile_open(json!({"chat": tid(32), "cli": "codex", "model": "", "effort": "", "mode": {"kind": "resume", "conv": other, "cwd": h.root}, "window": "main"})).unwrap();
     assert!(same(snap["cwd"].as_str().unwrap(), &h.repo.join("sub")));
+
+    // 타일은 여전히 유효한 저장소에 있어도 일반 대화의 기록 폴더가 사라지면 거절한다.
+    h.codex_conv(other, &h.root.join("pc-gone-1"));
+    let body = json!({"tile": tid(32), "clientId": "missing", "text": "목표"});
+    assert!(err("producer_tile_album", body).contains("[conversation-folder-missing]"));
+    assert!(listed(&tid(32)) && !chat_tile::album::moving_for_test(&tid(32)));
+}
+
+/// Codex 악수와 한 턴. 프로세스 cwd 와 스레드 요청을 함께 남긴다.
+#[test]
+fn fake_codex_producer() {
+    use std::io::{BufRead, Write};
+    let Ok(log) = std::env::var("AYNX_TEST_PRODUCER_THREAD") else { return };
+    let thread = crate::orchestration::spawn::new_uuid().unwrap();
+    let out = |v: Value| {
+        let mut stdout = std::io::stdout().lock();
+        writeln!(stdout, "{v}").unwrap();
+        stdout.flush().unwrap();
+    };
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let v: Value = serde_json::from_str(&line).unwrap();
+        let ok = |result: Value| out(json!({"id": v["id"], "result": result}));
+        match v["method"].as_str() {
+            Some("initialize") => ok(json!({"userAgent": "fake"})),
+            Some("model/list" | "collaborationMode/list" | "skills/list") => ok(json!({"data": []})),
+            Some("thread/start" | "thread/fork") => {
+                let entry = json!({"cwd": std::env::current_dir().unwrap(), "method": v["method"],
+                    "dir": v["params"]["cwd"], "from": v["params"]["threadId"], "id": thread});
+                std::fs::write(&log, entry.to_string()).unwrap();
+                ok(json!({"thread": {"id": thread}, "model": "gpt-x"}));
+            }
+            Some("turn/start") => {
+                ok(json!({"turn": {"id": "t1"}}));
+                out(json!({"method": "turn/started", "params": {"threadId": thread, "turn": {"id": "t1"}}}));
+                out(json!({"method": "turn/completed", "params": {"threadId": thread, "turn": {"id": "t1", "status": "completed"}}}));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore = "느린 테스트 — cargo test --features slow-tests")]
+fn tile_album_codex_three_in_a_row() {
+    let _serial = SERIAL.blocking_lock();
+    let mut h = H::new("tile-codex-repeat");
+    h.reload_runs();
+    let log = h.root.join("thread.json");
+    {
+        let mut g = lock(&FAKE);
+        let f = g.as_mut().unwrap();
+        f.args[0] = "server::producer::tests::tile::fake_codex_producer".into();
+        f.env = vec![("AYNX_TEST_PRODUCER_THREAD".into(), log.display().to_string())];
+    }
+    let mut from = Value::Null;
+    for n in 0..3 {
+        let tile = tid(60 + n);
+        if n == 0 {
+            h.fresh(&tile, "codex", &h.repo, None);
+        } else {
+            // 새 타일 id — 화면의 폴더가 달라도, 재시작 뒤 아예 없어도 장부의 저장소에서 잇는다.
+            let mut mode = json!({"kind": "resume", "conv": from});
+            if n == 1 {
+                mode["cwd"] = json!(h.root);
+            }
+            let snap = tile_open(json!({"chat": tile, "cli": "codex", "model": "", "window": "main", "mode": mode})).unwrap();
+            assert!(same(snap["cwd"].as_str().unwrap(), &h.repo), "{snap}");
+        }
+        let r = ok("producer_tile_album", json!({"tile": tile, "clientId": "next", "text": "목표"}));
+        assert!(same(r["repo"].as_str().unwrap(), &h.repo));
+        assert_eq!(r["sent"], true);
+        let pc = r["chat"].as_str().unwrap();
+        wait_ev(pc, |e| e["t"] == "turnEnded");
+        let req: Value = serde_json::from_slice(&std::fs::read(&log).unwrap()).unwrap();
+        let dir = h.root.join(".run").join(format!("{pc}-{}", r["epoch"]));
+        assert!(same(req["cwd"].as_str().unwrap(), &dir) && same(req["dir"].as_str().unwrap(), &dir), "{req}");
+        assert_eq!(req["method"], if n == 0 { "thread/start" } else { "thread/fork" });
+        assert_eq!(req["from"], from);
+        from = req["id"].clone();
+        h.codex_conv(from.as_str().unwrap(), &dir);
+        h.o.stop(r["runId"].as_str().unwrap()).unwrap();
+        wait_ev(pc, |e| e["t"] == "exited");
+        wait_gone(&dir);
+        super::super::close(pc, super::super::EndWhy::Closed);
+        if n < 2 {
+            // 병합하거나 버린 뒤 작업자 폴더가 남지 않는 상황을 실제 git worktree 로 만든다.
+            let wt = h.root.join("repo-wt/worker").display().to_string();
+            git(&h.repo, &["worktree", "add", "--detach", &wt]);
+            git(Path::new(&wt), &["commit", "--allow-empty", "-qm", "worker"]);
+            if n == 0 {
+                let head = git(Path::new(&wt), &["rev-parse", "HEAD"]);
+                git(&h.repo, &["merge", "--ff-only", &head]);
+            }
+            git(&h.repo, &["worktree", "remove", &wt]);
+        }
+        if n == 1 {
+            // 정리되지 않고 빈 임시 폴더가 남은 경우도 저장소가 아니다.
+            std::fs::create_dir(&dir).unwrap();
+            h.reload_runs();
+            assert_eq!(h.o.producer_run(pc).as_deref(), r["runId"].as_str());
+        }
+    }
 }
 
 /// 순서 — 구성 · 검사 → 프로듀서 · 첫 말 → 그 뒤에 출발 타일 닫기(실패면 예약만 푼다). 타일 토큰으로 여는 길은 없다.

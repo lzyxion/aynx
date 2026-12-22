@@ -8,10 +8,12 @@
   import { isRemote } from "$lib/ipc";
   import { tabOfPane } from "$lib/app/tabs.svelte.js";
   import { openReportDiff, repoInProjectDock } from "$lib/app/orchestration.svelte.js";
+  import { limitAsks } from "$lib/app/orchestration-notify.svelte.js";
   import { paneViewAsks } from "$lib/app/album-tile.svelte.js";
   import { adoptWithNewProducer } from "$lib/app/orch-start.svelte.js";
   import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
-  import { AlbumDiscard, canDiscard } from "$lib/app/album-discard.svelte.js";
+  import { AlbumDiscard, canDiscard, cleanupProgress } from "$lib/app/album-discard.svelte.js";
+  import DeletionProgress from "$lib/DeletionProgress.svelte";
   import { leftoverCleanup } from "$lib/app/leftover-cleanup.svelte.js";
   import type { PaneMenuItem } from "$lib/pane/pane-menu";
   import { setPaneTools } from "$lib/pane/pane-tools.svelte.js";
@@ -55,6 +57,7 @@
   import { shortPath } from "../board/format";
   import WorkerApprovalCard from "./WorkerApprovalCard.svelte";
   import PaneTrack from "./PaneTrack.svelte";
+  import { limitLabel, reachedLimits, workerCounts } from "../album-config";
   import AlbumPermissions from "./AlbumPermissions.svelte";
   import MergeDialog from "./MergeDialog.svelte";
   import AlbumHead, { type AlbumMenuItem } from "./AlbumHead.svelte";
@@ -98,6 +101,15 @@
       mergeOpen = false;
       recOpen = false;
     });
+  });
+  $effect(() => {
+    if (!limitAsks[pane.id] || !detail) return;
+    delete limitAsks[pane.id];
+    if (detail.album && (detail.state === "running" || detail.state === "paused")) {
+      picked = null;
+      recOpen = false;
+      permOpen = true;
+    }
   });
   // 승인 알림은 접힌 카드도 펼친다. 카드 자체에 포커스를 주는 쪽은 openApprovalNotice 다.
   $effect(() => {
@@ -276,6 +288,8 @@
   const persistWarn = $derived(detail ? persistBand(detail.persist, t) : null);
   const needs = $derived(detail ? needsHuman(detail).filter((n) => n.taskId) : []);
   const mentions = $derived(detail?.pendingMentionsCount ?? detail?.pendingMentions?.length ?? 0);
+  const hits = $derived(detail ? reachedLimits(detail, now) : []);
+  const canRaise = $derived(hits.some((key) => key !== "maxTasks" && key !== "maxDeliveries"));
   const limit = $derived(detail ? limitReason(detail, t) : null);
   const headNote = $derived(limit ? { text: limit, warn: true } : askCount > 0 ? { text: t("orch.inTile.pane.note.approval", { n: askCount }), warn: true } : null);
   // [새 조정자로 이어받기] — 조정자가 끝나 재개가 막혔고, 이 탭에 그 조정자 타일이 없을 때만(판정은 서버 `adoptable`)
@@ -287,6 +301,11 @@
 
   // ── ⋯ 메뉴: 변경 보기 · 브랜치로 내보내기 · 스웜 버리기…(병합한 스웜은 남은 작업 폴더 정리…) — 버리기 · 정리 · 내보내기는 사람만(MCP 길 없음) ──
   const albumDiscard = new AlbumDiscard();
+  const cleanup = $derived(cleanupProgress(runId));
+  $effect(() => {
+    // 타일이 닫히거나 다른 스웜을 보면 대기 중인 확인만 거둔다. 확정한 삭제는 계속된다.
+    if (runId) return () => albumDiscard.cancel();
+  });
   let inDock = $state<boolean | null>(null);
   $effect(() => {
     const repo = detail?.repo;
@@ -315,7 +334,7 @@
       icon: "git-compare",
       label: t("orch.inTile.pane.menu.diff"),
       title: inDock === false ? t("orch.inTile.track.diff.noProject") : t("orch.inTile.pane.menu.diff.title"),
-      disabled: !canDiff,
+      disabled: !canDiff || !!cleanup,
       run: () => void viewChanges(),
     },
     {
@@ -323,14 +342,14 @@
       icon: "git-branch",
       label: t("orch.integration.export"),
       title: detail?.integration ? t("orch.integration.export.title", { branch: detail.integration.exportBranch }) : undefined,
-      disabled: !canExport,
+      disabled: !canExport || !!cleanup,
       run: () => detail && void ops.act(() => exportBranch(detail!.runId)),
     },
     ...(discardOk
-      ? [{ key: "discard", icon: "trash", label: t("orch.discard.menu"), sep: true, danger: true, disabled: albumDiscard.busy, run: () => detail && void albumDiscard.start(detail) }]
+      ? [{ key: "discard", icon: "trash", label: t("orch.discard.menu"), sep: true, danger: true, disabled: !!cleanup || ops.busy, run: () => detail && void albumDiscard.start(detail) }]
       : []),
     ...(leftoverOk
-      ? [{ key: "leftover", icon: "trash", label: t("orch.leftover.menu"), title: t("orch.leftover.menu.title"), sep: true, run: () => runId && void leftoverCleanup.open(runId) }]
+      ? [{ key: "leftover", icon: "trash", label: t("orch.leftover.menu"), title: t("orch.leftover.menu.title"), sep: true, disabled: !!cleanup || ops.busy, run: () => runId && void leftoverCleanup.open(runId) }]
       : []),
   ]);
   const menuRows = $derived<PaneMenuItem[]>(
@@ -420,12 +439,15 @@
 {/snippet}
 
 <div class="pane" data-run-board data-album-pane data-run-id={runId ?? ""}>
+  {#if cleanup === "stopping" || cleanup === "deleting"}
+    <DeletionProgress stopping={cleanup === "stopping"} />
+  {/if}
   {#if loader.missing}
     <p class="empty">{t("orch.board.missing")}</p>
   {:else if !detail}
     <p class="empty">{loader.error ?? t("orch.board.loading")}</p>
   {:else if permOpen && detail.album}
-    {#key detail.runId}<AlbumPermissions {detail} oncancel={() => (permOpen = false)} onapplied={() => { permOpen = false; void loader.load(); }} />{/key}
+    {#key detail.runId}<AlbumPermissions {detail} {now} oncancel={() => (permOpen = false)} onapplied={() => { permOpen = false; void loader.load(); }} />{/key}
   {:else if recOpen}
     <div class="scroll pad" role="dialog" aria-label={t("orch.hold.reconcile")}>
       <ReconcilePanel {rec} {recReject} bind:recConfirm busy={ops.busy} {toggleRecReject} {doReconcile} oncancel={() => (recOpen = false)} />
@@ -440,7 +462,7 @@
     <div class="scroll" class:board={viewTab === "board"}>
       <div class="summary">
         <div class="head-wrap">
-          <AlbumHead {detail} {producerCli} {elapsed} busy={ops.busy} note={headNote} menuItems={menu}
+          <AlbumHead {detail} {producerCli} {elapsed} busy={ops.busy || !!cleanup} note={headNote} menuItems={menu}
             {producerChat} profiles={profiles.list} act={(fn) => ops.act(fn)} onmerge={() => (mergeOpen = true)}
             onpermissions={() => (permOpen = true)} />
         </div>
@@ -459,11 +481,12 @@
             <span class="ichip plain" data-swarm-shared title={detail.sharedWorktree.branch}><UiIcon name="git-branch" size={13} />{t("orch.inTile.pane.shared")}</span>
           {/if}
           {#if detail.state !== "orphaned"}
+            {@const counts = workerCounts(detail)}
             {@const max = detail.limits.maxConcurrentWorkers}
             {@const reviews = detail.limits.maxReviews}
-            <span data-orch-bar-workers>{t("orch.bar.workers", { n: max - detail.remaining.concurrentWorkers, max })}</span>
+            <span data-orch-bar-workers>{t("orch.bar.workers", { n: counts.concurrent, max })}</span>
             {#if reviews && detail.remaining.reviews != null}
-              <span data-orch-bar-reviews>{t("orch.bar.reviews", { n: reviews - detail.remaining.reviews, max: reviews })}</span>
+              <span data-orch-bar-reviews>{t("orch.bar.reviews", { n: counts.reviews, max: reviews })}</span>
             {/if}
             <span data-swarm-wakes>{t("orch.board.wakes", { n: detail.boardWorkerWakes ?? 0 })}</span>
             {@const usage = runUsage(detail.modelUsage, t)}
@@ -484,15 +507,25 @@
 
         <div class="bands">
           {#if viewTab === "tracks"}{@render askCards(asks.stray, true)}{/if}
-          {#if pause}
+          {#if hits.length}
+            <div class="band limits" role="status" data-run-limits>
+              <UiIcon name="warning" size={15} />
+              <span>{hits.map((key) => limitLabel(key, t)).join(" · ")}</span>
+              {#if canRaise && detail.album}
+                <button type="button" class="btn btn-sm btn-secondary" data-run-increase-limits
+                  onclick={() => (permOpen = true)}>{t("orch.limit.raise")}</button>
+              {/if}
+            </div>
+          {/if}
+          {#if pause && !hits.includes("coordination-time")}
             <div class="band" role="status" data-run-pause-band={pause.reason} title={pause.title}>
               <UiIcon name="warning" size={15} /><span class="band-text">{pause.text}</span>
               {#if adoptOk}
-                <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="adopt"
+                <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="adopt" disabled={!!cleanup}
                   onclick={() => void adoptWithNewProducer({ runId: detail!.runId, name: detail!.name, repo: detail!.repo, adoptable: runSummaryOf(detail!.runId)?.adoptable ?? null })}
                   >{t("orch.home.adopt")}</button>
               {:else if actions?.resume && !actions.resumeBlocked && !hold}
-                <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="resume" disabled={ops.busy}
+                <button type="button" class="btn btn-sm btn-secondary" data-run-pause-action="resume" disabled={ops.busy || !!cleanup}
                   onclick={() => void ops.act(() => resumeRun(detail!.runId))}>{t("orch.btn.resume")}</button>
               {/if}
             </div>
@@ -528,7 +561,7 @@
                     {#if !isRemote}
                       <button type="button" class="btn btn-sm btn-ghost" data-temp-open onclick={() => void revealItemInDir(p.path).catch(() => {})}>{t("orch.temp.open")}</button>
                     {/if}
-                    <button type="button" class="btn btn-sm btn-secondary" data-temp-discard title={t("orch.temp.discard.title")} disabled={ops.busy}
+                    <button type="button" class="btn btn-sm btn-secondary" data-temp-discard title={t("orch.temp.discard.title")} disabled={ops.busy || !!cleanup}
                       onclick={() => void ops.act(() => discardTemp(detail!.runId, p.path))}>{t("orch.temp.discard")}</button>
                   </li>
                 {/each}
@@ -602,13 +635,14 @@
 {/if}
 {#if albumDiscard.open && detail}
   <CleanupPanel repo={detail.repo} clean={albumDiscard.clean} bind:cleanWt={albumDiscard.wt} bind:cleanRefs={albumDiscard.refs} bind:cleanBranches={albumDiscard.branches}
-    busy={albumDiscard.busy} discard doCleanup={() => void albumDiscard.confirm(() => void loader.load())} oncancel={() => albumDiscard.cancel()} />
+    busy={false} discard doCleanup={() => void albumDiscard.confirm(() => void loader.load())} oncancel={() => albumDiscard.cancel()} />
 {/if}
 
 <style>
   .pane { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; box-sizing: border-box;
     background: var(--tile-inner, var(--bg-panel)); color: var(--fg-1); font-family: var(--font-ui); font-size: var(--t-sm); container-type: inline-size; }
   .pane > :global(.panel) { flex: 1; min-height: 0; overflow: auto; }
+  .pane > :global([data-deletion-progress]) { padding: 6px 18px; color: var(--fg-2); }
   .scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px; }
   .scroll.pad { padding: 12px 18px; }
   .tabs { display: flex; align-items: center; gap: 8px; flex: none; padding: 0 18px 4px; }
@@ -650,6 +684,8 @@
   .bands:has(> *) { padding-bottom: 8px; }
   .band { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 12px; border-radius: 999px; font-size: var(--t-sm);
     background: color-mix(in srgb, var(--warn) 16%, var(--m3-surface-container, var(--bg-panel))); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+  .band.limits { border-radius: var(--radius-md); flex-wrap: wrap; }
+  .limits span { flex: 1 1 145px; line-height: 1.45; }
   .band > :global(svg) { flex: none; color: var(--warn); }
   .band-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .temp { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px;

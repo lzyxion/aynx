@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { listPanes } from "$lib/session";
   import { workspaceList, workspaceMainWindow } from "$lib/app/workspaces.svelte.js";
   import { canDeleteWorkspace } from "$lib/workspaces/sidebar";
   import { untrack } from "svelte";
@@ -566,8 +567,10 @@
       }
       for (const a of PALETTE_ONLY) {
         if (a.id.endsWith("-workspace") && !workspaceMainWindow()) continue;
-        // 설정 옮기기 · 스웜 시작은 메인 PC 창에만 있다
-        if (remoteWindow && (a.id === "export-settings" || a.id === "import-settings" || a.id === "swarm-start")) continue;
+        // 원격 창의 스웜 시작은 현재 탭에 로컬 채팅 타일이 있을 때만 보인다.
+        if (remoteWindow && (a.id === "export-settings" || a.id === "import-settings")) continue;
+        if (remoteWindow && a.id === "swarm-start" && !tabs.some((tab) => tab.id === activeTabId
+          && listPanes(tab.root).some((p) => p.kind === "chat" && !p.chat?.host))) continue;
         // 로컬 서버 열기는 원격 창에만 있다 — 메인 PC 창은 브라우저 타일을 연다
         if (!remoteWindow && a.id === "open-local-server") continue;
         const label = t(a.key);

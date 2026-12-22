@@ -550,11 +550,24 @@ fn producer_root() -> Option<PathBuf> {
     Some(crate::instance::data_root()?.join("producer"))
 }
 
-/// 프로듀서가 돈 임시 자리(`<루트>/.run/…`)인가 — Codex 프로듀서의 cwd 는 이 빈 폴더라 그 대화의 기록된 폴더도 여기다(끝나면 지운다).
-pub(crate) fn in_run_folder(path: &str) -> bool {
-    let Some(root) = producer_root() else { return false };
-    let run = crate::worktree::comparable(&root.join(".run").to_string_lossy());
-    crate::worktree::comparable(path).strip_prefix(&run).is_some_and(|rest| rest.starts_with('/'))
+/// Codex 조정자의 기록 폴더는 launch::prepare 가 만든 `.run/<채팅>-<세대>`다.
+pub(super) fn codex_producer(cli: Cli, cwd: &str) -> Option<String> {
+    if cli != Cli::Codex {
+        return None;
+    }
+    let path = crate::worktree::comparable(cwd);
+    let (parent, leaf) = path.rsplit_once('/')?;
+    let (chat, epoch) = leaf.rsplit_once('-')?;
+    if !id_ok(chat) || epoch.parse::<u64>().is_err() {
+        return None;
+    }
+    let run = producer_root()?.join(".run");
+    (parent == crate::worktree::comparable(&run.to_string_lossy())).then(|| chat.to_string())
+}
+
+/// 임시 폴더가 지워져도 Run 장부의 채팅 귀속은 서버 재시작 뒤까지 남는다.
+pub(super) fn producer_repo(chat: &str) -> Option<String> {
+    orch()?.producer_scope(chat).map(|(_, repo)| repo)
 }
 
 /// 산 프로듀서가 쥔 대화인가 — 그 대화를 쥔 항목에 프로세스가 있거나(끝나는 중 포함) 귀속 앨범이 아직 산 동안. 채팅 타일 · 사이드 채팅의

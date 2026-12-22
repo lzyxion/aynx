@@ -144,7 +144,15 @@ pub(crate) fn message_text(n: &Notice) -> String {
         "reviewer-exited" => tr!(ko: "검토자가 판정 없이 끝났습니다", en: "A reviewer exited without a verdict"),
         "exit-unconfirmed" => tr!(ko: "아티스트 프로세스 종료를 확인하지 못했습니다", en: "An artist's process exit is unconfirmed"),
         "spawn-failed" => tr!(ko: "아티스트를 띄우지 못했습니다", en: "An artist could not start"),
-        "limit" => tr!(ko: "앨범이 한도에 닿았습니다", en: "The album reached a limit"),
+        "limit" => match n.detail.as_deref() {
+            Some("coordination-time") => tr!(ko: "조율 시간 한도에 도달했습니다", en: "Coordination time limit reached"),
+            Some("execution-time") => tr!(ko: "실행 시간 한도에 도달했습니다", en: "Execution time limit reached"),
+            Some("maxTotalWorkers") => tr!(ko: "총 워커 한도에 도달했습니다", en: "Total worker limit reached"),
+            Some("maxReviews") => tr!(ko: "검토 수 한도에 도달했습니다", en: "Review limit reached"),
+            Some("maxTasks") => tr!(ko: "작업 수 한도에 도달했습니다", en: "Task limit reached"),
+            Some("maxDeliveries") => tr!(ko: "이어지는 턴 수 한도에 도달했습니다", en: "Follow-up turn limit reached"),
+            _ => tr!(ko: "스웜이 한도에 닿았습니다", en: "The swarm reached a limit"),
+        },
         "coordinator-exited" if n.detail.as_deref() == Some("already-paused") => tr!(
             ko: "프로듀서가 끝났습니다(앨범은 이미 멈춰 있었습니다)",
             en: "The producer exited (the album was already paused)"
@@ -241,8 +249,8 @@ pub(crate) fn messenger_notice(body: &Value) -> Option<crate::messenger::Message
         kind,
         attempt_id: None,
         task_title: n.task_title,
-        // 끝 사건의 끝 상태만 — 다른 종류의 까닭 덧말은 창 없는 글에 붙이지 않는다
-        detail: n.detail.filter(|_| kind == "run-ended"),
+        // 끝 상태와 한도 이름만 고정 문구를 고르는 데 쓴다.
+        detail: n.detail.filter(|_| matches!(kind, "run-ended" | "limit")),
         at: 0,
     });
     Some(
@@ -292,15 +300,35 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 impl Orchestration {
-    /// 상태를 바꾼 그 잠금 안에서 부른다 — id 가 이미 그 사건으로 오른 `slot.run.seq` 를 쓴다.
+    /// 상태를 바꾼 그 잠금 안에서 부른다. 스웜 한도는 종류와 값마다 한 번만 알린다.
+    /// 턴 시한은 같아도 워커마다 매 턴 따로 끝나므로 `turn_ended` 사건의 seq로 구분한다.
     pub(super) fn raise(&self, slot: &Slot, kind: &'static str, attempt_id: Option<&str>, detail: Option<&str>) {
         let r = &slot.run;
-        let task_title = attempt_id
-            .and_then(|a| r.attempts.iter().find(|x| x.id == a))
+        let attempt = attempt_id.and_then(|a| r.attempts.iter().find(|x| x.id == a));
+        let task_title = attempt
             .and_then(|a| r.task(&a.task_id))
             .map(|t| clip(&t.title, 120));
+        let l = &r.limits;
+        let limit = match (kind, detail) {
+            ("limit", Some("maxTotalWorkers")) => Some(l.max_total_workers),
+            ("limit", Some("maxReviews")) => Some(l.max_reviews),
+            ("limit", Some("maxTasks")) => Some(l.max_tasks),
+            ("limit", Some("maxDeliveries")) => Some(l.max_deliveries),
+            ("limit", Some("coordination-time")) => Some(l.coordination_minutes),
+            ("limit", Some("execution-time")) => Some(l.coordination_minutes + l.execution_grace_minutes),
+            _ => None,
+        };
+        let id = if let Some(value) = limit {
+            let id = format!("{}#{kind}:{}:{value}", r.id, detail.unwrap_or("-"));
+            if !slot.notified_limits.borrow_mut().insert(id.clone()) {
+                return;
+            }
+            id
+        } else {
+            format!("{}#{}:{kind}:{}", r.id, r.seq, attempt_id.unwrap_or("-"))
+        };
         let n = Notice {
-            id: format!("{}#{}:{kind}:{}", r.id, r.seq, attempt_id.unwrap_or("-")),
+            id,
             run_id: r.id.clone(),
             run_name: clip(&r.name, 80),
             kind,
@@ -364,7 +392,7 @@ mod tests {
         assert!(messenger_notice(&json!({ "kind": "run-ended" })).is_none(), "모양이 다르면 보내지 않는다");
     }
 
-    /// 중단으로 끝난 앨범은 "끝났습니다" 가 아니다 — 창 없는 메신저 글도 끝 상태를 읽는다(다른 종류의 detail 은 싣지 않던 그대로).
+    /// 중단으로 끝난 앨범은 "끝났습니다" 가 아니다 — 창 없는 메신저 글도 끝 상태를 읽는다(한도 외에 다른 종류의 detail 은 싣지 않는다).
     #[test]
     fn run_ended_by_stop_says_stopped() {
         crate::i18n::set_lang(crate::i18n::Lang::Ko);

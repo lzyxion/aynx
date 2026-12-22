@@ -1,5 +1,5 @@
 // 앨범 권한의 화면 거울. 최종 넓힘·위험 판정과 rev 검사는 서버가 맡는다.
-import type { AlbumAccept, AlbumMemberInput } from "./album-config";
+import type { AlbumAccept, AlbumLimits, AlbumMemberInput } from "./album-config";
 import type { AlbumMode, RunDetail, VerifyConfigView } from "./model/types";
 import { VERIFY_COMMAND_MAX, VERIFY_TIMEOUT_DEFAULT, VERIFY_TIMEOUT_MAX } from "./model/integration";
 
@@ -26,7 +26,7 @@ export function workerMcpEdit(original: readonly string[], selected: readonly st
   return next.length === original.length && original.every((name) => next.includes(name)) ? undefined : next;
 }
 
-/** 허용한 칸만 새 객체로 뽑는다. 서버 메타데이터나 시작 때 고정한 칸은 절대 전송하지 않는다. */
+/** 허용한 칸만 새 객체로 뽑는다. 서버 메타데이터는 보내지 않고 한도와 검증은 따로 받는다. */
 export function albumPermissions(source: AlbumPermissions): AlbumPermissions {
   return {
     members: source.members.map(({ artist, grade }) => ({ artist, grade })),
@@ -100,15 +100,15 @@ export function verifyNextValid(v: VerifyNext): boolean {
 }
 
 /** `verify` 는 검증 칸을 바꿨을 때만 넘긴다(칸 없음 = 서버의 지금 값 그대로 · 첫 검증 뒤 잠긴 칸은 보내지 않는다). */
-export function albumChangeBody(runId: string, old: AlbumConfigView, next: AlbumPermissions, widen: boolean, riskConfirmed: boolean, verify?: VerifyNext) {
+export function albumChangeBody(runId: string, old: AlbumConfigView, next: AlbumPermissions, widen: boolean, riskConfirmed: boolean, verify?: VerifyNext, limits?: AlbumLimits) {
   // 자동 병합은 켰을 때만 싣는다(판 26 세션 서버가 모르는 칸을 거절하지 않게 · 칸 없음 = 꺼짐).
   const { autoMerge, ...rest } = albumPermissions(next);
-  const extra = { ...(next.mode !== undefined ? { mode: next.mode } : {}), ...(next.externalMcp !== undefined ? { externalMcp: [...next.externalMcp] } : {}),
+  const extra = { ...(limits ? { limits } : {}), ...(next.mode !== undefined ? { mode: next.mode } : {}), ...(next.externalMcp !== undefined ? { externalMcp: [...next.externalMcp] } : {}),
     ...(verify ? { verify: { command: verify.command.trim(), timeoutMinutes: verify.timeoutMinutes, keepDirs: [...verify.keepDirs], cacheKeyFiles: [...verify.cacheKeyFiles], extraEnvNames: [...verify.extraEnvNames] } } : {}) };
   return { runId, expectRev: old.rev, next: { ...rest, ...(autoMerge ? { autoMerge: true } : {}), ...extra }, ...(widen ? { riskConfirmed } : {}) };
 }
 
-export const ALBUM_PERMISSION_FAILURES = ["album-changed", "widens", "risk-not-confirmed", "bad-args", "unknown-role", "no-verify-command", "verify-locked", "verify-unsupported", "run-stopped", "run-orphaned", "not-found"] as const;
+export const ALBUM_PERMISSION_FAILURES = ["album-changed", "deadline-passed", "server-outdated", "widens", "risk-not-confirmed", "bad-args", "unknown-role", "no-verify-command", "verify-locked", "verify-unsupported", "run-stopped", "run-orphaned", "not-found"] as const;
 export function albumPermissionFailureKey(error: unknown) {
   const word = ALBUM_PERMISSION_FAILURES.find((w) => String(error).includes(`[${w}]`));
   return `orch.perm.failure.${word ?? "unknown"}` as const;

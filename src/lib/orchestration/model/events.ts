@@ -1,6 +1,7 @@
 import type { Key } from "$lib/i18n/keys";
 import { keyOf, keyText, type Tr } from "./text";
 import type { Actor, OrchNotice, RunChanged, RunProgress } from "./types";
+import { limitLabel } from "../album-config";
 import { TURN_REASON_KEY } from "./worker";
 
 /** `archive`(복원)는 seq 가 그대로라 seq 비교보다 먼저 본다 */
@@ -202,6 +203,10 @@ export function noticeText(
   n: Pick<OrchNotice, "kind" | "runName" | "taskTitle" | "attemptId"> & Partial<Pick<OrchNotice, "detail">>,
   tr: (k: Key, v?: Record<string, string | number>) => string,
 ): string {
+  if (n.kind === "limit") {
+    const reason = limitLabel(n.detail, tr) ?? tr("orch.notice.limit");
+    return `${tr("orch.notice.prefix", { run: n.runName })} — ${reason}`;
+  }
   const task = n.taskTitle?.trim() || n.attemptId || "";
   if (n.kind === "coordinator-exited" && n.detail === "already-paused") {
     return `${tr("orch.notice.prefix", { run: n.runName })} — ${tr("orch.notice.coordinator-exited.paused")}`;

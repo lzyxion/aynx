@@ -8,6 +8,11 @@ use std::path::PathBuf;
 /// 오케스트레이션 코드는 사이드 채팅 · 채팅 타일 모듈을 이름으로 부르지 않는다(시험 `server::tests_side_chat::side_chat_stdin_only_human`) — 이 다리 하나로 지난다.
 pub(crate) use crate::side_chat::agy::{aynx_entry, external_entry, tested, PATH_KEYS};
 
+/// 스웜 판정형에서만 확인한 추가 범위. 공용 표는 작업자 · 조정자와 채팅에 그대로 쓴다.
+pub(crate) fn reviewer_only(version: Option<&str>) -> bool {
+    matches!(version.and_then(crate::side_chat::event::semver3), Some([1, 6, patch]) if patch >= 2)
+}
+
 /// PATH 의 `agy.exe` → 설치기 자리. 설치기가 PATH 에 더해도 이미 떠 있는 프로세스의 PATH 에는 없다.
 pub(crate) fn find() -> Option<PathBuf> {
     find_in(std::env::var_os("PATH").as_deref(), installed_path())
@@ -33,6 +38,21 @@ fn installed_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::find_in;
+
+    #[test]
+    fn agy_reviewer_versions_do_not_change_the_shared_table() {
+        for v in ["1.6.2", "1.6.12"] {
+            assert!(super::reviewer_only(Some(v)));
+            assert!(!super::tested(Some(v)));
+        }
+        for v in ["1.5.21", "1.5.30"] {
+            assert!(super::tested(Some(v)));
+        }
+        for v in ["1.5.20", "1.6.0", "1.6.1", "1.6.2-rc", "1.7.0", "2.6.2", ""] {
+            assert!(!super::reviewer_only(Some(v)) && !super::tested(Some(v)));
+        }
+        assert!(!super::reviewer_only(None));
+    }
 
     #[test]
     fn agy_found_on_path_then_install_dir() {

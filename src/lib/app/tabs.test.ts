@@ -32,7 +32,7 @@ import { takeDocSwap } from "$lib/doc-swap";
 import { boxKeyOf, onTileSwap } from "$lib/pane/tile-swap";
 import { noteTileClosing, withLayoutAnim } from "$lib/layout-anim.svelte.js";
 import {
-  activeTabId, closePaneIn, closeTabsAsked, detachPane, detachPaneLeavingStart, focusPane, isLoneStart, openInNewTab, openPaneBeside, openPaneInTab,
+  activeTabId, closePaneIn, closeTabsAsked, prepareTabClose, detachPane, detachPaneLeavingStart, focusPane, isLoneStart, openInNewTab, openPaneBeside, openPaneInTab,
   movePane, noteStatus, openTab, paneOf, promotePane, residentWindowTabs, statusOf, syncPanes, toggleSync, toggleZoom,
   replaceTile, restoreNotice, revealPane, splitActive, unzoomFor,
 } from "./tabs.svelte.js";
@@ -56,6 +56,23 @@ function singleTab(): TabSpec {
   tab.root = leafOf(newLocalPane());
   return openTab(tab);
 }
+
+it("원격 삭제 뒤에는 확인받은 탭만 닫고 새 작업이나 새 타일이 생긴 탭은 남긴다", async () => {
+  const [gone, unchanged, working, changed] = Array.from({ length: 4 }, singleTab);
+  const close = await prepareTabClose([gone.id, unchanged.id, working.id, changed.id], true);
+  expect(residentWindowTabs()).toHaveLength(4);
+  await closeTabsAsked([gone.id]);
+  const fresh = singleTab();
+  changed.root = leafOf(newLocalPane());
+  const busy = listPanes(working.root)[0].id;
+  setChatTileBusy(busy, true);
+  try {
+    expect(close?.()).toBe(1);
+    expect(residentWindowTabs().map((tab) => tab.id)).toEqual([working.id, changed.id, fresh.id]);
+  } finally {
+    setChatTileBusy(busy, false);
+  }
+});
 
 function expectStart(tab: TabSpec, movedId: string) {
   const panes = listPanes(tab.root);

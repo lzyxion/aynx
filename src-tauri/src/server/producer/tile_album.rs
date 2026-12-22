@@ -76,10 +76,10 @@ fn from_tile(b: &TileBody, src: &Source) -> Result<Value, WireError> {
     // 빈 강도 = 칸 없음(CLI 기본) — Run · 띄우기 인자에 빈 값이 새지 않게
     let effort = blank_none(src.effort.clone());
     let chip = chip_mode(src.cli, src.perm.as_deref(), src.collab.as_deref()).map_err(|e| fail(e.code, e.message))?;
-    // 저장소 — 대화가 있으면 그 기록된 cwd(갈라 오기 길), 없으면 타일 폴더. 둘 다 주 저장소여야 한다.
+    // 대화의 기록 폴더(Codex 조정자 임시 자리면 Run 저장소) 또는 서버가 예약한 타일 폴더.
     // agy 는 타일 폴더 — agy 대화의 cwd 는 처음 세션 때 고정이고 타일은 그 폴더로 열린다(agy 메타 캐시는 늦게 오른다)
     let repo = match &src.conversation {
-        Some(conv) if cli != Cli::Agy => fork_repo(cli, conv)?,
+        Some(conv) if cli != Cli::Agy => fork_repo(cli, conv, &src.cwd)?,
         _ => repository(&src.cwd).map_err(|e| fail(e.code, e.message))?,
     };
     let o = orch().ok_or_else(|| fail("unavailable", "오케스트레이션이 없습니다"))?;

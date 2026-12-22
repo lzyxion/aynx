@@ -166,7 +166,7 @@ function openWithPlace(locate: () => { pane: PaneSpec | null; tabFolder: string 
   const at = first ? placeOfPane(first.pane, first.tabFolder) : null;
   const p = at ? projectById(at.projectId) : null;
   if (at && p) return open(p, at);
-  // 다시 읽는 동안 또 누르면 늦게 시작한 읽기가 먼저 끝난 쪽의 답을 버려서(`loadWorktrees` 의 순번) 안내와 타일이 함께 뜬다
+  // 겹친 loadWorktrees 호출은 최신 답을 함께 기다린다. 기다리는 동안 또 눌러도 타일 열기나 안내는 한 번만 한다.
   if (settling) return;
   const candidates = first ? reloadCandidates(first.pane, first.tabFolder) : [];
   if (candidates.length === 0) {

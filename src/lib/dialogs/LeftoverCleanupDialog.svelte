@@ -9,9 +9,10 @@
 
 {#if current}
   {#key current.runId}
+    {@const album = current}
     <CleanupPanel repo={current.repo} clean={current.preview}
       album={lc.queue.length > 1 ? t("orch.leftover.album", { name: current.name, at: lc.at + 1, of: lc.queue.length }) : current.name}
-      bind:cleanWt={lc.wt} bind:cleanRefs={lc.refs} bind:cleanBranches={lc.branches} busy={lc.busy}
-      doCleanup={() => void lc.confirm()} oncancel={() => lc.cancel()} />
+      bind:cleanWt={lc.wt} bind:cleanRefs={lc.refs} bind:cleanBranches={lc.branches} busy={lc.confirmLocked}
+      doCleanup={(ev) => void lc.confirm(album, ev.detail)} oncancel={() => lc.cancel()} />
   {/key}
 {/if}

@@ -37,6 +37,13 @@ export function snapIn(a: Rect | null, dpr: number): Rect | null {
   return r > x && b > y ? { x, y, w: r - x, h: b - y } : null;
 }
 
+/** 관찰이 끝나도 페이지 창이 커진 슬롯을 다 칠할 때까지는 여백을 타일 색으로 유지한다. */
+export function observationMargins(observing: boolean, previous: boolean, slot: Rect | null, covered: Rect | null): boolean {
+  if (observing) return true;
+  if (!previous || !slot) return false;
+  return !covered || covered.w < slot.w || covered.h < slot.h;
+}
+
 /** CSS px → Rust 의 논리 px */
 export function toLogical(r: Rect, zoom: number): Rect {
   const z = zoom > 0 && Number.isFinite(zoom) ? zoom : 1;

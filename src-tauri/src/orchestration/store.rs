@@ -252,6 +252,8 @@ pub(super) struct Binding {
 
 pub(super) struct Slot {
     pub run: Run,
+    /// 확인한 한도 알림도 같은 실행에서 되풀이하지 않는다. inner 잠금 안에서만 접근한다.
+    pub notified_limits: std::cell::RefCell<std::collections::HashSet<String>>,
     /// 분당 한도 — 60초 창.
     pub calls: VecDeque<u64>,
     pub waiters: u32,
@@ -313,6 +315,7 @@ impl Slot {
     fn new(run: Run) -> Self {
         Slot {
             run,
+            notified_limits: Default::default(),
             calls: VecDeque::new(),
             waiters: 0,
             reserved_workers: 0,
@@ -644,6 +647,8 @@ pub(super) fn audit_limits(l: &Limits) -> AuditLimits {
         max_concurrent_workers: l.max_concurrent_workers,
         max_total_workers: l.max_total_workers,
         max_deliveries: l.max_deliveries,
+        max_reviews: l.max_reviews,
+        turn_minutes: l.turn_minutes,
     }
 }
 

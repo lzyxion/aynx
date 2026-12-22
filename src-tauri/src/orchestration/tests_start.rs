@@ -528,7 +528,9 @@ fn adopt_run_takes_over_exited_coordinator() {
         .to_string();
     h.clock.fetch_add(121 * 60 * 1000, Ordering::SeqCst);
     h.o.tick();
-    assert_eq!(why(&h.adopt(&c, "z2", &run2)), "coordination-limit");
+    let refused = h.adopt(&c, "z2", &run2);
+    assert_eq!(why(&refused), "coordination-limit");
+    assert!(body(&refused)["hint"].as_str().unwrap().contains("Swarm permissions"));
     // 다른 산 Run 의 조정자는 이어받지 못한다.
     assert_eq!(code(&h.adopt(&d, "z3", &run)), "already-coordinating");
     // 끝난 Run.

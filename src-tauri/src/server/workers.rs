@@ -710,7 +710,7 @@ fn launch_reviewer(o: &Arc<Orchestration>, t: &Table, mut job: LaunchJob, guard:
         std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())),
         &mcp.add,
     );
-    // 판정형은 argv + stdin EOF(`turn::streams`) — agy 만 acp 흐름이다(검토 자리 · 빈 cwd 안 읽기만 묻지 않고 허용)
+    // 판정형은 argv + stdin EOF(`turn::streams`) — agy 만 acp 흐름이다(검토 자리 · 빈 cwd 안 읽기만 허용)
     let (stream, app) = if turn::acp(cli) {
         let acp = AcpTurn::new(&args, &job.token, &[], vec![place.clone(), cwd.clone()]).map_err(|e| why("prompt", e))?;
         (Some(acp.first_lines()), Some(Flow::Agy(Box::new(acp))))
@@ -752,8 +752,10 @@ fn agy_workspace_gate(root: &str, cwd: &str, base: Option<&str>) -> Result<(), S
 const AGY_WRITER_RULE: &str = "Never use run_workflow. Aynx declines it and a declined action ends your turn.";
 
 /// agy 검토자 지침의 덧줄 — 앱이 거절하면 agy 는 그 턴을 곧바로 끝낸다(판정 없음 = 판정 실패).
-const AGY_REVIEWER_RULE: &str = "Never run shell commands and never edit files — Aynx declines them and a declined action ends your turn \
-before you can report. Read the code at the review path and use get_task and get_diff, then report_review.";
+const AGY_REVIEWER_RULE: &str = "Read and search code only by absolute paths under the supplied review path. \
+The working directory (cwd) is empty. It is accessible by absolute path only. \
+Aynx declines relative paths (including .), paths containing .. components, paths outside these two directories, \
+shell commands and edits. A declined action ends your turn before you can report. Use get_task and get_diff, then report_review.";
 
 /// 앨범이 고른 외부 MCP — 서버가 준비한 실행 모양(Claude 쓰기형과 같은 준비 · 볼트가 잠겼거나 준비 못한 서버는 빠지고 턴은 계속).
 /// 사용자 범위 MCP 는 Codex · agy 가 사용자 설정에서 스스로 싣는다.
@@ -1914,7 +1916,8 @@ mod tests {
     /// 가짜 `agy acp`(ACP 1 · 줄 단위 JSON-RPC): 장면(`FAKE_ACP_ENV` 값)마다 —
     /// `approve` = 환경에 타일 신호 변수가 없는지 확인 → 악수 → session/new 답 → 모델 고르기 → set_mode 답 → 지시 → 권한 요청 다섯(Aynx 도구 · 명령 · 같은 명령 ·
     /// 외부 MCP · worktree 밖 편집 — 요청마다 답 줄 하나를 기다린다) → 마지막 답이 거절이면 도구 failed 뒤 곧바로 `end_turn`(실측 A1) → stdin EOF 까지 기다렸다 0.
-    /// `interrupt` = 지시 뒤 `session/cancel` 을 기다렸다 `cancelled`. `oldver` = 확인 밖 판.
+    /// `review` = 검토 자리 읽기 → report_review 허용 후 가짜 MCP 요청을 부모에게 전달.
+    /// `interrupt` = 지시 뒤 `session/cancel` 을 기다렸다 `cancelled`. `oldver` · `newver` = 확인 밖 판.
     #[test]
     fn fake_acp_server() {
         let Some(scene) = std::env::var_os(FAKE_ACP_ENV) else { return };
@@ -1951,10 +1954,14 @@ mod tests {
         if init["method"] != "initialize" {
             return 4;
         }
-        let ver = if scene == "oldver" { "1.4.9" } else { "1.5.30" };
+        let ver = match scene {
+            "oldver" => "1.4.9",
+            "newver" | "review" => "1.6.2",
+            _ => "1.5.30",
+        };
         emit(json!({"jsonrpc": "2.0", "id": init["id"], "result": {"protocolVersion": 1, "agentInfo": {"name": "agy", "version": ver},
             "agentCapabilities": {"loadSession": true, "mcpCapabilities": {"http": true, "sse": false}, "_meta": {"antigravity": {"systemPrompt": {"append": true}}}}}}));
-        if scene == "oldver" {
+        if matches!(scene, "oldver" | "newver") {
             return if next().is_none() { 0 } else { 9 };
         }
         let Some(session) = next() else { return 5 };
@@ -1985,7 +1992,7 @@ mod tests {
         }
         let pid = prompt["id"].clone();
         let up = |u: serde_json::Value| json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": AGY_SESSION, "update": u}});
-        emit(up(json!({"sessionUpdate": "current_mode_update", "currentModeId": "accept-edits"})));
+        emit(up(json!({"sessionUpdate": "current_mode_update", "currentModeId": mode["params"]["modeId"]})));
         if scene == "interrupt" {
             let Some(stop) = next() else { return 12 };
             if stop["method"] != "session/cancel" {
@@ -2001,6 +2008,27 @@ mod tests {
         let mcp = |s: &str, t: &str| json!({"toolCallId": format!("m-{t}"), "name": "call_mcp_tool", "kind": "execute", "title": t,
             "rawInput": {"ServerName": s, "ToolName": t, "Arguments": {}}});
         let run = |c: &str| json!({"toolCallId": "c", "name": "run_command", "kind": "execute", "title": c, "rawInput": {"CommandLine": c}});
+        if scene == "review" {
+            if mode["params"]["modeId"] != "default" || !prompt.to_string().contains("report_review") {
+                return 21;
+            }
+            let file = Path::new(log.as_ref().unwrap()).parent().unwrap().join("review/a.rs");
+            let read = json!({"toolCallId":"r","name":"read_file","kind":"read","rawInput":{"Path":file}});
+            let mut report = mcp(&aynx, "report_review");
+            report["rawInput"]["Arguments"] = json!({"requestId":"verdict","verdict":"pass","summary":"checked"});
+            for (id, call) in [("read", read), ("report", report.clone())] {
+                emit(ask(id, call));
+                let Some(reply) = next() else { return 22 };
+                if reply["id"] != id || reply["result"]["outcome"]["optionId"] != "proceed_once" {
+                    return 23;
+                }
+            }
+            // 가짜 HTTP 전송 — 부모가 세션에 실은 검토자 토큰으로 이 요청을 실제 도구 판별에 넘긴다.
+            let path = PathBuf::from(log.as_ref().unwrap()).with_extension("mcp");
+            std::fs::write(path, report["rawInput"].to_string()).unwrap();
+            emit(json!({"jsonrpc":"2.0","id":pid,"result":{"stopReason":"end_turn"}}));
+            return if next().is_none() { 0 } else { 24 };
+        }
         let mut last = serde_json::Value::Null;
         for (id, tc) in [
             ("p0", mcp(&aynx, "report_done")),
@@ -2026,34 +2054,45 @@ mod tests {
     }
 
     fn acp_spec(c: &AppCase, scene: &str) -> (TurnSpec, TurnArgsLabel) {
+        acp_spec_for(c, scene, None)
+    }
+
+    fn acp_spec_for(c: &AppCase, scene: &str, review: Option<&LaunchJob>) -> (TurnSpec, TurnArgsLabel) {
         let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
         let argv: Vec<String> = [exe.as_str(), FAKE_ACP_TEST, "--exact", "--nocapture", "--test-threads=1", "-q"].iter().map(|s| s.to_string()).collect();
         let add = vec![(FAKE_ACP_ENV.to_string(), scene.to_string()), (FAKE_WORKER_LOG.to_string(), c.log.to_string_lossy().into_owned())];
         let cwd = c.dir.to_string_lossy().into_owned();
         let model_args = spawn::turn_model_args(WorkerCli::Agy, (scene == "approve").then_some("gemini-4-hydrogen"), None);
+        let place = c.dir.join("review");
+        let place = place.to_str().unwrap();
+        let prompt = review.map(|j| {
+            let target = j.review.as_ref().unwrap();
+            spawn::reviewer_prompt(&j.attempt_id, &j.task.id, &target.commit, target.base.as_deref(), place)
+        });
         let args = TurnArgs {
             cli: WorkerCli::Agy,
             exe: &exe,
-            grade: turn::Grade::Edit,
+            grade: review.map_or(turn::Grade::Edit, |j| j.turn.role.grade),
             resume: None,
             session_id: None,
             mcp_name: "aynx-sessions-dev",
-            mcp_tools: spawn::WORKER_ALLOWED_TOOLS,
+            mcp_tools: if review.is_some() { spawn::REVIEWER_ALLOWED_TOOLS } else { spawn::WORKER_ALLOWED_TOOLS },
             mcp_config: None,
             mcp_url: "http://127.0.0.1:5/mcp",
             token_env: "AYNX_MCP_TOKEN",
             allowed_commands: &[],
             read_rule: None,
-            add_dir: None,
+            add_dir: review.map(|_| place),
             cwd: Some(&cwd),
             codex_extra: &[],
             model_args: &model_args,
             append_file: None,
             developer_instructions: Some("ROLE"),
-            prompt: "[Aynx · worker x · Task t]\ndo it",
+            prompt: prompt.as_deref().unwrap_or("[Aynx · worker x · Task t]\ndo it"),
             perm: WorkerPerm::default(),
         };
-        let acp = AcpTurn::new(&args, "tok-acp-test", &[], vec![cwd.clone()]).unwrap();
+        let roots = vec![args.add_dir.unwrap_or(&cwd).to_owned()];
+        let acp = AcpTurn::new(&args, review.map_or("tok-acp-test", |j| &j.token), &[], roots).unwrap();
         // 부모(앱)에 타일 신호 변수가 있어도 작업자 환경에는 가지 않는다
         let parent = std::env::vars().chain([
             ("AYNX_STREAM".to_string(), "tile-stream-1".to_string()),
@@ -2187,16 +2226,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(&c.dir);
     }
 
-    /// 확인 밖 판 — 세션 요청을 보내기 전에 끊는다.
+    /// 쓰기형의 보고 → 검토자 기동 → 가짜 ACP 의 읽기 · 판정 요청 → 검토자 토큰으로 보고 → 같은 트랙의 수락 규칙.
+    #[cfg(windows)]
+    #[test]
+    #[cfg_attr(not(feature = "slow-tests"), ignore)]
+    fn agy_reviewer_pass_counts_toward_acceptance() {
+        use crate::orchestration::test_album::JUDGE_AGY;
+        use serde_json::{json, Value};
+
+        let o = Arc::new(Orchestration::new(None, Arc::new(|_, _| {}), None));
+        let launcher = Arc::new(PipeLauncher { jobs: Mutex::default(), pipe: Mutex::default() });
+        o.set_launcher(launcher.clone());
+        let run = o.test_agy_review_run();
+        let writer = launcher.jobs.lock().unwrap().pop().unwrap();
+        let id = &writer.attempt_id;
+        assert!(o.attempt_worktree(&run, id, "C:/repo-wt/w", "orch-w", &"1".repeat(40)));
+        assert_eq!(o.attempt_spawned(&run, id, Some(4242)), SpawnVerdict::Keep);
+        let author = o.resolve(Some(&format!("Bearer {}", writer.token))).unwrap();
+        o.call_tool(&author, "report_done", Some(&json!({"requestId":"done","outcome":"success","summary":"done"}))).unwrap();
+        let coord = o.coordinator_caller(&run).unwrap();
+        let before = o.call_tool(&coord, "get_run", Some(&json!({}))).unwrap();
+        assert_eq!(before["tasks"][0]["acceptReadiness"]["reason"], "accept-rule-unmet");
+        let role = before["roles"].as_array().unwrap().iter().find(|r| r["id"] == JUDGE_AGY).unwrap();
+        assert_eq!(role["usable"], true);
+        assert_eq!(role["kind"], "judge");
+        assert_eq!(role["cli"], "agy");
+        assert_eq!(role["permission"], "read-only");
+        o.call_tool(&coord, "spawn_worker", Some(&json!({"requestId":"judge","taskId":writer.task.id,"role":role["id"]}))).unwrap();
+        let job = launcher.jobs.lock().unwrap().pop().unwrap();
+        assert_eq!(job.cli, WorkerCli::Agy);
+        let att = job.attempt_id.clone();
+        let dir = std::env::temp_dir().join(format!("aynx-agy-{att}"));
+        std::fs::create_dir(&dir).unwrap();
+        let place = dir.join("review");
+        std::fs::create_dir(&place).unwrap();
+        std::fs::write(place.join("a.rs"), b"").unwrap();
+        assert!(o.attempt_review_place(&run, &att, &place.to_string_lossy(), &dir.to_string_lossy()));
+        let c = AppCase { o, run, att, pipe: Arc::default(), log: dir.join("stdin.jsonl"), dir };
+        let (spec, label) = acp_spec_for(&c, "review", Some(&job));
+        let (r, _) = run_turn_blocking(spec, Some(&c.pipe), &AtomicBool::new(false), |proc| {
+            assert_eq!(c.o.attempt_spawned(&c.run, &c.att, Some(proc.pid)), SpawnVerdict::Keep);
+            c.o.attempt_turn(&c.run, &c.att, running_record(1, &label), false);
+        }, |_| {}, |_| panic!("judge requested human approval")).unwrap();
+        assert_eq!(r.exit_code, Some(0));
+        assert_eq!(r.outcome, turn::Outcome { outcome: "ok", reason: None });
+        assert_eq!(r.log.cli_version.as_deref(), Some("1.6.2"));
+        let lines = stdin_lines(&c);
+        let server = &lines[1]["params"]["mcpServers"][0];
+        let caller = c.o.resolve(server["headers"][0]["value"].as_str()).unwrap();
+        let req: Value = serde_json::from_slice(&std::fs::read(c.log.with_extension("mcp")).unwrap()).unwrap();
+        assert_eq!(req["ServerName"], server["name"]);
+        c.o.call_tool(&caller, req["ToolName"].as_str().unwrap(), Some(&req["Arguments"])).unwrap();
+        c.o.attempt_turn(&c.run, &c.att, ended_record(1, &label, &r), true);
+        c.o.attempt_process_exited(&c.run, &c.att, r.confirmed, Some(0));
+        let after = c.o.call_tool(&coord, "get_run", Some(&json!({}))).unwrap();
+        assert_eq!(after["reviewState"][&writer.task.id]["verdict"], "pass");
+        assert_eq!(after["tasks"][0]["acceptReadiness"]["ok"], true);
+        std::fs::remove_dir_all(&c.dir).unwrap();
+    }
+
+    /// 확인 밖 판 — 세션 요청을 보내기 전에 끊고 화면에 표시할 판을 남긴다.
     #[cfg(windows)]
     #[test]
     fn agy_refuses_untested_version() {
-        let c = app_case("acp-old");
-        let never = AtomicBool::new(false);
-        let (r, _) = run_turn_blocking(acp_spec(&c, "oldver").0, Some(&c.pipe), &never, |_| {}, |_| {}, |_| {}).unwrap();
-        assert_eq!(r.outcome, turn::Outcome { outcome: "failed", reason: Some("agy-untested-version".into()) });
-        assert!(r.confirmed);
-        assert_eq!(stdin_lines(&c).iter().filter_map(|l| l["method"].as_str()).collect::<Vec<_>>(), ["initialize"]);
-        let _ = std::fs::remove_dir_all(&c.dir);
+        for (scene, version) in [("oldver", "1.4.9"), ("newver", "1.6.2")] {
+            let c = app_case(scene);
+            let never = AtomicBool::new(false);
+            let (spec, label) = acp_spec(&c, scene);
+            let (r, _) = run_turn_blocking(spec, Some(&c.pipe), &never, |_| {}, |_| {}, |_| {}).unwrap();
+            assert_eq!(r.outcome, turn::Outcome { outcome: "failed", reason: Some("agy-untested-version".into()) });
+            assert_eq!(ended_record(1, &label, &r).cli_version.as_deref(), Some(version));
+            assert!(r.confirmed);
+            assert_eq!(stdin_lines(&c).iter().filter_map(|l| l["method"].as_str()).collect::<Vec<_>>(), ["initialize"]);
+            let _ = std::fs::remove_dir_all(&c.dir);
+        }
     }
 }

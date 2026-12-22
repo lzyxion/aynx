@@ -219,13 +219,14 @@ impl Orchestration {
                 return Err(super::store::not_found_run());
             }
             if let Some(why) = verdict.why {
+                let hint = if why == "coordination-limit" {
+                    "before the execution deadline, a person can extend coordination time in Swarm permissions if below the cap. Retry after the extension only if there is no coordinator"
+                } else {
+                    "only a paused run with no coordinator (not on hold, within its coordination time) can be taken over — a person resumes or stops the others in the swarm progress pane"
+                };
                 return Err(OrchError::new(
                     reason::NOT_ADOPTABLE,
-                    json!({
-                        "why": why,
-                        "hint": "only a paused run with no coordinator (not on hold, within its coordination time) can be taken over — a person resumes or stops the others in the swarm progress pane",
-                    })
-                    .to_string(),
+                    json!({ "why": why, "hint": hint }).to_string(),
                 ));
             }
             if !slot.run.producers.contains(&seat.chat) && slot.run.producers.len() >= PRODUCERS_MAX {

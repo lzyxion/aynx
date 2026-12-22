@@ -54,7 +54,7 @@
 //!   모두 닫기가 놓은 대화만 놓인 시각이 서버 수명 밖에 남는다([`released`] — 같은 채팅 id 의 resume 에만 쓰인다).
 //! - resume 거절 낱말은 갈래마다 다르다 — 열려 있음 `[conversation-busy]` · 방금 쓰임 `[conversation-recent]` · 파일 없음 `[conversation-not-found]`.
 //! - 사이드 채팅 표에 있는 대화의 resume 은 `[conversation-in-side-chat]` — 장부가 아니라 두 표를 맞대 본다.
-//!   산 앨범의 프로듀서가 쥔 대화는 `[conversation-in-use]` — 앨범이 끝나면 잇는다. 기록된 폴더가 프로듀서 임시 자리(Codex)면 열기 몸의 `cwd` 에서 잇는다.
+//!   산 앨범의 프로듀서가 쥔 대화는 `[conversation-in-use]` — 앨범이 끝나면 잇는다. Codex 조정자 임시 자리면 Run 저장소에서, 장부에 없으면 검증한 타일 폴더에서 잇는다.
 //! - `/album` 전환의 창구는 [`album`] 셋(확인 · 예약 → 풀기 · 닫기)뿐이다 — 산 항목의 인자 · 토큰을 바꾸지 않는다.
 //! - **첨부는 사본을 두지 않는다** — cwd 가 사용자 저장소라 앱 첨부 자리의 경로 줄만 글에 붙인다(서버가 그 자리 안의 실제 파일인지 다시 본다).
 //!
@@ -1232,7 +1232,7 @@ enum ModeBody {
         conv: String,
         #[serde(rename = "handoffStream")]
         handoff_stream: Option<String>,
-        /// 프로듀서 대화(앨범 뒤 채팅)만 — 기록된 폴더가 프로듀서 임시 자리면 이 폴더에서 잇는다. 그 밖에는 읽지 않는다.
+        /// Codex 조정자 대화이고 서버 장부에 해당 Run 이 없을 때만 이 폴더를 검증해 쓴다.
         #[serde(default)]
         cwd: Option<String>,
     },
@@ -1593,7 +1593,7 @@ fn conv_roots(t: &'static crate::agent_sessions::SessionTarget) -> Vec<PathBuf> 
     (t.roots)()
 }
 
-/// 대화 색인에서만 cwd 를 얻고, 다른 타일 · 사이드 채팅 · 다른 곳에서 열린 대화는 거절한다. 블로킹(파일) — 표 잠금 앞에서.
+/// 대화 색인과 장부로 cwd 를 정하고, 다른 타일 · 사이드 채팅 · 다른 곳에서 열린 대화는 거절한다. 블로킹(파일) — 표 잠금 앞에서.
 fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>, producer_cwd: Option<&str>) -> Result<String, WireError> {
     use crate::agent_sessions::{recorded_cwd_in, target, CwdMiss};
     let t = target(cli_name(cli)).map_err(|_| fail("bad-cli", "unknown chat tile CLI"))?;
@@ -1604,20 +1604,21 @@ fn resume_cwd(cli: Cli, chat: &str, conv: &str, handoff_stream: Option<&str>, pr
         Some(c) if !Path::new(&c).is_dir() => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
         Some(c) => PathBuf::from(c),
         None => {
-            let recorded = match recorded_cwd_in(t, &roots, conv) {
-                Ok(cwd) => Ok(cwd),
-                Err(CwdMiss::NoFolder(cwd)) => Err(cwd),
+            let (recorded, missing) = match recorded_cwd_in(t, &roots, conv) {
+                Ok(cwd) => (cwd, false),
+                Err(CwdMiss::NoFolder(cwd)) => (cwd, true),
                 Err(CwdMiss::BadId) => return Err(fail("bad-conversation", "invalid conversation id")),
                 Err(CwdMiss::NotFound) => return Err(fail("conversation-not-found", "that conversation was not found for this CLI")),
             };
-            match recorded {
-                // 프로듀서 대화 — Codex 프로듀서는 서버 빈 폴더(끝나면 지움)에서 돈다. 앨범 뒤 채팅은 사람이 준 폴더에서 잇는다
-                Ok(c) | Err(c) if super::producer::in_run_folder(&c) => match producer_cwd {
-                    Some(p) => PathBuf::from(p),
-                    None => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
-                },
-                Ok(c) => PathBuf::from(c),
-                Err(_) => return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists")),
+            if let Some(id) = super::producer::codex_producer(cli, &recorded) {
+                // 보관으로 Run 이 장부에서 빠진 때만 타일이 기억한 폴더를 아래에서 검증한다.
+                super::producer::producer_repo(&id).map(PathBuf::from)
+                    .or_else(|| producer_cwd.map(PathBuf::from))
+                    .ok_or_else(|| fail(FOLDER_MISSING, "the conversation's folder no longer exists"))?
+            } else if missing {
+                return Err(fail(FOLDER_MISSING, "the conversation's folder no longer exists"));
+            } else {
+                PathBuf::from(recorded)
             }
         }
     };

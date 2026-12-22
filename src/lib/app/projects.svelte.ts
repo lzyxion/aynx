@@ -18,7 +18,8 @@ import { confirmRemoteAgentStart } from "$lib/app/remote-agent-ask";
 import { defaultShellId, knownAiClis } from "$lib/app/panes.svelte.js";
 import { settings } from "$lib/settings.svelte.js";
 import { worktreeSetupCount } from "$lib/context";
-import { activeTab, closeTabsAsked, openInNewTab, openPaneHere, residentWindowTabs } from "$lib/app/tabs.svelte.js";
+import { activeTab, prepareTabClose, openInNewTab, openPaneHere, residentWindowTabs } from "$lib/app/tabs.svelte.js";
+import { beginRemoval, branchRemoving, worktreeRemoving } from "./worktree-branch.svelte.js";
 import { listPanes, newProjectStartPane, type PaneSpec } from "$lib/session";
 import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
 import { loadWorktrees, worktreeReadState, worktreesOf } from "$lib/app/worktrees.svelte.js";
@@ -534,6 +535,7 @@ async function setupPaneFor(p: Project, folder: string, withAgent: boolean): Pro
 }
 
 export async function runProjectSetupScript(p: Project, w: WorktreeInfo): Promise<void> {
+  if (worktreeRemoving(p, w)) return;
   if (!hasSetupScript(p)) {
     showNotice(t("app.projects.setup.none"));
     return;
@@ -571,6 +573,7 @@ export function worktreeNameError(name: string): string | null {
  * 다른 세션을 빌려 앞에서 묻는 관문은 두지 않는다(docs/log/2026-09-29-remote-worktree-after-connect.md).
  */
 export async function openProjectInNewWorktree(p: Project, name: string): Promise<void> {
+  if (branchRemoving(p, name.trim())) return;
   const bad = worktreeNameError(name);
   if (bad) {
     showNotice(bad);
@@ -662,6 +665,7 @@ export async function initProjectRepo(p: Project): Promise<void> {
 }
 
 export async function openProjectWorktreeHere(p: Project, w: WorktreeInfo): Promise<void> {
+  if (worktreeRemoving(p, w)) return;
   const title = projectTabTitle(p, w);
   openPaneHere(startPaneFor(p, w.path), title, p.id);
   recordProjectFolderOpen(p, w.path, w.branch);
@@ -673,7 +677,7 @@ export function canRevealWorktree(p: Project): boolean {
 }
 
 export async function revealWorktree(p: Project, w: WorktreeInfo): Promise<void> {
-  if (!canRevealWorktree(p)) return;
+  if (!canRevealWorktree(p) || worktreeRemoving(p, w)) return;
   try {
     await revealItemInDir(w.path);
   } catch (e) {
@@ -682,6 +686,7 @@ export async function revealWorktree(p: Project, w: WorktreeInfo): Promise<void>
 }
 
 export async function openProjectWorktree(p: Project, w: WorktreeInfo): Promise<void> {
+  if (worktreeRemoving(p, w)) return;
   const title = projectTabTitle(p, w);
   await openProjectFolder(p, w.path, title);
   recordProjectFolderOpen(p, w.path, w.branch);
@@ -717,10 +722,10 @@ interface RemoveDialog {
   /** 원격이면 여는 순간 잡은 세션 — 제거는 그 전송로로 간다 */
   sessionId: number | null;
   closeTabs: boolean;
-  busy: boolean;
 }
 
 let removeDialog = $state<RemoveDialog | null>(null);
+let askingToCloseTabs = false;
 
 export function worktreeRemoveDialog(): RemoveDialog | null {
   return removeDialog;
@@ -733,7 +738,7 @@ export function worktreeRemoveTabs(): { close: string[]; mixed: number } {
 }
 
 export function setRemoveCloseTabs(on: boolean): void {
-  if (removeDialog && !removeDialog.busy) removeDialog.closeTabs = on;
+  if (removeDialog) removeDialog.closeTabs = on;
 }
 
 export function worktreeRemoveOpen(): boolean {
@@ -742,6 +747,7 @@ export function worktreeRemoveOpen(): boolean {
 
 /** 원격은 지우려고 새 접속을 열지 않는다 — 붙은 세션이 있어야 한다. 지금 브랜치를 모르면 Rust 가 다시 가른다 */
 export function confirmRemoveWorktree(p: Project, w: WorktreeInfo): void {
+  if (removeDialog || askingToCloseTabs || worktreeRemoving(p, w)) return;
   const remote = isRemote(p);
   const sessionId = remote ? liveSessionFor(p.host) : null;
   if (remote && sessionId === null) {
@@ -761,7 +767,6 @@ export function confirmRemoveWorktree(p: Project, w: WorktreeInfo): void {
     deleteBranch: branchDeleteDefault(option),
     sessionId,
     closeTabs: true,
-    busy: false,
   };
 }
 
@@ -770,7 +775,6 @@ export function setRemoveDeleteBranch(on: boolean): void {
 }
 
 export function cancelRemoveWorktree(): void {
-  if (removeDialog?.busy) return;
   removeDialog = null;
   returnFocus(REMOVE_FOCUS_KEY);
 }
@@ -781,23 +785,38 @@ export function cancelRemoveWorktree(): void {
  */
 export async function submitRemoveWorktree(): Promise<void> {
   const d = removeDialog;
-  if (!d || d.busy) return;
-  d.busy = true;
+  if (!d || worktreeRemoving(d.project, d.worktree)) return;
   const { project: p, worktree: w } = d;
   const deleteBranch = branchDeleteToggleable(d.option) && d.deleteBranch;
   const tabIds = d.closeTabs ? worktreeTabsOf(p, w.path).close : [];
   const remote = d.sessionId !== null;
-  let closedTabs = 0;
-  if (!remote && tabIds.length > 0) {
-    const closed = await closeTabs(tabIds);
-    if (closed === null) {
-      // 묻는 대화에서 취소했다 — 아무것도 지우지 않고 상자로 돌아온다
-      if (removeDialog === d) d.busy = false;
+  removeDialog = null;
+  let close: (() => number) | null = null;
+  const tabs = residentWindowTabs().filter((tab) => tabIds.includes(tab.id));
+  const settle = !remote && tabs.some((tab) => listPanes(tab.root).some((pane) => pane.kind === "local" || pane.kind === "chat"));
+  if (tabs.length) {
+    askingToCloseTabs = true;
+    try {
+      close = await prepareTabClose(tabIds, remote);
+      if (!close && residentWindowTabs().some((tab) => tabIds.includes(tab.id))) {
+        removeDialog = d;
+        return;
+      }
+    } catch (e) {
+      removeDialog = d;
+      showNotice(stripReason(e instanceof Error ? e.message : String(e)));
       return;
+    } finally {
+      askingToCloseTabs = false;
     }
-    closedTabs = closed;
   }
+  returnFocus(REMOVE_FOCUS_KEY);
+  const finish = beginRemoval(p, w.path, w.branch);
+  let closedTabs = 0;
   try {
+    if (!remote && close) closedTabs = close();
+    // 확인하는 사이 다른 경로로 닫힌 탭도 셸이 폴더를 놓을 시간이 필요하다.
+    if (settle) await new Promise((r) => setTimeout(r, TAB_CLOSE_SETTLE_MS));
     const raw = remote
       ? await invoke<unknown>("ssh_git_worktree_remove", {
           id: d.sessionId,
@@ -807,20 +826,18 @@ export async function submitRemoveWorktree(): Promise<void> {
         })
       : await invoke<unknown>("git_worktree_remove", { repo: p.path, path: w.path, deleteBranch });
     const r = parseWorktreeRemoved(raw);
-    removeDialog = null;
-    returnFocus(REMOVE_FOCUS_KEY);
     if (!r.removed) {
       showNotice(withClosedTabs(r.message ?? t("app.projects.worktrees.remove.title"), closedTabs));
       return;
     }
-    if (remote && tabIds.length > 0) await closeTabs(tabIds);
+    if (remote) close?.();
     const msg = worktreeRemovedToast(r);
     toast.success(t(msg.key, msg.params));
-    void loadWorktrees(p);
+    await loadWorktrees(p);
   } catch (e) {
-    removeDialog = null;
-    returnFocus(REMOVE_FOCUS_KEY);
     showNotice(withClosedTabs(stripReason(e instanceof Error ? e.message : String(e)), closedTabs));
+  } finally {
+    finish();
   }
 }
 
@@ -829,17 +846,6 @@ export async function submitRemoveWorktree(): Promise<void> {
  * 채팅 타일의 CLI 도 같다 — 닫기는 서버 close(잡 객체 종료)를 기다리지 않고 보낸다.
  */
 const TAB_CLOSE_SETTLE_MS = 500;
-
-/** 묻는 대화에서 취소했으면 `null` — `closeTabsAsked` 가 `false` 여도 남은 탭이 없으면 취소가 아니다 */
-async function closeTabs(ids: readonly string[]): Promise<number | null> {
-  const resident = () => residentWindowTabs().filter((tab) => ids.includes(tab.id));
-  const before = resident();
-  const local = before.some((tab) => listPanes(tab.root).some((pane) => pane.kind === "local" || pane.kind === "chat"));
-  const ok = await closeTabsAsked(ids);
-  if (!ok && resident().length > 0) return null;
-  if (local && before.length > 0) await new Promise((r) => setTimeout(r, TAB_CLOSE_SETTLE_MS));
-  return before.length;
-}
 
 function withClosedTabs(message: string, closed: number): string {
   return closed > 0 ? `${message} · ${t("app.projects.worktrees.remove.tabsClosedNote", { count: closed })}` : message;

@@ -346,6 +346,10 @@ pub struct AuditLimits {
     pub max_concurrent_workers: u32,
     pub max_total_workers: u32,
     pub max_deliveries: u32,
+    #[serde(default)]
+    pub max_reviews: u32,
+    #[serde(default)]
+    pub turn_minutes: u32,
 }
 
 /// 승인된 DB 작업안 한 번의 실행 — 값 없음.

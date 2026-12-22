@@ -16,7 +16,7 @@ use tauri::Manager;
 
 use super::ai_proxy::wire_message;
 use super::client;
-use super::ipc::frame::{PRODUCER_ATTACH_PROTOCOL, PRODUCER_PROTOCOL};
+use super::ipc::frame::{ALBUM_LIMITS_PROTOCOL, PRODUCER_ATTACH_PROTOCOL, PRODUCER_PROTOCOL};
 use super::ipc::Grade;
 use crate::errors::{with_reason, SERVER_OUTDATED};
 use crate::i18n::tr;
@@ -58,17 +58,41 @@ pub async fn producer_chat_open(
     .await
 }
 
-/// 채팅 타일의 `/album`(원격 REAUTH) — Run 을 여는 사람 명령은 이것 하나다 — 몸 `{tile, clientId, text, mentions, name?, locale?}`. 서버가 그 대화에서 프로듀서를 갈라 띄우고 첫 말까지 보낸 뒤
+/// 채팅 타일의 `/swarm`(원격 REAUTH) — Run 을 여는 사람 명령은 이것 하나다 — 몸 `{tile, clientId, text, mentions, name?, locale?}`. 서버가 그 대화에서 프로듀서를 갈라 띄우고 첫 말까지 보낸 뒤
 /// 출발 타일을 닫는다 — 그래서 시한이 길다.
 #[tauri::command]
-pub async fn producer_tile_album(input: Value) -> Result<Value, String> {
+pub async fn producer_tile_album(window: tauri::Window, input: Value, mirrored: Option<bool>) -> Result<Value, String> {
     check_protocol()?;
-    client::request_timed(Grade::Write, "producer_tile_album", input, super::side_chat_proxy::send_timeout()).await.map_err(wire_message)
+    let timeout = super::side_chat_proxy::send_timeout();
+    // REAUTH 뒤에만 주 창에 넘긴다. 주 창이 출발 타일을 확인하고 같은 명령을 호출해 배치까지 마친다.
+    if crate::remote::is_remote_label(window.label()) {
+        return crate::remote::mirror::request_album(&window, input, timeout).await;
+    }
+    // 원격 대기가 끝나도 주 창은 서버의 늦은 확정 답을 받아 배치한다. 재전송은 하지 않는다.
+    let wait = if mirrored == Some(true) { timeout * 2 } else { timeout };
+    client::request_timed(Grade::Write, "producer_tile_album", input, wait).await.map_err(|e| {
+        if mirrored == Some(true) && matches!(e.code.as_str(), "timeout" | "closed" | "io") {
+            "[mirror-timeout]".into()
+        } else {
+            wire_message(e)
+        }
+    })
+}
+
+fn check_limits(protocol: Option<u32>, next: &Value) -> Result<(), String> {
+    if next.get("limits").is_some() && protocol.is_some_and(|p| p < ALBUM_LIMITS_PROTOCOL) {
+        return Err(with_reason(SERVER_OUTDATED, tr!(
+            ko: "이전 판의 세션 서버에서는 스웜 한도를 바꿀 수 없습니다",
+            en: "This older session server cannot change swarm limits"
+        )));
+    }
+    Ok(())
 }
 
 /// 사람의 앨범 권한 넓히기(원격 REAUTH). next는 바꿀 구성 전체다.
 #[tauri::command]
 pub async fn orchestration_album_widen(run_id: String, expect_rev: u32, next: Value, risk_confirmed: bool) -> Result<Value, String> {
+    check_limits(client::negotiated_protocol(), &next)?;
     call(Grade::Write, "orchestration_album_widen", json!({"runId": run_id, "expectRev": expect_rev, "next": next, "riskConfirmed": risk_confirmed})).await
 }
 
@@ -87,6 +111,7 @@ pub async fn orchestration_album_allow_remove(run_id: String, approval_id: Strin
 /// 넓힘 없는 앨범 권한 변경(원격 ALLOW). 넓힘 여부는 서버가 판정한다.
 #[tauri::command]
 pub async fn orchestration_album_set(run_id: String, expect_rev: u32, next: Value) -> Result<Value, String> {
+    check_limits(client::negotiated_protocol(), &next)?;
     call(Grade::Write, "orchestration_album_set", json!({"runId": run_id, "expectRev": expect_rev, "next": next})).await
 }
 
@@ -292,6 +317,14 @@ fn take_window_in<T>(subs: &mut Subs<T>, label: &str) -> Vec<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn limits_require_protocol_71() {
+        let next = json!({"limits": {}});
+        assert!(check_limits(Some(70), &json!({})).is_ok());
+        assert!(check_limits(Some(70), &next).unwrap_err().contains("[server-outdated]"));
+        assert!(check_limits(Some(71), &next).is_ok());
+    }
+
     #[test]
     fn producer_attachments_require_protocol_65() {
         let image = ["a.png".to_string()];

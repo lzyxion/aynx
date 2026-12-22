@@ -6,14 +6,14 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::album::{verify_widens, widens, RunInputs};
-use super::album_start::{member_shape, MemberInput};
+use super::album_start::{member_shape, AlbumLimits, MemberInput};
 use super::model::*;
 use super::store::{human_slot, reason, state_error, OrchError, Orchestration};
 use super::verify::{validate_input, verify_locked, VerifyInput};
 use crate::audit::{AuditAlbumMember, OrchestrationAudit};
 use crate::orchestration::config::{self as repo, AcceptRules, RoleKind};
 
-/// 부분 패치가 아니다(검증 · 모드 · 외부 MCP 만 칸 없음 = 그대로). 한도 · 서버 메타데이터는 이 몸에 들어올 수 없다.
+/// 부분 패치가 아니다(검증 · 모드 · 외부 MCP · 한도는 칸 없음 = 그대로). 서버 메타데이터는 이 몸에 들어올 수 없다.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AlbumNext {
@@ -34,6 +34,7 @@ pub(crate) struct AlbumNext {
     /// 칸 없음 = 지금 검증 그대로. 있으면 검증 설정 전체(명령이 비면 검증 없음) — 첫 검증이 선 뒤에 다르면 `verify-locked`.
     #[serde(default)]
     pub verify: Option<VerifyNext>,
+    pub limits: Option<AlbumLimits>,
 }
 
 /// [앨범 권한] 의 검증 칸. 해시 · 자동 실행은 받지 않는다(해시는 서버가 짓고 자동 실행은 앨범의 `verifyAuto`).
@@ -145,9 +146,9 @@ pub(crate) fn handle(op: &str, value: Value, o: &Orchestration) -> Result<Value,
 impl Orchestration {
     fn change_album(&self, id: &str, expect_rev: u32, mut next: AlbumNext, allow_widen: bool, confirmed: bool) -> Result<Value, OrchError> {
         let inputs = self.album_inputs(id);
-        let now = self.now();
         let (result, audit) = {
             let mut g = self.lock();
+            let now = self.now();
             let slot = human_slot(&mut g, id)?;
             let run = &mut slot.run;
             if !run.state.active() {
@@ -223,7 +224,16 @@ impl Orchestration {
             };
             let verify_changed = !same_verify(run.verify.as_ref(), verify.as_ref());
             let verify_widened = verify_changed && verify_widens(run.verify.as_ref(), verify.as_ref());
-            let widened = widens(old, &new) || verify_widened;
+            let (limits, limits_widened) = match next.limits {
+                Some(input) => {
+                    if !matches!(run.state, RunState::Running | RunState::Paused) || now >= run.execution_deadline_at {
+                        return Err(OrchError::new("run-stopped", "실행이 끝난 스웜의 한도는 바꿀 수 없습니다"));
+                    }
+                    input.apply(run.limits)?
+                }
+                None => (run.limits, false),
+            };
+            let widened = widens(old, &new) || verify_widened || limits_widened;
             if widened && !allow_widen {
                 return Err(OrchError::new("widens", "앨범 권한 넓히기 재확인이 필요합니다"));
             }
@@ -246,6 +256,22 @@ impl Orchestration {
                 old.risk_confirmed_at
             };
             let mut audit = change_audit(run.gen, &new, widened);
+            if limits != run.limits {
+                if limits.coordination_minutes != run.limits.coordination_minutes {
+                    let (coordination, execution) = limits.deadlines(run.created_at);
+                    if coordination <= now {
+                        return Err(OrchError::new("deadline-passed", "조율 시간은 이미 지난 시각으로 바꿀 수 없습니다"));
+                    }
+                    run.coordination_deadline_at = coordination;
+                    run.execution_deadline_at = execution;
+                    // 시간 차단만 해제한다. 재개와 조정자 깨움은 사람의 resume을 거친다.
+                    if run.pause_reason.as_deref() == Some("coordination-limit") {
+                        run.pause_reason = Some("human".into());
+                    }
+                }
+                run.limits = limits;
+                audit.limits = Some(super::store::audit_limits(&limits));
+            }
             if verify_changed {
                 // 글자는 싣지 않는다 — 길이 · 해시만(앨범 시작 감사와 같은 칸).
                 audit.command_len = Some(verify.as_ref().map_or(0, |v| v.command.chars().count() as u32));
@@ -260,6 +286,9 @@ impl Orchestration {
             (result, audit)
         };
         self.audit("album_changed", id, audit);
+        if next.limits.is_some() {
+            self.drain_pending_mentions(id);
+        }
         Ok(result)
     }
 

@@ -42,7 +42,7 @@
     cleanRefs: string[];
     cleanBranches: boolean;
     busy: boolean;
-    doCleanup: () => void;
+    doCleanup: (ev: MouseEvent) => void;
     oncancel: () => void;
     /** 여러 앨범을 차례로 정리할 때(설정 › 아티스트) 지금 앨범을 적는 줄 */
     album?: string | null;

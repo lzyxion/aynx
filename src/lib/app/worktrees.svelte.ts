@@ -37,14 +37,22 @@ export async function listProjectWorktrees(p: Project): Promise<WorktreeListing>
 
 /** 시계로 다시 읽지 않는다 — 앱은 워크트리를 소유하지 않는다(셸에서 만든 것은 다음 펼침 · 새로고침에 보인다). */
 const worktreeCache = $state<Record<string, WorktreeListing>>({});
-/** 늦게 온 옛 답이 새 목록을 덮지 않게 */
-const worktreeSeq: Record<string, number> = {};
-
 const lastReadAt: Record<string, number> = {};
-const reading = new Set<string>();
+// 겹친 읽기는 완료를 함께 기다린다. 최신 답만 목록을 바꾸고 삭제 표시를 풀 수 있다.
+const reading = new Map<string, { done: ReturnType<typeof readCompletion> }>();
+
+function readCompletion() {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 
 export function worktreeReadState(): { lastAt: Readonly<Record<string, number>>; inFlight: ReadonlySet<string> } {
-  return { lastAt: lastReadAt, inFlight: reading };
+  return { lastAt: lastReadAt, inFlight: new Set(reading.keys()) };
 }
 
 export function worktreesOf(id: string): WorktreeListing | undefined {
@@ -52,22 +60,27 @@ export function worktreesOf(id: string): WorktreeListing | undefined {
 }
 
 /** 이미 목록이 있으면 새 답이 올 때까지 그대로 둔다 — 새로고침마다 "읽는 중…" 으로 깜박이지 않게. */
-export async function loadWorktrees(p: Project): Promise<void> {
-  const seq = (worktreeSeq[p.id] ?? 0) + 1;
-  worktreeSeq[p.id] = seq;
+export function loadWorktrees(p: Project): Promise<void> {
+  const current = { done: reading.get(p.id)?.done ?? readCompletion() };
+  reading.set(p.id, current);
   lastReadAt[p.id] = Date.now();
-  reading.add(p.id);
   if (worktreeCache[p.id]?.state !== "ok") worktreeCache[p.id] = { state: "loading" };
-  let r: WorktreeListing;
-  try {
-    r = await listProjectWorktrees(p);
-  } finally {
-    // 더 늦게 시작한 읽기가 있으면 그것이 끝날 때 내린다
-    if (worktreeSeq[p.id] === seq) reading.delete(p.id);
+  void refresh();
+  return current.done.promise;
+
+  async function refresh(): Promise<void> {
+    try {
+      const r = await listProjectWorktrees(p);
+      if (reading.get(p.id) !== current) return;
+      worktreeCache[p.id] = r;
+      if (r.state === "ok") void loadWorktreeChanges(p, changePathsOf(r.list));
+      current.done.resolve();
+    } catch (e) {
+      if (reading.get(p.id) === current) current.done.reject(e);
+    } finally {
+      if (reading.get(p.id) === current) reading.delete(p.id);
+    }
   }
-  if (worktreeSeq[p.id] !== seq) return;
-  worktreeCache[p.id] = r;
-  if (r.state === "ok") void loadWorktreeChanges(p, changePathsOf(r.list));
 }
 
 export function reloadWorktreesAfterCreate(projectId: string): void {

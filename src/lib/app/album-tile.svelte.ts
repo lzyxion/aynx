@@ -3,16 +3,21 @@
 // 여기서는 `chat_tile_close` 를 다시 보내지 않고 잎 · 구독만 걷는다(`chatTileClosedByServer`). 실패면 타일 · 글은 그대로다.
 import { tick } from "svelte";
 import { artistList, artistsSeed } from "$lib/orchestration/api";
-import { producerTileAlbum, type TileAlbumResult } from "$lib/orchestration/producer-api";
+import { producerTileAlbum, type TileAlbumInput, type TileAlbumResult } from "$lib/orchestration/producer-api";
 import { parseAlbumSlash, seedNames, tileAlbumFailure } from "$lib/orchestration/album-slash";
 import { modeWord } from "$lib/orchestration/in-tile";
-import { listAiClis, newChatTilePane, newProducerPane, newRunPane, listPanes, type ChatTileSpec, type PaneSpec } from "$lib/session";
+import { leafOf, listAiClis, newChatTilePane, newProducerPane, newRunPane, newTab, listPanes, type ChatTileSpec, type PaneSpec } from "$lib/session";
 import { t } from "$lib/i18n/i18n.svelte.js";
-import { isRemote } from "$lib/ipc";
+import { invoke, isRemote } from "$lib/ipc";
+import { veilVisible } from "./veil.svelte.js";
 import { showNotice } from "./notice";
 import { chatTileClosedByServer, closeChatTileEntry } from "./chat-tile-live.svelte.js";
 import { fillProducer, rememberAlbumFirst } from "./producer-chat.svelte.js";
-import { activeTab, findPaneAnywhere, focusedPane, focusTile, openInNewTab, openPaneBeside, replaceTile, residentWindowTabs, tabOfPane } from "./tabs.svelte.js";
+import {
+  activeTab, addTabBehind, aimLayoutPane, findPaneAnywhere, focusedPane, focusTile,
+  openInNewTab, openPaneBeside, replaceTile, residentWindowTabs, tabOfPane,
+} from "./tabs.svelte.js";
+import { currentWorkspaceId } from "./workspaces.svelte.js";
 import { applyTileSwitch } from "./tile-switch.svelte.js";
 import { SWITCH_REFUSAL_KEYS } from "$lib/chat-tile/switch";
 import { ALBUM_SLASH, fillComposerWhenReady } from "./album-start.svelte.js";
@@ -42,6 +47,7 @@ export function albumStarting(chat: string): boolean {
 }
 
 export interface AlbumTileSource {
+  host?: ChatTileSpec["host"] | null;
   paneId: string;
   chat: string;
   cli: string;
@@ -49,17 +55,20 @@ export interface AlbumTileSource {
   effort: string;
 }
 
-/** 조정자가 된 타일 · 진행 칸 · 토스트. 원격 창은 이 길을 쓰지 않는다(입력 칸이 `/swarm` 을 보이지 않는다) */
-function placeAlbum(src: AlbumTileSource, res: TileAlbumResult, goal: string, clientId: string): void {
+/** 원격 요청도 메인 PC에서만 배치한다. 기다리다 출발 탭이 닫히면 시작할 때의 워크스페이스에 연다. */
+function placeAlbum(
+  src: AlbumTileSource, res: TileAlbumResult, goal: string, clientId: string,
+  { workspaceId, mirrored }: { workspaceId: string | undefined; mirrored: boolean },
+): void {
   const cli = producerCliOf(src.cli);
   const target = { chat: res.chat, cli, model: src.model, effort: src.effort, studio: res.repo, conv: null, adoptRun: res.runId } as const;
   rememberAlbumFirst({ ...target }, clientId, goal, res.sent);
-  if (!res.sent) {
-    fillProducer(res.chat, goal);
-    showNotice(t("orch.new.notSent"));
-  }
-  const tab = tabOfPane(src.paneId);
-  const old = findPaneAnywhere(src.paneId);
+  let tab = tabOfPane(src.paneId);
+  const active = mirrored ? activeTab() : null;
+  // replaceTile은 새 잎을 선택한다. 메인 PC에서 쓰던 옆 타일이 있다면 선택을 유지한다.
+  const focused = active && active.id === tab?.id ? focusedPane() : null;
+  const current = findPaneAnywhere(src.paneId);
+  const old = current?.chat?.chatId === src.chat ? current : null;
   const permMode = old?.kind === "chat" ? old.chat?.permMode : undefined;
   // 출발 대화 — 서버 스냅숏(`forkFrom`)이 오면 잎이 다시 맞춘다(`ProducerLeaf`)
   const fromConv = old?.kind === "chat" ? old.chat?.conv : undefined;
@@ -68,15 +77,45 @@ function placeAlbum(src: AlbumTileSource, res: TileAlbumResult, goal: string, cl
   const leaf = newProducerPane({ chatId: res.chat, cli, model: src.model, effort: src.effort, studio: res.repo, opened: true, runId: res.runId,
     ...(permMode ? { permMode } : {}), ...(fromConv ? { forkFrom: { agent: cli, conv: fromConv } } : {}), ...(earlier.length > 0 ? { history: earlier } : {}),
     ...(albums.length > 0 ? { albums: [...albums] } : {}) });
+  const freshKey = leaf.tileKey;
   if (old?.tileKey) leaf.tileKey = old.tileKey;
-  if (!tab || !replaceTile(tab.id, src.paneId, leaf, undefined, { keepZoom: true, sameTile: true })) {
-    showNotice(t("orch.inTile.placeFailed"));
-    return;
+  if (!tab || !old || !replaceTile(tab.id, src.paneId, leaf, undefined, { keepZoom: true, sameTile: true })) {
+    // 서버가 시작하는 사이 출발 자리가 사라졌어도 새 대화를 덮거나 조정자를 잃지 않는다.
+    leaf.tileKey = freshKey;
+    const workspace = tab?.workspaceId ?? workspaceId;
+    // 같은 워크스페이스에서 openInNewTab은 새 탭을 선택한다. 원격 요청이면 뒤에만 추가한다.
+    tab = null;
+    if (!mirrored || (workspace && workspace !== currentWorkspaceId())) {
+      openInNewTab(leaf, undefined, undefined, undefined, workspace);
+      tab = tabOfPane(leaf.id);
+    }
+    if (mirrored && !tab) {
+      // 기다리다 워크스페이스까지 삭제된 경우도 현재 탭을 가리지 않는다.
+      addTabBehind({ ...newTab(), root: leafOf(leaf) }, null);
+      tab = tabOfPane(leaf.id);
+    }
+    if (!tab) {
+      showNotice(t("orch.inTile.placeFailed"));
+      return;
+    }
   }
-  // 오른쪽 진행 칸 — 포커스는 조정자에 둔다. 갈아 끼우기는 배치를 움직이지 않으므로 조정자의 폭은 이 배치 애니메이션 하나로 준다
+  // 진행 칸은 활성화하지 않는다. aimLayoutPane도 현재 워크스페이스의 다른 탭을 선택하므로 그 경우는 건너뛴다.
   openPaneBeside(tab.id, leaf.id, newRunPane(res.runId), "row", false);
-  focusTile(tab.id, leaf.id);
-  if (res.fullNotCarried) showNotice(t("orch.inTile.fullNotCarried", { mode: modeWord(cli, res.mode) }));
+  if (!mirrored) focusTile(tab.id, leaf.id);
+  else if (tab.workspaceId !== currentWorkspaceId() || active?.id === tab.id) {
+    aimLayoutPane(tab, focused && focused.id !== src.paneId ? focused.id : leaf.id);
+  }
+}
+
+/** 재확인 거절에는 이유 코드가 없다. 모달의 취소와 polyfill.js의 429 문구 전체가 맞을 때만 허용한다. */
+function reauthNotice(error: unknown): string | null {
+  if (typeof error !== "string") return null;
+  const cancelled = t("app.remoteReauth.cancelled");
+  if (error === cancelled) return cancelled;
+  const seconds = error.match(/\d+/)?.[0];
+  if (!seconds) return null;
+  const limited = t("orch.inTile.fail.reauthLimited", { s: seconds });
+  return error === limited ? limited : null;
 }
 
 /**
@@ -84,10 +123,11 @@ function placeAlbum(src: AlbumTileSource, res: TileAlbumResult, goal: string, cl
  * 워커가 0명이면 먼저 기본 둘을 화면 언어 이름으로 만든다.
  */
 export async function albumFromChatTile(src: AlbumTileSource, text: string): Promise<string | null> {
-  if (isRemote) return t("orch.inTile.fail.remote-not-supported");
+  if (src.host) return t("orch.inTile.fail.remote-not-supported");
   if (starting.has(src.chat)) return null;
   starting.add(src.chat);
   try {
+    const workspaceId = isRemote ? undefined : tabOfPane(src.paneId)?.workspaceId;
     let artists = await artistList().catch(() => null);
     if (artists !== null && artists.length === 0) {
       try {
@@ -95,7 +135,9 @@ export async function albumFromChatTile(src: AlbumTileSource, text: string): Pro
       } catch (e) {
         if (!String(e).includes("[already-has-artists]")) {
           const f = tileAlbumFailure(e);
-          return t(f.key, { name: f.detail });
+          if (f.code === "server-outdated") return t("orch.producer.err.outdated");
+          if (isRemote && f.key === "orch.inTile.fail.unknown") return t("orch.inTile.fail.remote");
+          return t(f.key, { name: f.detail, detail: f.detail });
         }
         artists = await artistList().catch(() => []);
       }
@@ -108,14 +150,64 @@ export async function albumFromChatTile(src: AlbumTileSource, text: string): Pro
       res = await producerTileAlbum({ tile: src.chat, clientId, text: goal, mentions });
     } catch (e) {
       const f = tileAlbumFailure(e);
+      if (f.code === "server-outdated") return t("orch.producer.err.outdated");
+      if (isRemote) {
+        switch (f.code) {
+          case null: return reauthNotice(e) ?? t("orch.inTile.fail.remote");
+          case "album-failed": return t("orch.inTile.fail.start");
+          case "conversation-folder-missing": return t("pane.chatTile.err.folderMissing");
+          case "conversation-not-found": return t("pane.chatTile.err.convNotFound");
+          case "bad-args": return t("orch.reason.invalid-argument");
+          case "mirror-locked": return t("orch.inTile.fail.locked");
+          case "mirror-no-home": return t("orch.inTile.fail.home");
+          case "mirror-missing": return t("app.mirror.refuse.missing");
+          case "mirror-timeout": return t("orch.inTile.fail.timeout");
+          case "mirror-rate": return t("app.mirror.refuse.rate");
+          case "mirror-busy": return t("app.mirror.refuse.busy");
+        }
+        if (f.key === "orch.inTile.fail.unknown") return t("orch.inTile.fail.remote");
+      }
       return t(f.key, { name: f.detail, detail: f.detail });
     }
     pendingIds.delete(src.chat);
-    chatTileClosedByServer(src.chat);
-    placeAlbum(src, res, goal, clientId);
+    if (!isRemote) {
+      chatTileClosedByServer(src.chat);
+      placeAlbum(src, res, goal, clientId, { workspaceId, mirrored: false });
+    }
+    // 입력 칸 채우기는 DOM 포커스도 옮긴다. 목표는 보낸 창에서만 복구한다.
+    if (!res.sent) {
+      fillProducer(res.chat, goal);
+      showNotice(t("orch.new.notSent"));
+    }
+    if (res.fullNotCarried) showNotice(t("orch.inTile.fullNotCarried", { mode: modeWord(producerCliOf(src.cli), res.mode) }));
     return null;
   } finally {
     starting.delete(src.chat);
+  }
+}
+
+/** REAUTH를 마친 GUI 전용 요청. 원격 창의 언어를 포함한 원래 입력을 그대로 넘긴다. */
+export async function startMirroredAlbum(input: TileAlbumInput): Promise<TileAlbumResult> {
+  if (isRemote) throw new Error("[mirror-no-home]");
+  if (veilVisible()) throw new Error("[mirror-locked]");
+  const pane = residentWindowTabs().flatMap((tab) => listPanes(tab.root))
+    .find((p) => p.kind === "chat" && p.chat?.chatId === input.tile);
+  const chat = pane?.chat;
+  if (!pane || !chat) throw new Error("[mirror-missing]");
+  if (chat.host) throw new Error("[remote-not-supported]");
+  if (starting.has(input.tile)) throw new Error("[tile-busy]");
+  starting.add(input.tile);
+  try {
+    const src = { paneId: pane.id, chat: chat.chatId, cli: chat.cli, model: chat.model, effort: chat.effort };
+    const workspaceId = tabOfPane(pane.id)?.workspaceId;
+    const result = await invoke<TileAlbumResult>("producer_tile_album", { input, mirrored: true });
+    chatTileClosedByServer(input.tile);
+    placeAlbum(src, result, input.text, input.clientId, { workspaceId, mirrored: true });
+    // 원격 창은 이미 시간 초과로 기다림을 끝냈을 수 있다. 주 창에는 포커스를 옮기지 않고 알림만 띄운다.
+    if (!result.sent) showNotice(t("orch.new.notSent"));
+    return result;
+  } finally {
+    starting.delete(input.tile);
   }
 }
 
@@ -146,13 +238,9 @@ export async function handAlbum(pane: PaneSpec): Promise<void> {
 
 /**
  * 명령 팔레트 [스웜 시작 (/swarm)] — 포커스된 로컬 채팅 타일에 `/swarm ` 을 채워 워커 칩 바를 연다.
- * 로컬 Claude · Codex AI 터미널 타일이면 채팅으로 전환해 채우고, 채팅 타일이 없으면 새 로컬 채팅 타일을 열어 채운다.
+ * 원격 창은 현재 탭의 기존 채팅만 쓴다. 메인 PC 창은 AI 터미널 전환과 새 채팅 열기도 한다.
  */
 export async function startSwarmFromPalette(): Promise<void> {
-  if (isRemote) {
-    showNotice(t("orch.inTile.fail.remote-not-supported"));
-    return;
-  }
   const focused = focusedPane();
   if (focused?.kind === "chat" && !focused.chat?.host) {
     await fillComposerWhenReady(focused.id, ALBUM_SLASH);
@@ -169,6 +257,7 @@ export async function startSwarmFromPalette(): Promise<void> {
     await fillComposerWhenReady(siblingChat.id, ALBUM_SLASH);
     return;
   }
+  if (isRemote) return;
   const clis = await listAiClis().catch(() => []);
   const pick = (["claude", "codex", "agy"] as const).find((id) => clis.some((c) => c.id === id && c.installed)) ?? "claude";
   const folder = tab?.projectFolder?.trim() || null;
@@ -213,6 +302,7 @@ export type AfterAlbum = "done" | "busy" | "gone" | "failed";
  * 대화 id 를 모르면(첫 턴 전에 끝남) 같은 CLI 새 대화로 연다.
  */
 export async function continueAsChat(paneId: string): Promise<AfterAlbum> {
+  if (isRemote) return "gone";
   const pane = findPaneAnywhere(paneId);
   const tab = tabOfPane(paneId);
   const p = pane?.producer;

@@ -58,7 +58,7 @@
             type="checkbox"
             data-worktree-remove-branch
             checked={branchDeleteToggleable(d.option) && d.deleteBranch}
-            disabled={d.option.kind === "predates" || d.busy}
+            disabled={d.option.kind === "predates"}
             onchange={(e) => setRemoveDeleteBranch(e.currentTarget.checked)}
           />
           <span>{t("app.projects.worktrees.remove.deleteBranch", { branch: d.option.branch })}</span>
@@ -80,7 +80,6 @@
             type="checkbox"
             data-worktree-remove-tabs
             checked={d.closeTabs}
-            disabled={d.busy}
             onchange={(e) => setRemoveCloseTabs(e.currentTarget.checked)}
           />
           <span>{t("app.projects.worktrees.remove.closeTabs", { count: tabs.close.length })}</span>
@@ -94,7 +93,7 @@
       {/if}
 
       <div class="actions">
-        <button type="button" class="ghost btn btn-secondary" disabled={d.busy} onclick={() => cancelRemoveWorktree()}
+        <button type="button" class="ghost btn btn-secondary" onclick={() => cancelRemoveWorktree()}
           >{t("app.projects.worktrees.remove.cancel")}</button
         >
         <button
@@ -102,7 +101,6 @@
           class="danger btn"
           data-worktree-remove-submit
           bind:this={submitEl}
-          disabled={d.busy}
           onclick={() => void submitRemoveWorktree()}>{t("app.projects.worktrees.remove.submit")}</button
         >
       </div>

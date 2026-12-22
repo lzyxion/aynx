@@ -79,7 +79,7 @@ pub(crate) fn effort_known(cli: RoleCli, s: &str) -> bool {
 pub(crate) const LIMIT_TABLE: [(&str, u32, u32); 5] = [
     ("max_concurrent_workers", DEFAULT_MAX_CONCURRENT_WORKERS, MAX_CONCURRENT_WORKERS_CAP),
     ("max_total_workers", DEFAULT_MAX_TOTAL_WORKERS, MAX_TOTAL_WORKERS_CAP),
-    ("coordination_minutes", 120, 120),
+    ("coordination_minutes", 120, 480),
     ("turn_minutes", DEFAULT_TURN_MINUTES, 240),
     ("max_reviews", DEFAULT_MAX_REVIEWS, MAX_REVIEWS_CAP),
 ];

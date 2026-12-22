@@ -669,7 +669,8 @@ impl Orchestration {
             writable(&slot.run)?;
             let max = slot.run.limits.max_tasks as usize;
             if slot.run.tasks.len() >= max {
-                return Err(OrchError::new(reason::TOO_MANY_TASKS, format!("this run holds at most {max} tasks")));
+                self.raise(slot, "limit", None, Some("maxTasks"));
+                return Err(OrchError::new(reason::TOO_MANY_TASKS, format!("maxTasks ({max}) reached — fixed for this run")));
             }
             check_dependencies(&slot.run, &id, &depends_on)?;
             let task = Task {

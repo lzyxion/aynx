@@ -101,7 +101,7 @@ fn reserve_resume(
     if !deliveries_left(slot) {
         return Err(OrchError::new(
             reason::TURN_LIMIT,
-            format!("this run may start at most {} follow-up turns — they are used up", slot.run.limits.max_deliveries),
+            format!("maxDeliveries ({} follow-up turns) reached — fixed for this run", slot.run.limits.max_deliveries),
         ));
     }
     let n = a.turn_no() + 1;
@@ -289,7 +289,11 @@ impl Orchestration {
                 return Err(OrchError::new(reason::SPAWN_UNAVAILABLE, "this server cannot start worker turns"));
             }
             let instruction = Resume::Prompt { request_id: &request_id, text: &text };
-            let (job, detail) = reserve_resume(slot, &lookup, &attempt_id, instruction, now)?;
+            let (job, detail) = reserve_resume(slot, &lookup, &attempt_id, instruction, now).inspect_err(|e| {
+                if e.code == reason::TURN_LIMIT {
+                    self.raise(slot, "limit", None, Some("maxDeliveries"));
+                }
+            })?;
             let n = job.turn.n;
             reserve_request(slot, &request_id, "send_prompt", &super::store::request_sha(args));
             bind_resume(&mut g, &job, detail.gen);

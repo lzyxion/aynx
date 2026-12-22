@@ -583,13 +583,36 @@ impl Rate {
     }
 }
 
-/// 거절 머리(`[mirror-…]`)가 아니면 `invalid` 로 감싸고 길이를 자른다(원격 안내에 그대로 실린다).
+/// 주 창의 예외 본문(경로 등)은 원격에 싣지 않는다. 원격 창이 이유 코드로 번역한다.
 pub(crate) fn respond_error(e: &str) -> String {
-    let e: String = e.chars().take(300).collect();
-    if e.starts_with("[mirror-") {
-        e
-    } else {
-        format!("[mirror-invalid] {e}")
+    let code = e.strip_prefix("[mirror-").and_then(|s| s.split_once(']')).map(|(code, _)| code);
+    match code {
+        Some(code) if !code.is_empty() && code.len() <= 40 && code.bytes().all(|c| c.is_ascii_lowercase() || c == b'-') => format!("[mirror-{code}]"),
+        _ => "[mirror-invalid]".into(),
+    }
+}
+
+/// 스웜은 배치 거절 외에 타일 시작 사유도 쓴다. 인자는 요청자가 보낸 멘션 이름만 되돌려 준다.
+fn album_error(e: &str, mentions: &Value) -> String {
+    let Some((code, detail)) = e.strip_prefix('[').and_then(|s| s.split_once(']')) else {
+        return "[album-failed]".into();
+    };
+    match code {
+        "mirror-locked" | "mirror-no-home" | "mirror-missing" | "mirror-invalid" | "mirror-timeout"
+        | "remote-not-supported" | "cli-not-supported" | "tile-busy" | "tile-moving" | "plan-mode" | "read-only-mode"
+        | "no-usable-artist" | "no-cli-installed" | "not-a-repo" | "conversation-in-use" | "unavailable" | "too-many-runs"
+        | "conversation-folder-missing" | "conversation-not-found" | "bad-args"
+        | "agy-agent-not-applied" | "agy-producer-unsupported" | "agy-untested-version" | "agy-fork-unsupported" | "branch-pending" => format!("[{code}]"),
+        "session-gone" => "[mirror-missing]".into(),
+        "unknown-artist" | "ambiguous-artist" => {
+            let name = detail.trim();
+            if name.chars().count() <= 64 && !name.chars().any(char::is_control) && mentions.as_array().is_some_and(|a| a.iter().any(|m| m == name)) {
+                format!("[{code}] {name}")
+            } else {
+                "[album-failed]".into()
+            }
+        }
+        _ => "[album-failed]".into(),
     }
 }
 
@@ -598,7 +621,7 @@ pub(crate) fn device_id_of(label: &str) -> Option<&str> {
     rest.rsplit_once('-').map(|(id, _)| id).filter(|id| !id.is_empty())
 }
 
-type Waiters = HashMap<u64, oneshot::Sender<Option<String>>>;
+type Waiters = HashMap<u64, oneshot::Sender<(Option<String>, Option<Value>)>>;
 
 static INBOX: Mutex<Option<Channel<Value>>> = Mutex::new(None);
 static PENDING: LazyLock<Mutex<Waiters>> = LazyLock::new(Default::default);
@@ -624,7 +647,29 @@ pub async fn mirror_request(app: AppHandle, window: tauri::Window, request: Valu
     let label = window.label().to_string();
     let bytes = serde_json::to_vec(&request).map(|v| v.len()).unwrap_or(usize::MAX);
     let req = parse_request(&label, &request, bytes)?;
-    if !RATE.lock().unwrap_or_else(|e| e.into_inner()).admit(&label, Instant::now()) {
+    let timeout = if matches!(req, LayoutRequest::SwitchTile { .. }) { SWITCH_REQUEST_TIMEOUT } else { REQUEST_TIMEOUT };
+    let strict = matches!(req, LayoutRequest::ReplaceChat { .. } | LayoutRequest::SwitchTile { .. });
+    let body = serde_json::json!({
+        "device": device_name(&app, &label),
+        "request": serde_json::to_value(&req).map_err(|e| format!("[mirror-invalid] {e}"))?,
+    });
+    let (error, _) = ask_home(&app, &label, body, timeout, strict).await?;
+    error.map_or(Ok(()), |e| Err(respond_error(&e)))
+}
+
+/// 일반 mirror_request(ALLOW)의 request 안에서는 이 봉투를 만들 수 없다.
+pub(crate) async fn request_album(window: &tauri::Window, input: Value, timeout: Duration) -> Result<Value, String> {
+    let mentions = input["mentions"].clone();
+    let body = serde_json::json!({ "album": input });
+    let (error, result) = ask_home(window.app_handle(), window.label(), body, timeout + REQUEST_TIMEOUT, true).await?;
+    if let Some(e) = error {
+        return Err(album_error(&e, &mentions));
+    }
+    result.ok_or_else(|| "[mirror-invalid] missing album result".into())
+}
+
+async fn ask_home(app: &AppHandle, label: &str, mut body: Value, timeout: Duration, strict: bool) -> Result<(Option<String>, Option<Value>), String> {
+    if !RATE.lock().unwrap_or_else(|e| e.into_inner()).admit(label, Instant::now()) {
         return Err("[mirror-rate] too many layout requests".into());
     }
     if app.get_webview_window(PUBLISHER).is_none() {
@@ -633,11 +678,6 @@ pub async fn mirror_request(app: AppHandle, window: tauri::Window, request: Valu
     let Some(channel) = inbox().clone() else {
         return Err("[mirror-no-home] the home main window is not listening".into());
     };
-    let body = serde_json::json!({
-        "id": 0,
-        "device": device_name(&app, &label),
-        "request": serde_json::to_value(&req).map_err(|e| format!("[mirror-invalid] {e}"))?,
-    });
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed) + 1;
     let (tx, rx) = oneshot::channel();
     {
@@ -647,17 +687,14 @@ pub async fn mirror_request(app: AppHandle, window: tauri::Window, request: Valu
         }
         p.insert(id, tx);
     }
-    let mut body = body;
     body["id"] = Value::from(id);
     if channel.send(body).is_err() {
         pending().remove(&id);
         return Err("[mirror-no-home] the home main window is not listening".into());
     }
-    let timeout = if matches!(req, LayoutRequest::SwitchTile { .. }) { SWITCH_REQUEST_TIMEOUT } else { REQUEST_TIMEOUT };
     match tokio::time::timeout(timeout, rx).await {
-        Ok(Ok(None)) => Ok(()),
-        Ok(Ok(Some(e))) => Err(e),
-        Ok(Err(_)) if matches!(req, LayoutRequest::ReplaceChat { .. } | LayoutRequest::SwitchTile { .. }) => {
+        Ok(Ok(reply)) => Ok(reply),
+        Ok(Err(_)) if strict => {
             Err("[mirror-timeout] the home main window went away before answering".into())
         }
         Ok(Err(_)) => Err("[mirror-no-home] the home main window went away".into()),
@@ -680,12 +717,12 @@ pub async fn mirror_request_inbox(window: tauri::Window, channel: Channel<Value>
 
 /// 메인 PC 전용 — `error` 가 없으면 적용됨. 모르는 id(이미 시간 초과)는 조용히 버린다.
 #[tauri::command]
-pub async fn mirror_respond(window: tauri::Window, id: u64, error: Option<String>) -> Result<(), String> {
+pub async fn mirror_respond(window: tauri::Window, id: u64, error: Option<String>, album: Option<Value>) -> Result<(), String> {
     if window.label() != PUBLISHER {
         return Err(format!("[mirror-publisher] only the home main window answers layout requests (got {})", window.label()));
     }
     if let Some(tx) = pending().remove(&id) {
-        let _ = tx.send(error.as_deref().map(respond_error));
+        let _ = tx.send((error, album));
     }
     Ok(())
 }
@@ -719,6 +756,12 @@ mod tests {
     fn parse(v: Value) -> Result<LayoutRequest, String> {
         let n = serde_json::to_vec(&v).unwrap().len();
         parse_request(R, &v, n)
+    }
+
+    #[test]
+    fn ordinary_layout_requests_cannot_start_an_album() {
+        assert!(parse(json!({ "op": "album", "tile": "k:a" })).is_err());
+        assert!(parse(json!({ "op": "newTab", "album": { "tile": "k:a" } })).is_err());
     }
 
     /// 프런트 `LAYOUT_OPS` 를 소스로 읽어 두 목록이 짝인지 본다.
@@ -1059,10 +1102,26 @@ mod tests {
     fn answers_and_labels() {
         assert_eq!(respond_error("[mirror-unsaved]"), "[mirror-unsaved]");
         assert_eq!(respond_error("[mirror-switch-close-failed]"), "[mirror-switch-close-failed]");
-        assert_eq!(respond_error("boom"), "[mirror-invalid] boom");
-        assert_eq!(respond_error(&"[mirror-x]".repeat(100)).chars().count(), 300);
+        assert_eq!(respond_error("boom"), "[mirror-invalid]");
+        assert_eq!(respond_error("[mirror-unsaved] /private/file"), "[mirror-unsaved]");
+        assert_eq!(respond_error("[mirror-missing /private/file]"), "[mirror-invalid]");
         assert_eq!(device_id_of("remote-ab12cd-7"), Some("ab12cd"));
         assert_eq!(device_id_of("main"), None);
         assert_eq!(device_id_of("remote--7"), None);
+    }
+
+    #[test]
+    fn album_refusals_only_echo_known_reasons_and_requested_names() {
+        let mentions = json!(["구현"]);
+        for code in [
+            "mirror-locked", "mirror-timeout", "plan-mode", "not-a-repo", "tile-busy",
+            "conversation-folder-missing", "conversation-not-found", "bad-args",
+        ] {
+            assert_eq!(album_error(&format!("[{code}] /private/file"), &mentions), format!("[{code}]"));
+        }
+        assert_eq!(album_error("[unknown-artist] 구현", &mentions), "[unknown-artist] 구현");
+        for e in ["private", "[other] private", "[unknown-artist] private", "[ambiguous-artist] 구현\nprivate"] {
+            assert_eq!(album_error(e, &mentions), "[album-failed]");
+        }
     }
 }

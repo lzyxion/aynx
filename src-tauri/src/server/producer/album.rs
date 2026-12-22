@@ -140,7 +140,8 @@ pub(super) fn worktree_dir(repo: &str) -> Result<String, WireError> {
 }
 
 /// 대화 색인의 시작 cwd → git toplevel → 주 저장소 신원.
-pub(super) fn fork_repo(cli: Cli, conv: &str) -> Result<String, WireError> {
+/// Codex 조정자의 임시 폴더면 재개와 같이 Run 저장소를 우선하고, 장부에 없으면 서버 타일 폴더를 검증한다.
+pub(super) fn fork_repo(cli: Cli, conv: &str, tile_cwd: &str) -> Result<String, WireError> {
     use crate::agent_sessions::{recorded_cwd_in, target, CwdMiss};
     let t = target(match cli {
         Cli::Claude => "claude",
@@ -148,11 +149,18 @@ pub(super) fn fork_repo(cli: Cli, conv: &str) -> Result<String, WireError> {
         Cli::Agy => "agy",
     })
     .map_err(|_| fail("bad-args", "CLI가 올바르지 않습니다"))?;
-    let cwd = recorded_cwd_in(t, &conv_roots(t), conv).map_err(|e| match e {
-        CwdMiss::BadId => fail("bad-conversation", "대화 id가 올바르지 않습니다"),
-        CwdMiss::NotFound => fail("conversation-not-found", "대화가 없습니다"),
-        CwdMiss::NoFolder(_) => fail("conversation-folder-missing", "대화의 폴더가 없습니다"),
-    })?;
+    let (mut cwd, missing) = match recorded_cwd_in(t, &conv_roots(t), conv) {
+        Ok(cwd) => (cwd, false),
+        Err(CwdMiss::NoFolder(cwd)) => (cwd, true),
+        Err(CwdMiss::BadId) => return Err(fail("bad-conversation", "대화 id가 올바르지 않습니다")),
+        Err(CwdMiss::NotFound) => return Err(fail("conversation-not-found", "대화가 없습니다")),
+    };
+    // 정리 전에도 빈 임시 폴더는 저장소가 아니다. 보관 등으로 Run 이 없으면 예약한 타일의 폴더를 다시 검사한다.
+    if let Some(chat) = codex_producer(cli, &cwd) {
+        cwd = producer_repo(&chat).unwrap_or_else(|| tile_cwd.to_string());
+    } else if missing {
+        return Err(fail("conversation-folder-missing", "대화의 폴더가 없습니다"));
+    }
     repository(&cwd).map_err(|e| fail(e.code, e.message))
 }
 

@@ -126,15 +126,6 @@ fn agy_dirs(h: &H) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// 표에서 떠난 프로듀서의 P 는 마지막 손잡이가 떨어질 때 지워진다.
-fn wait_gone(p: &Path) {
-    let until = Instant::now() + Duration::from_secs(10);
-    while p.exists() {
-        assert!(Instant::now() < until, "{} 가 남았다", p.display());
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 fn wait_status(pc: &str, want: crate::server::chat_proc::Status) {
     let c = find(pc).unwrap();
     let until = Instant::now() + Duration::from_secs(10);
@@ -293,6 +284,26 @@ fn tile_album_agy_album_end_clears_folder() {
     wait_gone(&dir);
     assert!(find(&pc).is_ok(), "채팅은 표에 남는다(앨범 뒤 채팅이 대화 id 를 읽는다)");
     super::super::super::close(&pc, super::super::super::EndWhy::Closed);
+
+    // 앨범 뒤 채팅은 지워진 P 의 대화를 저장소로 갈라 온다. 첫 말 전 바로 다음 /swarm.
+    let root = h.root.join("agy");
+    let logs = root.join("brain").join(AGY_FORK_ID).join(".system_generated/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("transcript_full.jsonl"), "{}\n").unwrap();
+    let back = tid(45);
+    tile_open(json!({"chat": back, "cli": "agy", "model": "", "window": "main",
+        "mode": {"kind": "fork", "from": AGY_FORK_ID, "cwd": h.repo}})).unwrap();
+    let stdin = agy_fake(&h, "next");
+    let next = ok("producer_tile_album", json!({"tile": back, "clientId": "e2", "text": "다음 목표"}));
+    assert!(same(next["repo"].as_str().unwrap(), &h.repo));
+    let pc = next["chat"].as_str().unwrap();
+    wait_ev(pc, |e| e["t"] == "turnEnded");
+    let fork = stdin_lines(&stdin).into_iter().find(|l| l["method"] == "session/fork").unwrap();
+    assert_eq!(fork["params"]["sessionId"], AGY_FORK_ID);
+    let next_dir = h.root.join(".run").join(format!("{pc}.agy"));
+    assert!(same(fork["params"]["cwd"].as_str().unwrap(), &next_dir));
+    h.o.stop(next["runId"].as_str().unwrap()).unwrap();
+    wait_gone(&next_dir);
 }
 
 /// 앨범이 끝날 때 프로세스가 이미 스스로 끝나 있었어도(`exited` — 앱이 닫지 않음) P 를 지운다 — 실기 5 에서 `agy-2.log` 가 남았다.

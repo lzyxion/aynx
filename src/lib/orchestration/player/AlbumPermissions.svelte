@@ -5,7 +5,7 @@
   import { invoke, isRemote } from "$lib/ipc";
   import { removeAlbumAllow, runDetail } from "../api";
   import type { RunDetail } from "../model/types";
-  import { ALBUM_LIMITS } from "../album-config";
+  import { ALBUM_LIMITS, albumLimits, limitChanges, limitUsage } from "../album-config";
   import { createArtistLoader } from "../artist-loader.svelte.js";
   import { albumChangeBody, albumPermissionFailureKey, albumPermissionRisk, albumPermissions, albumPermissionsValid, albumWidens, verifyChanged, verifyNext, verifyNextValid, verifyWidens } from "../album-permissions";
   import { VERIFY_COMMAND_MAX, VERIFY_TIMEOUT_MAX } from "../model/integration";
@@ -15,10 +15,14 @@
   import AutoMergeField from "./AutoMergeField.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
 
-  let { detail, oncancel, onapplied }: { detail: RunDetail; oncancel: () => void; onapplied: () => void } = $props();
+  let { detail, now, oncancel, onapplied }: { detail: RunDetail; now: number; oncancel: () => void; onapplied: () => void } = $props();
   // 열 때의 rev를 고정한다. 방송 갱신이 미저장 편집을 덮지 않는다.
   let base = $state(untrack(() => structuredClone($state.snapshot(detail))));
   let draft = $state(untrack(() => albumPermissions(base.album!)));
+  let limits = $state(untrack(() => albumLimits(base.limits)));
+  const edits = $derived(limitChanges(base.limits, limits));
+  const usage = $derived(limitUsage(detail, now, t));
+  const elapsed = $derived(limits.coordinationMinutes !== base.limits.coordinationMinutes && base.createdAt + limits.coordinationMinutes * 60_000 <= now);
   // 검증 칸은 권한 칸과 따로 — 바꿨을 때만 몸에 싣는다. 첫 검증이 서면 잠긴다(방송 갱신이든 열 때의 값이든 — 서버가 `verify-locked` 로 다시 판정).
   let verifyDraft = $state(untrack(() => verifyNext(base.verify)));
   let confirmed = $state(false);
@@ -36,10 +40,10 @@
   const verifyDirty = $derived(!verifyLocked && verifyChanged(base.verify, verifyDraft));
   const verifyWidened = $derived(verifyDirty && verifyWidens(base.verify, verifyDraft));
   const hasVerify = $derived(verifyDirty ? verifyDraft.command.trim() !== "" : !!base.verify?.command);
-  const widened = $derived(forceWiden || albumWidens(base.album!, draft) || verifyWidened);
+  const widened = $derived(forceWiden || edits.wider || albumWidens(base.album!, draft) || verifyWidened);
   const risk = $derived(forceRisk || albumPermissionRisk(base.album!, draft) || verifyWidened);
-  const dirty = $derived(JSON.stringify(albumPermissions(base.album!)) !== JSON.stringify(draft) || verifyDirty);
-  const valid = $derived(albumPermissionsValid(draft) && (verifyLocked || verifyNextValid(verifyDraft)));
+  const dirty = $derived(edits.dirty || JSON.stringify(albumPermissions(base.album!)) !== JSON.stringify(draft) || verifyDirty);
+  const valid = $derived(edits.valid && !elapsed && albumPermissionsValid(draft) && (verifyLocked || verifyNextValid(verifyDraft)));
   const ended = $derived(!["running", "paused"].includes(detail.state) || !["running", "paused"].includes(base.state));
   function changed() { confirmed = false; widenConfirmed = false; }
   // 명령을 비우면 검증이 없어진다 — 검증에 기대는 자동 검증 · 자동 병합도 함께 끈다(서버는 `no-verify-command`).
@@ -51,7 +55,7 @@
     const latest = await runDetail(base.runId);
     if (disposed) return;
     if (!latest.album) throw new Error("[not-found]");
-    base = latest; draft = albumPermissions(latest.album); verifyDraft = verifyNext(latest.verify); confirmed = false;
+    base = latest; limits = albumLimits(latest.limits); draft = albumPermissions(latest.album); verifyDraft = verifyNext(latest.verify); confirmed = false;
     forceWiden = false; forceRisk = false; widenConfirmed = false; stale = false;
   }
   async function apply() {
@@ -59,7 +63,7 @@
     busy = true; error = null;
     try {
       await invoke(widened ? "orchestration_album_widen" : "orchestration_album_set",
-        albumChangeBody(base.runId, base.album!, $state.snapshot(draft), widened, confirmed, verifyDirty ? $state.snapshot(verifyDraft) : undefined));
+        albumChangeBody(base.runId, base.album!, $state.snapshot(draft), widened, confirmed, verifyDirty ? $state.snapshot(verifyDraft) : undefined, edits.dirty ? $state.snapshot(limits) : undefined));
       if (!disposed) onapplied();
     } catch (e) {
       if (disposed) return;
@@ -98,6 +102,20 @@
   <div class="body">
     <p class="lead">{t("orch.perm.lead")}</p>
     <fieldset disabled={busy || stale || ended}>
+      <div class="more" data-perm-limits>
+        <span class="group">{t("orch.new.limits")}</span>
+        {#each ALBUM_LIMITS as l}
+          <label class="row" class:changed={limits[l.key] !== (base.limits[l.key] ?? l.default)}>
+            <span class="limit-name">{t(l.label)} <small>1–{l.max}</small>
+              <span class="usage">{usage[l.key]}</span>
+            </span>
+            <input class="field" type="number" min="1" max={l.max} step="1" inputmode="numeric" aria-label={t(l.label)}
+              data-perm-limit={l.key} bind:value={limits[l.key]} oninput={changed} />
+          </label>
+        {/each}
+        <p>{t("orch.limit.hint")}</p>
+        {#if elapsed}<p role="alert">{t("orch.perm.failure.deadline-passed")}</p>{/if}
+      </div>
       <AlbumMembers bind:members={draft.members} bind:accept={draft.accept} artists={artists.list} original={base.album} tag="perm" onchange={changed} status={gradeStatus} />
       {#key base.album?.rev}
         <WorkerMcpField runId={base.runId} original={base.album?.externalMcp ?? []} bind:edit={draft.externalMcp} onchange={changed} />
@@ -118,7 +136,6 @@
         {#if hasVerify}<label class="toggle"><Toggle data-perm-verify-auto bind:checked={draft.verifyAuto} onchange={changed} />{t("orch.new.auto")}</label>{/if}
       </div>
       <div class:changed={!!draft.autoMerge !== !!base.album?.autoMerge} class="auto-merge"><AutoMergeField tag="perm" enabled={hasVerify} bind:checked={draft.autoMerge} onchange={changed} /></div>
-      <!-- 기타는 늘 보이는 칸 · 시작 때 고정된 한도는 늘 보이는 칩 — ▶ 펼침으로 접지 않는다 -->
       <div class="more" data-perm-more>
         <span class="group">{t("orch.new.other")}</span>
         <label class="row" class:changed={draft.planTools !== base.album?.planTools}><Toggle data-perm-plan-tools bind:checked={draft.planTools} onchange={changed} />{t("orch.new.planTools")}</label>
@@ -139,15 +156,13 @@
         {/if}
         {#if allowError}<p role="alert" data-perm-allow-error>{allowError}</p>{/if}
       </div>
-      <div class="more" data-perm-fixed>
-        <span class="group">{t("orch.new.limits")} · {t("orch.perm.fixed")}</span>
+      {#if base.verify?.keepDirs?.length || base.verify?.cacheKeyFiles?.length || base.verify?.extraEnvNames?.length}
         <ul class="fixed">
-          {#each ALBUM_LIMITS as l}<li data-perm-fixed-limit={l.key}>{t(l.label)} <b>{base.limits[l.key] ?? "—"}</b></li>{/each}
           {#if base.verify?.keepDirs?.length}<li>{t("orch.field.verify.keepDirs")} <code>{base.verify.keepDirs.join(", ")}</code></li>{/if}
           {#if base.verify?.cacheKeyFiles?.length}<li>{t("orch.field.verify.cacheKeys")} <code>{base.verify.cacheKeyFiles.join(", ")}</code></li>{/if}
           {#if base.verify?.extraEnvNames?.length}<li>{t("orch.field.verify.extraEnv")} <code>{base.verify.extraEnvNames.join(", ")}</code></li>{/if}
         </ul>
-      </div>
+      {/if}
       {#if risk}<AlbumRisk full={draft.members.some((m) => m.grade === "full")} verify={draft.verifyAuto} planTools={draft.planTools} autoMerge={!!draft.autoMerge} verifyCommand={verifyWidened} bind:confirmed />{/if}
       {#if forceWiden}<label class="row" data-perm-widen-confirm><input type="checkbox" bind:checked={widenConfirmed} />{t("orch.perm.widenConfirm")}</label>{/if}
     </fieldset>
@@ -195,7 +210,9 @@
   .group { font-size: 11.5px; font-weight: 700; color: var(--fg-3); }
   .fixed { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; }
   .fixed li { padding: 3px 10px; border-radius: 999px; background: var(--control-bg, var(--surface-hover)); color: var(--fg-3); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
-  .fixed b { color: var(--fg-1); }
+  .limit-name { flex: 1; color: var(--fg-1); }
+  .limit-name small, .usage { color: var(--fg-3); font-variant-numeric: tabular-nums; }
+  .usage { display: block; margin-top: 2px; }
   .row { padding: 4px 6px; border-radius: var(--radius-md); }
   .allows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
   .allows li { display: flex; align-items: center; gap: 8px; min-width: 0; }

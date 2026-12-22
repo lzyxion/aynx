@@ -229,7 +229,12 @@ fn aynx_server_name_is_per_turn_and_impostors_are_denied() {
 #[test]
 fn handshake_refusals() {
     let a = args(Grade::Edit, None, &[], None, AlbumMode::Ask);
-    for (v, want) in [(init("1.6.0", true), "agy-untested-version"), (init("1.5.20", true), "agy-untested-version"), (init("1.5.30", false), "mcp-unavailable")] {
+    for (v, want) in [
+        (init("1.6.0", true), "agy-untested-version"),
+        (init("1.6.2", false), "agy-untested-version"),
+        (init("1.5.20", true), "agy-untested-version"),
+        (init("1.5.30", false), "mcp-unavailable"),
+    ] {
         let mut t = T::new(&a, &[CWD]);
         let (lines, _) = t.push(v);
         assert!(lines.is_empty(), "{want}: 세션 요청을 보내지 않는다");
@@ -247,6 +252,23 @@ fn handshake_refusals() {
     let (lines, _) = t.push(json!({"jsonrpc": "2.0", "id": 3, "error": {"code": -32602, "message": "bad model"}}));
     assert!(lines.is_empty());
     assert_eq!(t.log.abort, Some("agy-config-failed"));
+}
+
+#[test]
+fn agy_reviewer_checks_version_before_http_and_session() {
+    let a = args(Grade::ReadOnly, None, &[], None, AlbumMode::Ask);
+    for (version, http, want) in [
+        ("1.6.1", true, "agy-untested-version"),
+        ("1.7.0", true, "agy-untested-version"),
+        ("1.7.0", false, "agy-untested-version"),
+        ("1.6.2", false, "mcp-unavailable"),
+    ] {
+        let mut t = T::new(&a, &[CWD]);
+        let (lines, _) = t.push(init(version, http));
+        assert!(lines.is_empty(), "{version}: 세션 요청을 보내지 않는다");
+        assert_eq!(t.log.cli_version.as_deref(), Some(version));
+        assert_eq!(t.log.abort, Some(want), "{version} http={http}");
+    }
 }
 
 /// 쓰기형 권한 판별 — MCP 를 execute 보다 먼저 · Aynx 작업자 도구는 묻지 않음 · 편집 · 명령 · 그 밖 MCP 는 사람 카드 · worktree 안 읽기는 허용.
@@ -378,8 +400,8 @@ fn reviewer_answers_without_cards() {
     }))
     .unwrap();
     let a = args(Grade::ReadOnly, None, &[], None, AlbumMode::Ask);
-    let place = "C:/data/review/r1";
-    let mut t = T::with_external(&a, &[place], &[ext]);
+    let place = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut t = T::with_external(&a, &[place.to_str().unwrap()], &[ext]);
     let sent = t.start("1.5.30", Some("a9a00000-0000-4000-8000-000000000005"));
     assert_eq!(sent[1]["params"]["mcpServers"].as_array().unwrap().len(), 1, "판정형에는 외부 MCP 가 없다");
     assert_eq!(sent.iter().find(|l| l["method"] == "session/set_mode").unwrap()["params"]["modeId"], "default");
@@ -394,8 +416,9 @@ fn reviewer_answers_without_cards() {
         (mcp_call("github", "create_issue"), Some("cancel")),
         (json!({"toolCallId": "c", "name": "run_command", "kind": "execute", "rawInput": {"CommandLine": "cargo test"}}), Some("cancel")),
         (json!({"toolCallId": "e", "name": "write_to_file", "kind": "edit", "locations": [{"path": "C:/data/review/r1/a.rs"}]}), Some("cancel")),
-        (json!({"toolCallId": "r", "name": "view_file", "kind": "read", "locations": [{"path": "C:/data/review/r1/src/a.rs"}]}), Some("proceed_once")),
-        (json!({"toolCallId": "r2", "name": "view_file", "kind": "read", "locations": [{"path": "C:/data/review/r1/../../secret"}]}), Some("cancel")),
+        (json!({"toolCallId": "r", "name": "view_file", "kind": "read", "locations": [{"path": place.join("agy_cli.rs")}]}), Some("proceed_once")),
+        (json!({"toolCallId": "m", "name": "view_file", "kind": "read", "locations": [{"path": place.join("missing.rs")}]}), Some("proceed_once")),
+        (json!({"toolCallId": "r2", "name": "view_file", "kind": "read", "locations": [{"path": place.join("../Cargo.toml")}]}), Some("cancel")),
         (json!({"toolCallId": "r3", "name": "view_file", "kind": "read", "locations": [{"path": "C:/Users/me/x"}]}), Some("cancel")),
         (json!({"toolCallId": "w", "name": "browser", "kind": "fetch"}), Some("cancel")),
     ];
@@ -404,6 +427,95 @@ fn reviewer_answers_without_cards() {
         assert!(asks.is_empty(), "판정형은 사람 카드가 없다: {tc}");
         assert_eq!(chosen(&l[0]), want, "{tc}");
     }
+}
+
+/// 1.6.2 에서는 훅이 바꾼 실제 인자가 rawInput 에 온다. 위치 · args 만으로 허용하지 않는다.
+#[test]
+fn agy_reviewer_checks_effective_paths_after_hooks() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let place = root.join("src");
+    let file = place.join("agy_cli.rs");
+    let outside = root.join("Cargo.toml");
+    let a = args(Grade::ReadOnly, None, &[], None, AlbumMode::Ask);
+    let mut t = T::new(&a, &[place.canonicalize().unwrap().to_str().unwrap()]);
+    t.start("1.6.2", Some("s-1"));
+    let mut tc = json!({"name":"read_file", "kind":"read", "toolCallId":"r", "locations":[{"path":file}], "args":{"Path":file}});
+    let mut check = |tc: &Value, want: &str| {
+        let (lines, asks) = t.push(permission("p", tc.clone()));
+        assert!(asks.is_empty());
+        assert_eq!(chosen(&lines[0]), Some(want), "{tc}");
+    };
+    check(&tc, "cancel");
+    for bad in [
+        json!({}), json!({"Path":""}), json!({"Path":"agy_cli.rs"}), json!({"Path":"../Cargo.toml"}),
+        json!({"Path":place.join("../Cargo.toml")}), json!({"Path":place.join("gone/../missing.rs")}),
+        json!({"Path":outside}), json!({"Path":file,"SearchPath":outside}), json!({"AbsolutePath":file}),
+        json!({"Path":root.join("src-other/agy_cli.rs")}),
+    ] {
+        tc["rawInput"] = bad;
+        check(&tc, "cancel");
+    }
+    for path in [place.join("missing.rs"), place.join("gone/nested/missing.rs"), file] {
+        tc["rawInput"] = json!({"Path":path});
+        check(&tc, "proceed_once");
+    }
+    tc["locations"] = json!([{"path":outside}]);
+    check(&tc, "cancel");
+    let search = |path: &std::path::Path| json!({"name":"grep_search","kind":"search","toolCallId":"s","rawInput":{"SearchPath":path}});
+    check(&search(&place), "proceed_once");
+    check(&search(root), "cancel");
+    #[cfg(windows)]
+    {
+        tc["locations"] = json!([]);
+        tc["rawInput"] = json!({"Path":root.join("SrC/AGY_cli.rs")});
+        check(&tc, "proceed_once");
+        tc["rawInput"] = json!({"Path":root.join("SrC/../Cargo.toml")});
+        check(&tc, "cancel");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[cfg_attr(not(feature = "slow-tests"), ignore)]
+fn agy_reviewer_denies_junction_outside_review_place() {
+    let root = std::env::temp_dir().join(format!("aynx-agy-review-{}", std::process::id()));
+    let place = root.join("review");
+    let outside = root.join("review-other");
+    let cwd = root.join("cwd");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir(&place).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::create_dir(&cwd).unwrap();
+    std::fs::write(outside.join("a.rs"), b"").unwrap();
+    let link = place.join("link");
+    let result = std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap();
+    assert!(result.status.success(), "mklink /J");
+    let a = args(Grade::ReadOnly, None, &[], None, AlbumMode::Ask);
+    for version in ["1.5.30", "1.6.2"] {
+        let mut t = T::new(&a, &[place.to_str().unwrap(), cwd.to_str().unwrap()]);
+        t.start(version, Some("s-1"));
+        assert!(link.join("a.rs").is_file());
+        for path in [outside.join("a.rs"), link.join("a.rs"), place.join("LINK/a.rs"), link.join("missing.rs")] {
+            let tc = json!({"name":"read_file","kind":"read","toolCallId":"r","rawInput":{"Path":path}});
+            let (lines, asks) = t.push(permission("p", tc));
+            assert!(asks.is_empty());
+            assert_eq!(chosen(&lines[0]), Some("cancel"), "{version} {path:?}");
+        }
+        let tc = json!({"name":"grep_search","kind":"search","toolCallId":"s","rawInput":{"SearchPath":link}});
+        assert_eq!(chosen(&t.push(permission("s", tc)).0[0]), Some("cancel"));
+        let tc = json!({"name":"grep_search","kind":"search","toolCallId":"s","rawInput":{"SearchPath":cwd}});
+        assert_eq!(chosen(&t.push(permission("cwd", tc)).0[0]), Some("proceed_once"));
+    }
+    std::fs::remove_file(outside.join("a.rs")).unwrap();
+    std::fs::remove_dir(outside).unwrap();
+    let mut t = T::new(&a, &[place.to_str().unwrap()]);
+    t.start("1.6.2", Some("s-1"));
+    for path in [link.clone(), link.join("missing.rs")] {
+        let tc = json!({"name":"read_file","kind":"read","toolCallId":"r","rawInput":{"Path":path}});
+        assert_eq!(chosen(&t.push(permission("broken", tc)).0[0]), Some("cancel"), "{path:?}");
+    }
+    std::fs::remove_dir(link).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// `run_workflow`(파이썬 스크립트 · 실측 꼴 `kind: "other"` · rawInput `Script`) — 쓰기형 · 판정형 모두 카드 없이 거절 · 정책 거절로 적는다.

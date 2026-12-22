@@ -65,7 +65,6 @@
   import ChatTileAlbumMenu from "$lib/chat-tile/ChatTileAlbumMenu.svelte";
   import { albumMentionMode, toggleMention } from "$lib/orchestration/album-slash";
   import { albumFromChatTile, openAlbumPane } from "$lib/app/album-tile.svelte.js";
-  import { isRemote as isRemoteWindow } from "$lib/ipc";
   import ChatTileContextMeter, { meterGauge } from "$lib/chat-tile/ChatTileContextMeter.svelte";
   import ChatTileContextPopover from "$lib/chat-tile/ChatTileContextPopover.svelte";
   import ChatTileRewindCard from "$lib/chat-tile/ChatTileRewindCard.svelte";
@@ -511,6 +510,11 @@
 
   function send(text: string): boolean {
     closeSlash(false);
+    // SSH에서는 메뉴가 없어도 직접 적은 명령이 CLI에 넘어가면 안 된다.
+    if (!albumOn && albumMentionMode(text)) {
+      slashNote = { kind: "text", text: t("orch.inTile.fail.remote-not-supported") };
+      return false;
+    }
     // 끼워 넣기는 사람 글만 — `/` 글은 턴 중이면 지금처럼 아무 일 없다(메뉴 동작 · 카드 열기도 하지 않는다)
     if (working && slashText(text)) return false;
     const intent = slashIntent(target.cli, text, slashAll, slashOpts);
@@ -1309,8 +1313,8 @@
   // ── `/` 메뉴 ──
 
   const slashId = `ct-slash-${++faceSeq}`;
-  /** `/swarm` — 메인 PC 창의 로컬 채팅 타일만 */
-  const albumOn = $derived(!target.host && !isRemoteWindow);
+  /** `/swarm` — 어느 창에서든 메인 PC에서 실행하는 채팅 타일만 */
+  const albumOn = $derived(!target.host);
   const slashOpts = $derived({ album: albumOn });
   const slashAll = $derived(slashEntries(target.cli, live?.commands ?? null, slashOpts));
   /** `/` 뒤 글 — null 이면 닫힘 */
@@ -1422,7 +1426,7 @@
     closeAlbum(true);
     slashNote = { kind: "text", text: t("orch.inTile.opening") };
     try {
-      const err = await albumFromChatTile({ paneId: target.paneId, chat: target.chat, cli: target.cli, model, effort }, text);
+      const err = await albumFromChatTile({ paneId: target.paneId, chat: target.chat, cli: target.cli, host: target.host, model, effort }, text);
       slashNote = err ? { kind: "text", text: err } : null;
     } finally {
       albumStartingNow = false;

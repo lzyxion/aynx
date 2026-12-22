@@ -494,7 +494,7 @@ describe("모듈", () => {
 });
 
 describe("/swarm — 로컬 Claude · Codex · agy 채팅 타일만", () => {
-  it("옵션이 없으면(원격 · 원격 창) 줄도 갈래도 없다 — 글로 간다", () => {
+  it("옵션이 없으면(SSH 타일) 줄도 갈래도 없다 — 글로 간다", () => {
     for (const cli of ["claude", "codex", "agy"] as const) {
       expect(slashEntries(cli, null).some((e) => e.action === "album"), cli).toBe(false);
       expect(slashIntent(cli, "/swarm 목표", slashEntries(cli, null)), cli).toEqual({ kind: "send" });

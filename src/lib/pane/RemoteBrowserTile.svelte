@@ -14,7 +14,8 @@
   import { frameDelay, frameOf, frameWait, pagePoint, remoteDestination } from "$lib/web/remote-view";
   import UiIcon from "$lib/UiIcon.svelte";
   import BusyRing from "$lib/BusyRing.svelte";
-  import { handheld } from "$lib/app/mobile.svelte.js";
+  import { handheld, mobileLayout } from "$lib/app/mobile.svelte.js";
+  import { browserSwipeMove, browserSwipeThrough } from "$lib/mobile/tile-swipe";
   import RemoteBrowserFiles from "./RemoteBrowserFiles.svelte";
   import RemoteCursor from "./RemoteCursor.svelte";
   import { pinchOf, pinchView, panBy, zoomCentered, type Pinch } from "$lib/image/view-math";
@@ -284,13 +285,29 @@
     return pinchOf(at(ev.touches[0]), at(ev.touches[1]));
   }
   function pinchStart(ev: TouchEvent) {
+    if (gesture?.swipe && ev.touches.length === 1) gesture.useTouchMove = true;
     if (ev.touches.length !== 2 || !hasImage) return;
     gesture = null;
     pinch = { origin: fingers(ev), start: view };
   }
-  function pinchMove(ev: TouchEvent) {
-    if (!pinch || ev.touches.length !== 2) return;
-    view = pinchView(pinch.start, size(), size(), pinch.origin, fingers(ev));
+  function touchMove(ev: TouchEvent) {
+    if (pinch && ev.touches.length === 2) {
+      view = pinchView(pinch.start, size(), size(), pinch.origin, fingers(ev));
+      return;
+    }
+    if (ev.touches.length === 1) moveSwipe(ev.touches[0]);
+  }
+  function moveSwipe(finger: Touch | PointerEvent) {
+    if (!gesture?.swipe) return;
+    const dy = gesture.y - finger.clientY;
+    const move = browserSwipeMove(gesture.swipe, gesture.x - finger.clientX, dy);
+    if (!move) return;
+    if (move === "swipe") return cancelGesture();
+    gesture.swipe = "vertical";
+    gesture.moved = true;
+    if (Math.abs(dy) < 6) return;
+    gesture.y = finger.clientY;
+    scroll(finger, move.dx, move.dy);
   }
   function zoom() {
     view = view.scale > 1 ? fit : zoomCentered(view, size(), size(), 2);
@@ -300,6 +317,7 @@
   let paused = $state(false);
   const pauseLabel = $derived(t(paused ? "pane.mirror.cast.resume" : "pane.mirror.cast.pause"));
   let control = $state(false);
+  const swipeThrough = $derived(browserSwipeThrough({ mobile: mobileLayout(), scale: view.scale, fullscreen, expanded }));
   let taking = $state(false);
   const ai = $derived(!control ? page?.ai : null);
   const other = $derived(!control && !page?.mine ? page?.controller : null);
@@ -371,7 +389,11 @@
   let controlStart = 0;
   let controlTile = "";
   let seq = 0;
-  let gesture: { x: number; y: number; from: Position; moved: boolean; live:boolean } | null = null;
+  let gesture: {
+    x: number; y: number; from: Position; moved: boolean; live: boolean;
+    swipe: "pending" | "vertical" | null;
+    useTouchMove: boolean;
+  } | null = null;
   let hoverAt=0;
   let lastClick:{at:number;x:number;y:number}|null=null;
   let generation = 0;
@@ -713,11 +735,11 @@
     }
   }
 
-  function point(ev: MouseEvent) {
+  function point(ev: MouseEvent | Touch) {
     return pagePoint(canvas.getBoundingClientRect(), canvas.width, canvas.height, ev.clientX, ev.clientY);
   }
   const clamp = (n: number) => Math.min(2000, Math.max(-2000,n));
-  function scroll(ev: MouseEvent, dx: number, dy: number) {
+  function scroll(ev: MouseEvent | Touch, dx: number, dy: number) {
     const at = point(ev);
     if (at) void send({kind:"scroll", ...at, dx:clamp(dx), dy:clamp(dy)});
   }
@@ -725,7 +747,8 @@
     const from = point(ev);
     if ((!canInput && view.scale === 1) || !ev.isPrimary || ev.button !== 0 || !from || !hasImage) return;
     canvas.setPointerCapture(ev.pointerId);
-    gesture = {x:ev.clientX, y:ev.clientY, from, moved:false,live:false};
+    const swipe = ev.pointerType !== "mouse" && swipeThrough ? "pending" : null;
+    gesture = {x:ev.clientX, y:ev.clientY, from, moved:false,live:false, swipe, useTouchMove:ev.pointerType === "touch"};
     if (canInput) { click = from; wake?.(); }
   }
   function move(ev: PointerEvent) {
@@ -741,6 +764,11 @@
     const dx = gesture.x - ev.clientX, dy = gesture.y - ev.clientY;
     if (!gesture.live && Math.hypot(dx,dy) < 6) return;
     gesture.moved = true;
+    if (gesture.swipe) {
+      // 터치는 타일 넘기기와 같은 touchmove 로 축을 정한다. 터치 이벤트가 없는 펜은 pointermove 로 스크롤한다.
+      if (!gesture.useTouchMove) moveSwipe(ev);
+      return;
+    }
     if (canInput && (control || view.scale===1) && ev.pointerType === "mouse") {
       dragEnd = point(ev);
       if(!gesture.live){
@@ -756,6 +784,7 @@
     }
   }
   function cancelGesture(){
+    if (gesture?.swipe) click = lastClick = null;
     if(gesture?.live)void send({kind:"pointer",phase:"cancel",...(dragEnd ?? gesture.from)});
     gesture=dragEnd=null;
   }
@@ -916,8 +945,9 @@
   {#if pendingTab}<span class="sr-only" role="status">{t("pane.mirror.cast.openPending")}</span>{/if}
   <div class="screen" bind:this={screen} bind:clientWidth={width} bind:clientHeight={height}>
     <canvas bind:this={canvas} class:control={canInput} onpointerdown={down} onpointermove={move} onpointerup={up}
+      data-swipe-through={swipeThrough ? "" : undefined}
       style:transform={`translate(${view.x}px, ${view.y}px) scale(${view.scale})`}
-      ontouchstart={pinchStart} ontouchmove={pinchMove} ontouchend={() => (pinch = null)} ontouchcancel={() => (pinch = null)}
+      ontouchstart={pinchStart} ontouchmove={touchMove} ontouchend={() => (pinch = null)} ontouchcancel={() => (pinch = null)}
       onpointercancel={cancelGesture} onlostpointercapture={cancelGesture}
       oncontextmenu={ev=>{ev.preventDefault();const at=point(ev);if(at && canInput)void send({kind:"pointer",phase:"right",...at});}}
       onwheel={wheel}

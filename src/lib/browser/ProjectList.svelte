@@ -8,6 +8,8 @@
   import EmptyState from "$lib/EmptyState.svelte";
   import ProjectIcon from "$lib/ProjectIcon.svelte";
   import ProjectMenu from "$lib/browser/ProjectMenu.svelte";
+  import DeletionProgress from "$lib/DeletionProgress.svelte";
+  import { deletingBranches, worktreeRemoving } from "$lib/app/worktree-branch.svelte.js";
   import { ROW_ICON_PX } from "$lib/host-icons";
   import { fuzzyMatch } from "$lib/hosts";
   import { t } from "$lib/i18n/i18n.svelte.js";
@@ -168,6 +170,7 @@
   function openRowMenu(ev: MouseEvent, row: ProjectTreeRow) {
     ev.preventDefault();
     ev.stopPropagation();
+    if (row.kind === "worktree" && worktreeRemoving(row.project, row.worktree)) return;
     selected = row.key;
     if (row.kind === "worktree")
       menu = { project: row.project, worktree: row.worktree, primary: row.primary, x: ev.clientX, y: ev.clientY };
@@ -352,6 +355,7 @@
           {@const row = node.row}
           {#if row.kind === "project"}
             {@const p = row.project}
+            {@const deleting = deletingBranches(p)}
             {@const remote = isRemote(p)}
             {@const opened = projectMarkers(p)}
             {@const motionKey = `project:${p.id}`}
@@ -399,7 +403,12 @@
                     {/if}
                   </span>
                   {#if opened.badge}<span class="open-elsewhere" data-project-open-elsewhere>{opened.badge}</span>{/if}
-                  <span class="hint">{projectTail(p.path)}</span>
+                  {#if deleting.length}
+                    <span class="hint" title={deleting.join(", ")}>{deleting.join(", ")}</span>
+                    <DeletionProgress />
+                  {:else}
+                    <span class="hint">{projectTail(p.path)}</span>
+                  {/if}
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                   <span
                     class="row-add"
@@ -431,6 +440,7 @@
             </li>
           {:else if row.kind === "worktree"}
             {@const w = row.worktree}
+            {@const deleting = worktreeRemoving(row.project, w)}
             {@const opened = projectMarkers(row.project, w.path)}
             {@const label = worktreeLabel(w)}
             {@const dot = dots.worktree[worktreeDotKey(row.project.id, w.path)]}
@@ -441,11 +451,13 @@
               <button
                 type="button"
                 class="item child"
+                aria-disabled={deleting}
+                aria-busy={deleting}
                 class:selected={selected === row.key}
                 data-row-key={row.key}
                 data-worktree-row={w.path}
                 data-worktree-parent={row.project.id}
-                title={t("app.projects.worktrees.open.title", { path: w.path })}
+                title={deleting ? t("app.deleting") : t("app.projects.worktrees.open.title", { path: w.path })}
                 onclick={() => (selected = row.key)}
                 ondblclick={() => void openProjectWorktree(row.project, w)}
                 oncontextmenu={(ev) => openRowMenu(ev, row)}
@@ -476,7 +488,7 @@
                     <span class="dtree-chip" data-worktree-nocommit><span>{t("app.projects.worktrees.noCommit")}</span></span>
                   {/if}
                   {#if opened.badge}<span class="open-elsewhere" data-worktree-open-elsewhere>{opened.badge}</span>{/if}
-                  {#if badge.length > 0 || merged}
+                  {#if !deleting && (badge.length > 0 || merged)}
                     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                     <span
                       class="changes"
@@ -494,7 +506,7 @@
                           >{/each}{/if}</span
                     >
                   {/if}
-                  {#if merged && !row.primary}
+                  {#if !deleting && merged && !row.primary}
                     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                     <span
                       class="cleanup"
@@ -508,7 +520,11 @@
                       ondblclick={(ev) => ev.stopPropagation()}>{t("app.projects.worktrees.cleanup")}</span
                     >
                   {/if}
-                  <span class="hint">{label.branch ?? t("app.projects.worktrees.detached")}</span>
+                  {#if deleting}
+                    <DeletionProgress />
+                  {:else}
+                    <span class="hint">{label.branch ?? t("app.projects.worktrees.detached")}</span>
+                  {/if}
                   <span class="dtree-chev-pad" aria-hidden="true"></span>
                 </span>
               </button>
@@ -555,6 +571,7 @@
 </div>
 
 <style>
+  .item.child[aria-disabled="true"] { opacity: 0.65; cursor: default; }
   .open-elsewhere { color: var(--fg-3); font-size: var(--t-xs); white-space: nowrap; }
   .projects {
     box-sizing: border-box;

@@ -640,9 +640,9 @@ check("막힘이 풀리면 종이 사라짐", await waitFor(`!${bell}`, 4000), t
 check("한도 — 평소 머리에 한도 숫자 없음", await ev(`document.querySelector('${P(runPane)} [data-album-head] .kicker')?.textContent.includes('한도') ?? null`), false);
 await ev(`(() => { const d = window.__orch.details['${RUN}']; d.state = 'paused'; d.pauseReason = 'coordination-limit'; window.__orchBump('${RUN}'); return 1; })()`);
 await waitFor(`(document.querySelector('${P(runPane)} [data-album-note]')?.textContent ?? '').includes('한도')`, 4000);
-check("한도 — 'SWARM · 멈춤 · 조율 시간 한도(2:00:00)를 다 썼습니다' · 멈춤 띠",
-  [await ev(`document.querySelector('${P(runPane)} [data-album-head] .kicker')?.textContent.replace(/\\s+/g, ' ').trim()`), await ev(`document.querySelector('${P(runPane)} [data-run-pause-band]')?.dataset.runPauseBand ?? null`)],
-  ["SWARM · 멈춤 · 조율 시간 한도(2:00:00)를 다 썼습니다", "limit"]);
+check("한도 — 'SWARM · 멈춤 · 조율 시간 한도(2:00:00)를 다 썼습니다' · 조율 시간 한도 안내",
+  [await ev(`document.querySelector('${P(runPane)} [data-album-head] .kicker')?.textContent.replace(/\\s+/g, ' ').trim()`), await ev(`document.querySelector('${P(runPane)} [data-run-limits]')?.textContent.includes('조율 시간 한도에 도달했습니다') ?? false`)],
+  ["SWARM · 멈춤 · 조율 시간 한도(2:00:00)를 다 썼습니다", true]);
 await parkMouse();
 await sleep(300);
 await shot("pane-s4-limit.png");

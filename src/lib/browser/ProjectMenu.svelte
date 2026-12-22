@@ -24,7 +24,8 @@
   import { worktreesOf } from "$lib/app/worktrees.svelte.js";
   import { currentWorkspaceId, workspaceList } from "$lib/app/workspaces.svelte.js";
   import { projectLocations, revealProjectLocation } from "$lib/app/project-locations.svelte.js";
-  import { openBranchDelete, readAddPreview } from "$lib/app/worktree-branch.svelte.js";
+  import { branchRemoving, openBranchDelete, readAddPreview, worktreeRemoving } from "$lib/app/worktree-branch.svelte.js";
+  import DeletionProgress from "$lib/DeletionProgress.svelte";
   import {
     defaultRow,
     rowKey,
@@ -72,7 +73,7 @@
 
   const onWorktree = (fn: (p: Project, w: WorktreeInfo) => void | Promise<void>) =>
     runOnMenu(
-      () => (project && worktree ? { p: project, w: worktree } : null),
+      () => (project && worktree && !worktreeRemoving(project, worktree) ? { p: project, w: worktree } : null),
       onclose,
       ({ p, w }) => fn(p, w),
     );
@@ -104,9 +105,12 @@
       if (project === p) wtPreview = got;
     });
   });
-  const wtRows = $derived<WorktreeRow[]>(wtPreview && wtListOpen ? worktreeRows(wtName, wtPreview) : []);
+  const wtRows = $derived<WorktreeRow[]>(wtPreview && wtListOpen
+    ? worktreeRows(wtName, wtPreview).map((r) => project && branchRemoving(project, r.name) ? { kind: "busy" as const, name: r.name } : r)
+    : []);
+  const deleting = $derived(!!project && branchRemoving(project, wtName.trim()));
   const wtActive = $derived(
-    wtAt >= 0 && wtAt < wtRows.length && rowSelectable(wtRows[wtAt]) ? wtAt : defaultRow(wtName, wtRows),
+    wtAt >= 0 && wtAt < wtRows.length && rowSelectable(wtRows[wtAt]) ? wtAt : deleting ? -1 : defaultRow(wtName, wtRows),
   );
 
   function rowTag(r: WorktreeRow): string {
@@ -176,6 +180,7 @@
   }
 
   function submitWorktreeAsk() {
+    if (deleting) return;
     const bad = worktreeNameError(wtName);
     if (bad) {
       wtError = bad;
@@ -358,7 +363,7 @@
                   ? r.ref
                   : r.name}</span
             >
-            <span class="tag">{rowTag(r)}</span>
+            {#if branchRemoving(project, r.name)}<DeletionProgress />{:else}<span class="tag">{rowTag(r)}</span>{/if}
           </button>
         {/each}
       </div>
@@ -372,7 +377,7 @@
     {/if}
     <div class="ctx-row">
       <button type="button" class="ctx-btn btn btn-sm btn-secondary" onclick={onclose}>{t("files.hostmenu.cancel")}</button>
-      <button type="button" class="ctx-btn btn btn-sm btn-primary" data-worktree-submit onclick={submitWorktreeAsk}>
+      <button type="button" class="ctx-btn btn btn-sm btn-primary" data-worktree-submit disabled={deleting} onclick={submitWorktreeAsk}>
         {t("app.projects.worktree.ask.submit")}
       </button>
     </div>

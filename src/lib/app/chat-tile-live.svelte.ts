@@ -511,7 +511,8 @@ function remember(tg: ChatTileTarget): ChatTileTarget {
 }
 
 function openMode(tg: ChatTileTarget): ChatTileMode {
-  if (tg.conv) return { kind: "resume", conv: tg.conv };
+  // 보관된 Run 의 Codex 조정자 대화는 서버 장부에 저장소가 없어 타일 폴더가 필요하다.
+  if (tg.conv) return { kind: "resume", conv: tg.conv, ...(tg.cli === "codex" && !tg.host && tg.cwd ? { cwd: tg.cwd } : {}) };
   if (tg.forkFrom) return { kind: "fork", from: tg.forkFrom, cwd: tg.cwd || null, ...(tg.forkAt ? { at: tg.forkAt } : {}) };
   return { kind: "fresh", cwd: tg.cwd || null };
 }

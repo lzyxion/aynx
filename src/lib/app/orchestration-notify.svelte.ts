@@ -8,7 +8,8 @@ import { t } from "$lib/i18n/i18n.svelte.js";
 import { toast } from "$lib/toast.svelte.js";
 import { recordNotification, recordPastNotification } from "$lib/app/notifications.svelte.js";
 import { openOrchNotice } from "$lib/app/orchestration.svelte.js";
-import { openApprovalNotice } from "$lib/app/album-tile.svelte.js";
+import { editableLimit } from "$lib/orchestration/album-config";
+import { albumPaneOf, openAlbum, openApprovalNotice } from "$lib/app/album-tile.svelte.js";
 import { NOTICE_EVENT, noticeText, noticeUrgent, type OrchNotice } from "$lib/orchestration/model";
 import { messengerOrchNotice } from "$lib/app/messenger";
 import { runEndedQuiet } from "$lib/app/orch-notice-quiet";
@@ -19,6 +20,23 @@ let started = false;
 function isNotice(v: unknown): v is OrchNotice {
   const n = v as OrchNotice | null;
   return !!n && typeof n.id === "string" && typeof n.runId === "string" && typeof n.kind === "string";
+}
+
+/** 새로 연 진행 칸도 한 번 읽고 지운다. 알림은 사람에게 편집 창만 열어 준다. */
+export const limitAsks = $state<Record<string, boolean>>({});
+
+function noticeAction(n: OrchNotice) {
+  if (editableLimit(n.kind, n.detail)) {
+    return {
+      label: t("orch.limit.raise"),
+      run: () => {
+        openAlbum(n.runId);
+        const at = albumPaneOf(n.runId);
+        if (at) limitAsks[at.paneId] = true;
+      },
+    };
+  }
+  return { label: t("orch.notice.open"), run: () => void openNotice(n) };
 }
 
 /** 승인 요청은 그 앨범의 진행 칸의 카드로 */
@@ -32,7 +50,7 @@ function show(n: OrchNotice, toastIt: boolean): boolean {
   const text = noticeText(n, t);
   recordNotification({ kind: "orchestration", text, level: "info" });
   if (toastIt && !(n.kind === "run-ended" && runEndedQuiet(n.runId))) {
-    const action = { label: t("orch.notice.open"), run: () => void openNotice(n) };
+    const action = noticeAction(n);
     toast.info(text, { ms: noticeUrgent(n.kind) ? 12000 : 6000, action });
   }
   return true;
@@ -57,7 +75,7 @@ async function drain(): Promise<void> {
   if (!Array.isArray(list)) return;
   const fresh = list.filter(isNotice).filter((n) => !seen.has(n.id));
   const many = fresh.length > 1;
-  for (const n of fresh) show(n, !many);
+  for (const n of fresh) show(n, !many || editableLimit(n.kind, n.detail));
   if (many) {
     const last = fresh.filter((n) => n.runId).pop() ?? fresh[fresh.length - 1];
     toast.info(t("orch.notice.whileAway", { n: fresh.length }), {

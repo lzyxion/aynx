@@ -517,7 +517,7 @@ pub(crate) struct PendingMention {
     pub queued_at: u64,
 }
 
-/// Run 을 시작할 때 정한 한도는 끝날 때까지 고정한다.
+/// 사람의 [스웜 권한]에서 AlbumLimits의 다섯 칸만 바꿀 수 있다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Limits {

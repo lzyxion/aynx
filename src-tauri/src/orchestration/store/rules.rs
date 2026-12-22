@@ -47,6 +47,11 @@ pub(in crate::orchestration) fn writable(run: &Run) -> Result<(), OrchError> {
         Ok(())
     } else if let (RunState::Paused, Some(h)) = (run.state, &run.hold) {
         Err(on_hold(h))
+    } else if run.state == RunState::Paused && run.pause_reason.as_deref() == Some("coordination-limit") {
+        Err(OrchError::new(
+            reason::RUN_PAUSED,
+            "limit-reached (coordinationMinutes) — ask the person to increase coordination time in Swarm permissions (스웜 권한) and resume",
+        ))
     } else {
         Err(state_error(run.state))
     }

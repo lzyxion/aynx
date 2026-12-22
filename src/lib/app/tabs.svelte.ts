@@ -1053,33 +1053,59 @@ export async function closeTabAsked(id: string): Promise<void> {
 
 /** 모든 탭의 것을 한 대화로 묻고, 취소하면 하나도 닫지 않는다 — 반쯤 닫힌 채 멈추지 않게 */
 export async function closeTabsAsked(ids: readonly string[]): Promise<boolean> {
-  // 원격은 요청만 보낸다 — 닫혔는지는 거울이 알려 주므로 `false`
+  // 일반 닫기는 원격 창의 탭 목록이 거울로 갱신되기 전에는 닫혔다고 보고하지 않는다.
   if (remoteLayout({ op: "closeTabs", tabs: [...ids] })) return false;
+  const close = await prepareTabClose(ids);
+  return !!close?.();
+}
+
+/** 원격 워크트리는 전송로가 든 탭을 삭제 성공 뒤에만 닫는다. 기다리는 동안 바뀐 탭은 남긴다. */
+export async function prepareTabClose(ids: readonly string[], deferred = false): Promise<(() => number) | null> {
+  if (isRemote) {
+    const req = { op: "closeTabs" as const, tabs: [...ids] };
+    // SSH 전송로가 든 탭은 삭제에 성공한 뒤에만 메인 PC에 닫기를 요청한다.
+    if (deferred) return () => {
+      remoteLayout(req);
+      return 0;
+    };
+    // 로컬 폴더는 먼저 닫는다. 거울이 갱신되기 전이라도 적용 응답이면 진행한다.
+    return (await requestRemoteLayout(req)) ? () => req.tabs.length : null;
+  }
   const alive = (): TabSpec[] => residentWindowTabs().filter((t) => ids.includes(t.id));
   const panesOf = (list: readonly TabSpec[]) => list.flatMap((t) => listPanes(t.root));
   const first = alive();
-  if (first.length === 0) return false;
-  const unsaved = unsavedVerdict(
-    "close",
-    panesOf(first).map((p) => p.id),
-    isDocDirty,
-  );
+  if (first.length === 0) return null;
+  const snapshots = deferred ? new Map(first.map((tab) => [tab, listPanes(tab.root)])) : null;
+  const paneIds = panesOf(first).map((p) => p.id);
+  const working = deferred ? workingTiles(paneIds) : [];
+  const edits = deferred ? dbEditPanes(paneIds) : [];
+  const tx = deferred ? dbTxPanes(paneIds) : [];
+  const unsaved = unsavedVerdict("close", paneIds, isDocDirty);
   if (unsaved.kind === "ask") {
-    if (!(await confirmUnsavedClose(unsaved.paneIds, docNameOf))) return false;
+    if (!(await confirmUnsavedClose(unsaved.paneIds, docNameOf))) return null;
   }
-  if (!(await confirmDbEditsClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
-  if (!(await confirmDbTxClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
-  if (!(await confirmWorkingClose(panesOf(alive()).map((p) => p.id), docNameOf))) return false;
-  const targets = alive();
-  if (targets.length === 0) return false;
-  // 기다리는 동안 닫힌 탭은 건너뛴다
-  let closed = false;
-  for (const tab of targets) {
-    if (!residentWindowTabs().some((x) => x.id === tab.id)) continue;
-    closeTab(tab.id);
-    closed = true;
-  }
-  return closed;
+  if (!(await confirmDbEditsClose(panesOf(alive()).map((p) => p.id), docNameOf))) return null;
+  if (!(await confirmDbTxClose(panesOf(alive()).map((p) => p.id), docNameOf))) return null;
+  if (!(await confirmWorkingClose(panesOf(alive()).map((p) => p.id), docNameOf))) return null;
+  return () => {
+    let closed = 0;
+    for (const tab of alive()) {
+      if (!residentWindowTabs().includes(tab)) continue;
+      if (snapshots) {
+        const before = snapshots.get(tab);
+        const panes = listPanes(tab.root);
+        if (!before || panes.some((p) => !before.includes(p))) continue;
+        const now = panes.map((p) => p.id);
+        if (workingTiles(now).some((id) => !working.includes(id)) ||
+            dbEditPanes(now).some((id) => !edits.includes(id)) ||
+            dbTxPanes(now).some((id) => !tx.includes(id)) ||
+            now.some((id) => isDocDirty(id) && (unsaved.kind !== "ask" || !unsaved.paneIds.includes(id)))) continue;
+      }
+      closeTab(tab.id);
+      closed++;
+    }
+    return closed;
+  };
 }
 
 export async function closeOtherTabsAsked(targetId: string): Promise<void> {

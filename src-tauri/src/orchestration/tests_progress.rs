@@ -311,6 +311,23 @@ fn turn_rec(n: u32, outcome: &str, tools: u32, last: Option<&str>) -> TurnRecord
     }
 }
 
+#[test]
+fn turn_timeout_notifies_each_worker_and_each_turn() {
+    let h = harness("timeout");
+    let (run, c) = start_run(&h, "timeout");
+    let (a, _) = worker(&h, &run, &c, WorkerCli::Claude, "a");
+    let (b, _) = worker(&h, &run, &c, WorkerCli::Claude, "b");
+    for (att, n) in [(&a, 1), (&b, 1), (&a, 2)] {
+        h.o.attempt_turn(&run, att, turn_rec(n, "timeout", 0, None), true);
+    }
+    let notices = h.o.notices_view();
+    let workers: Vec<_> = notices.as_array().unwrap().iter()
+        .filter(|n| n["kind"] == "turn-timeout")
+        .map(|n| n["attemptId"].as_str().unwrap())
+        .collect();
+    assert_eq!(workers, [a.as_str(), b.as_str(), a.as_str()]);
+}
+
 /// F4 — 턴 도중 진행 칸(도구 수 · 마지막 도구 · 거절 · 모델)은 보기에 곧바로 서지만 **seq · 타임라인 · 영속(= `orchestration-changed` 를 내는
 /// 길) · `wait_run` 깨우기는 없다**. 이벤트는 `orchestration-progress {runId, attemptId, turn}` 하나 · 같은 값이면 조용. 턴 끝 기록이 최종값이고,
 /// 끝난 턴에 늦게 온 진행은 덮지 않는다.

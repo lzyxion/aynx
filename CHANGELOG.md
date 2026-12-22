@@ -12,6 +12,20 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-22
+
+If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server.
+
+### What's new
+
+- **Swarm limits** — Raise worker, review and time limits in **Swarm permissions** while a swarm is running or after it stops at a limit, then resume it. Coordination time can go up to 480 minutes.
+- **Swarms from remote windows** — Send `/swarm` from a remote window in a chat tile that runs on your main PC. Your main PC keeps its current tab and focus.
+- **Next swarm** — A Codex chat that finished one swarm can start another. It no longer fails with a missing folder error.
+- **Antigravity reviewers** — Swarm reviewers now support Antigravity 1.6.2 and later 1.6 versions. Workers, coordinators and chat tiles still need 1.5.21 or a later 1.5 version.
+- **Deleting worktrees, branches and swarms** — The dialog closes right away and deletion continues in the background, so you can keep working.
+- **Browser tiles on your phone** — Swipe sideways to move to the next tile. Pinch to zoom in when you want to pan the page sideways.
+- **Fixes** — The area around a page no longer turns transparent while AI controls a browser tile.
+
 ## [0.1.27] - 2026-12-22
 
 If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server.

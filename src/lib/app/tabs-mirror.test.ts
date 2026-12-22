@@ -31,7 +31,7 @@ import { showNotice } from "$lib/app/notice";
 import {
   activeTabId, applyMirrorTabs, closePaneIn, currentWorkspaceTabs, mirrorLocalChoice, openTab, paneOf, pickTab,
   residentWindowTabs, splitActive, setRemoteLayoutSink, openPaneHere, renameTab, moveTile, closeTabsAsked, movePane,
-  placePane, openPaneBeside, queueRemoteFileUi, replaceTileWithTree,
+  placePane, openPaneBeside, queueRemoteFileUi, replaceTileWithTree, prepareTabClose,
 } from "./tabs.svelte.js";
 import type { LayoutRequest } from "$lib/mirror/request";
 
@@ -82,6 +82,25 @@ it("blocks layout edits in a remote window with one notice while no request sink
   closePaneIn("htab-1", "hpane-1");
   expect(JSON.stringify(residentWindowTabs())).toBe(before);
   expect(showNotice).toHaveBeenCalledTimes(1); // 연타해도 안내는 한 번(몇 초에 한 번)
+});
+
+it("원격 창의 SSH 워크트리는 삭제에 성공해 닫기를 호출할 때만 요청한다", async () => {
+  const send = vi.fn(async () => true);
+  setRemoteLayoutSink(send);
+  const close = await prepareTabClose(["htab-1"], true);
+  expect(send).not.toHaveBeenCalled();
+  close?.();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ op: "closeTabs", tabs: ["htab-1"] });
+});
+
+it.each([true, false, null])("원격 창의 로컬 폴더는 거울 갱신 전에도 닫기 응답(%s)을 따른다", async (answer) => {
+  applyMirrorTabs([mirrored("htab-1", ["hpane-1"])], "htab-1", { "htab-1": "hpane-1" });
+  const send = vi.fn(async () => answer);
+  setRemoteLayoutSink(send);
+  const close = await prepareTabClose(["htab-1"]);
+  if (answer) expect(close?.()).toBe(1);
+  else expect(close).toBeNull();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ op: "closeTabs", tabs: ["htab-1"] });
 });
 
 it("applies the mirror and keeps local tab picks", () => {

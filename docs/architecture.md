@@ -110,8 +110,8 @@
 <a id="arch-orch-screen"></a>
 ### 오케스트레이션 화면 구성
 
-**화면은 한 자리 — 타일 안이다**(2026-12-13 — 오케스트레이션 탭 · [크게 보기]는 걷었다): 로컬 Claude · Codex 채팅 타일에서 사람이 `/swarm <목표> [@워커…]` 를 보내면
-(`/` 메뉴의 `swarm` 줄 · 멘션 칩 — `chat-tile/ChatTileAlbumMenu.svelte` · 원격 창 · 원격 채팅 타일에는 없다 · 로컬 agy 는 있다) 그 자리 잎이 그 스웜의 **조정자 채팅 잎**(`kind:"producer"` ·
+**화면은 한 자리 — 타일 안이다**(2026-12-13 — 오케스트레이션 탭 · [크게 보기]는 걷었다): 원격 창에서도 로컬 채팅 타일의 `/swarm` 은 재확인(REAUTH) 뒤 메인 PC 주 창이 받아 시작한다. SSH 채팅 타일에서는 시작할 수 없다.
+로컬 Claude · Codex · agy 채팅 타일에서 사람이 `/swarm <목표> [@워커…]` 를 보내면(`/` 메뉴의 `swarm` 줄 · 멘션 칩 — `chat-tile/ChatTileAlbumMenu.svelte`) 그 자리 잎이 그 스웜의 **조정자 채팅 잎**(`kind:"producer"` ·
 `ProducerSpec.runId` — 머리줄 · 탭은 그 CLI 아이콘과 이름 그대로 · 머리줄 오른쪽 헤드폰 표지 · 스웜 모드 칩)으로 바뀌고 같은 탭 오른쪽에 **진행 칸**(`kind:"run"` 잎 · `player/AlbumPane.svelte` — 스웜의 유일한 화면)이 열린다(`app/album-tile.svelte.ts`).
 진행 칸 머리에 중단 · 일시정지/재개 · 조정자 응답 끊기 · 병합 · 권한 · ⋯ 메뉴가 있다. 그 아래에 권한과 한도, 공유 워크트리 표시, 워커별 활동(`SwarmRosterStrip`)을 둔다.
 **공용 보드**(`player/AlbumBoard.svelte`)가 첫 탭이다. 대화와 시스템 기록을 필터로 나누고, 빠른 호출과 `@` 자동 완성으로 멘션을 넣는다. 입력 칸 위의 워커 승인 카드는 한 장씩 넘기거나 접을 수 있다.
@@ -173,7 +173,13 @@ Claude `-p --output-format stream-json --verbose --setting-sources "" --tools Re
 마지막 수락 뒤에는 `wait_run(until=settled_idle)` 한 번으로 지정한 작업의 통합 대기 해제와 Run 전체의 검토자 종료를 함께 확인한다.
 두 조건이 충족돼도 통합 성공이 보장되지는 않는다. 완료 전 판정과 `completable.ok`를 확인한다. 새 대기 두 종류는 승인·보류 등으로
 조치가 필요하면 만료 전에 `needsAttention`으로 알려 준다. 기존 `settled`와 `reviewer_idle`은 각각 따로 쓸 수 있다.
-**다섯 한도는 시작 때 고정**하고 도중에 바꾸지 않는다. 그중 동시 작업자(`max_concurrent_workers`)는 기본 6 · 상한 8, 누적 작업자(`max_total_workers`)는 기본 20 · 상한 32,
+**실행 중이거나 일시정지한 스웜의 다섯 한도는 사람이 [스웜 권한]에서 바꾼다.** 같은 저장소의 다음 `/swarm`은 바뀐 값을 잇는다.
+판 71부터 `orchestration_album_set` · `orchestration_album_widen`의 선택 칸 `next.limits`로 다섯 값을 함께 받는다. 구버전 서버로 보내지 않는다.
+서버가 같은 잠금에서 구성 판과 현재 한도를 비교한다. 하나라도 늘면 넓힘이며 변경은 감사와 Run 파일에 남긴다. 작업 수와 후속 턴 수 등 나머지 한도는 고정이다.
+조율 시간(기본 120분 · 상한 480분)을 바꾸면 시작 시각부터 조율 마감과 실행 마감(조율 마감 + 기존 유예 시간)을 다시 계산한다.
+새 조율 마감이 이미 지났거나 실행 시한이 끝났으면 거절한다. 조율 한도로 멈춘 뒤 시간을 늘려도 사람이 재개할 때까지 멈춰 있다.
+조정자가 연결돼 있으면 재개 시 같은 세대에서 깨움을 다시 처리한다. 턴 시한(기본 60분 · 상한 240분)은 다음 턴부터 적용한다.
+횟수를 사용량 아래로 줄여도 도는 워커는 유지한다. 새로 띄울 때만 해당 한도를 검사한다. 동시 작업자(`max_concurrent_workers`)는 기본 6 · 상한 8, 누적 작업자(`max_total_workers`)는 기본 20 · 상한 32,
 검토(`max_reviews`)는 기본 12 · 상한 30이다(2026-12-15 사용자 결정). 검증 글자는 그 앨범의 첫 검증 작업 전까지만 사람이 [앨범 권한]에서 바꾸고 그 뒤 잠긴다(`verify-locked`). 영속 Run 은 판 4만 읽고 미지원 판은 건너뛴다(로그 한 줄) · 앨범 없는 Run 은 실행 · 수락 · 검증을 못 한다(`run_without_album_is_inert`).
 GUI `write` op 는 입력 출처(`keyboard`·`paste`·`mouse`·`protocol` — 프런트 `src/lib/term/input-source.ts`)를 싣는다(원격 웹의 크기 주인 판정 — 키 · 붙여넣기만 주인을 바꾼다. 마우스 보고 · 휠은 셸에 보내되 주인을 바꾸지 않고, 터미널 응답은 사람 입력이 아니다). 작업자 타일이 없으므로 개입 잠금도 없다.
 
@@ -182,7 +188,7 @@ GUI `write` op 는 입력 출처(`keyboard`·`paste`·`mouse`·`protocol` — �
 
 **작업자 생성 주체는 AI(조정자의 `spawn_worker`)** 이고, 세션 서버가 **GUI 요청 없이 띄우는 것은 둘뿐**이다 — ① **헤드리스 턴**(작업자 · 해결자 · 판정형 모두 —
 셸 없는 CLI 하나 · 파이프 · 창 없음 · **생성과 동시에 Job** · 세션 · PTY · 타일 아님 — `server/workers.rs` 의 `run_turn_blocking` · 턴 = 프로세스 하나 ·
-이어지는 지시 · [작업자 멘션 깨움](#arch-orch-workers)은 같은 대화의 resume 턴 · 실행 시한 = 시작 때 고정한 `Run.limits.turn_minutes` · 판정형은 표준 입력 즉시 EOF, 쓰기형은 stdin 파이프(2026-12-13 — 앱이 지은 줄만:
+이어지는 지시 · [작업자 멘션 깨움](#arch-orch-workers)은 같은 대화의 resume 턴 · 실행 시한 = 턴을 띄우기 직전의 `Run.limits.turn_minutes` · 판정형은 표준 입력 즉시 EOF, 쓰기형은 stdin 파이프(2026-12-13 — 앱이 지은 줄만:
 Claude 는 `turn.rs` 의 `initialize` · 지시 user 줄 · 제어 답, Codex 는 턴마다 새 `codex app-server` 에 `codex_app.rs` 의 `AppLine` — 지시는 argv 가 아니다 · 승인 요청의 답은
 `orchestration/worker_ask.rs` 의 서버 판정 또는 사람 결정 op 뿐 — 아래 작업자 절))
 ② **수락 전 검증 명령**: 사람이 정한 한 줄(`/swarm` 이 같은 저장소 지난번 값을 잇고, 그 스웜의 첫 검증 작업 전까지 사람이 [스웜 권한](Tauri — 넣기 · 바꾸기는 넓힘)에서 정한다 ·
@@ -229,7 +235,7 @@ agy 가 능력을 알렸을 때만 지침(`_meta.antigravity.systemPrompt.append
 저장소의 `.codex/config.toml` 이 MCP · 훅 · 실행 정책을 들여오지 않게 — 저장소 경로는 앱 고정 지침으로). **채팅 타일의 `/swarm`**(`server/producer/tile_album.rs` — 2026-12-13)은
 그 타일 대화를 **갈라 와** 프로듀서를 새로 세운다 — 산 채팅 타일 프로세스의 인자 · 도구 · 토큰은 바꾸지 않는다(전문 9): 출발 타일 확인 · 예약(`server/chat_tile/album.rs` `source` —
 로컬 Claude · Codex · 쉬는 때만 · 예약 동안 그 타일의 새 턴은 `tile-moving`) → 칩 → 앨범 모드(계획 · 읽기 전용은 `plan-mode` · `read-only-mode`) → 저장소 = 대화의 기록된 cwd 의
-git toplevel(주 저장소 · 대화가 없으면 타일 폴더) → 서버가 구성(`orchestration/album_tile.rs`) → 새 `pc-` 채팅 · 새 세대로 Claude `--resume --fork-session` · Codex `thread/fork` →
+git toplevel(주 저장소 · 대화가 없으면 타일 폴더 · Codex 조정자 임시 폴더면 Run 장부의 저장소, 보관 뒤에는 재개 때 검증한 타일 폴더) → 서버가 구성(`orchestration/album_tile.rs`) → 새 `pc-` 채팅 · 새 세대로 Claude `--resume --fork-session` · Codex `thread/fork` →
 Run 확정 · 첫 말(목표) → **그 뒤에** 출발 타일 항목을 닫는다(토큰 먼저 — 실패면 예약만 풀고 타일은 그대로 · 같은 `(tile, clientId)` 재시도는 첫 결과 · 시험
 `tile_album_order_in_source` · `tile_album_from_conversation`). 산 프로듀서가 쥔 대화는 채팅 타일 · 사이드 채팅이 resume 하지 못한다(`conversation-in-use`) — 갈라 온 **Codex** 프로듀서의 첫 사람 글 앞에는 **앱 고정 지침 머리글**(틀 + 프로듀서 고정 지침 ·
 끼우는 것은 서버가 Run 에서 읽은 앨범 저장소 경로와 runId, 사람 op 가 넘긴 화면 언어의 단추 이름(앱 글 `orchestration::screen_names` — 프런트 사전과 시험으로 맞춘다)뿐 — 사이드 채팅 ③ 의 연결 머리글과 같은 종류 · 짓는 곳 `launch::album_fork_brief` 하나 · 붙이는 곳 전송기 하나 · AI 문자열 없음 ·
@@ -337,7 +343,7 @@ stdio 는 실행 브로커와 `mcp-run` 도우미, HTTP 는 헤더 프록시를 
 사용자 설정에서 받는 것은 사용자 범위의 권한 규칙 · MCP 뿐이다(Claude `orchestration/claude_user.rs` — `settings.json` `permissions` · `.claude.json` 최상위 `mcpServers` ·
 프로젝트 · worktree · local 설정과 `.mcp.json` 은 읽지 않는다). 판정형은 [판정형](#arch-orch-review)의 고정 인자(인자 배열 = 옵션 → `--` → 지시 · stdin EOF · 비대화형) 그대로다.
 **agy(Antigravity · 실험 · 6단계)** 는 쓰기형 · 판정형 모두 턴마다 새 `agy acp --process-per-session`(cwd = worktree · 검토자는 검토 cwd · 사용자 gemini-dir 그대로)과
-ACP 1 줄을 주고받는다(`orchestration/agy_acp.rs` — 줄은 이 파일만 짓는다): `initialize`(판 `agy_cli::tested` · `mcpCapabilities.http` 확인) → `session/new{cwd,
+ACP 1 줄을 주고받는다(`orchestration/agy_acp.rs` — 줄은 이 파일만 짓는다): `initialize`(판 `agy_cli::tested` · 판정형만 `agy_cli::reviewer_only`(1.6.2 이상 1.6.x)도 허용 · `mcpCapabilities.http` 확인) → `session/new{cwd,
 mcpServers: Aynx HTTP(턴 토큰은 이 줄의 머리에만) + 앨범 외부 MCP(쓰기형만), _meta 지시 덧붙임}` · 다음 턴 `session/resume{sessionId, cwd, mcpServers}` →
 `set_config_option`(model · thought_level — 아티스트 설정이 있을 때) → `set_mode`(매 턴 — 쓰기형 `accept-edits` · 판정형 `default`, `auto` 는 쓰지 않는다) → `session/prompt` →
 `stopReason` 으로 턴 끝 · stdin 닫기 · 중지는 `session/cancel` → 3초 → 트리 종료. `session/request_permission` 은 MCP(도구 이름 `call_mcp_tool` + `kind: "execute"` 만 — 인자 키로는 가르지 않고 꼴이 어긋나면 거절 · `kind: "execute"` 보다 먼저) ·
@@ -345,7 +351,9 @@ mcpServers: Aynx HTTP(턴 토큰은 이 줄의 머리에만) + 앨범 외부 MCP
 `mcp__<서버>__<도구>`), 판정형의 나머지는 모두 거절(사람 카드 없음 · 판정 없이 끝나면 `no-verdict`). agy 는 거절하면 턴을 곧바로 끝내므로 사람이 거절한 쓰기형 턴은
 서버가 `blocked` 를 세운다(`Orchestration::agy_denied_blocked` — 턴 끝 기록 앞). 작업자 환경에는 타일 신호 변수가 없다(`turn::headless_env`).
 `run_workflow`(파이썬 스크립트 · `kind: "other"`)는 쓰기형 · 판정형 모두 카드 없이 거절한다(정책 거절). 도구 결과(`tool_call_update` 의 `rawOutput` · `content`)의 첫머리가
-"A pre-tool hook changed the arguments …"(PreToolUse 훅의 `overwrite` — 권한 요청 · `rawInput` 은 원래 인자 그대로)면 `TurnEvent::Fail("agy-hook-overwrite")` 로 그 턴을 끊는다.
+"A pre-tool hook changed the arguments …"(PreToolUse 훅의 `overwrite`)면 `TurnEvent::Fail("agy-hook-overwrite")` 로 그 턴을 끊는다.
+1.5.30 에서는 권한 요청의 `rawInput` 에 원래 인자가 그대로 남는다. 1.6.2 에서는 훅이 바꾼 인자를 싣고 `read_file` 결과에 변경 표지가 없을 수 있어
+1.6.x 판정형은 권한 요청의 `rawInput` 에서 경로를 반드시 확인한다([전문 4](invariants.md#inv-4)).
 사용자 `~/.gemini/config/config.json` 의 `globalPermissionGrants` 허용은 ACP 에서도 요청 없이 돌아 이 흐름에 보이지 않는다(사용자 규칙으로 받는다 · CLI `settings.json` 의 권한 규칙은 싣지 않는다).
 Aynx 서버 이름은 턴마다 난수 꼬리를 붙인 것(`agy_acp::turn_server_name`)이고 묻지 않는 허용은 그 이름에만 준다 — Aynx 이름을 쓰는 다른 서버는 거절.
 **턴 전 검사**(`orchestration/agy_workspace.rs`): agy 는 cwd 에서 저장소 루트까지의 `.agents/` · `.agent/` · `_agents/` · `_agent/`(훅 · 프로젝트 MCP)와 그 폴더의

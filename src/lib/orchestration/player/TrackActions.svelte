@@ -38,6 +38,7 @@
     overridableVerify,
     reviewLine,
     reviewTurnLine,
+    turnReasonText,
     REVIEW_TURN_KEY,
     REVIEW_STATE_KEY,
     fileStatusLetter,
@@ -122,6 +123,13 @@
   const lv = $derived(detail.lastVerify?.[task.id]);
   const rvw = $derived(reviewLine(detail, task));
   const rturn = $derived(reviewTurnLine(detail, task));
+  const reviewFailure = $derived.by(() => {
+    const reason = rturn?.reason;
+    if (!reason) return "";
+    if (reason !== "agy-untested-version") return turnReasonText(reason, t);
+    const version = detail.attempts?.find((a) => a.id === rturn?.attemptId)?.turns?.at(-1)?.cliVersion;
+    return t("orch.reviewer.turn.agyVersion", { cli: version ? `Antigravity ${version}` : "Antigravity" });
+  });
   const steps = $derived(roleSteps(task, t));
   const judged = $derived(judgmentRows(detail, task.id, t));
   const ready = $derived(readinessLine(task, t));
@@ -368,7 +376,7 @@
       {/if}
       {#if rturn}
         <p class={rturn.phase === "failed" ? "meta blocked" : "meta"} data-review-turn={rturn.phase} title={t("orch.reviewer.turn.title")}>
-          {keyText(REVIEW_TURN_KEY, rturn.phase, t, { reason: rturn.reason ?? "" })}
+          {keyText(REVIEW_TURN_KEY, rturn.phase, t, { reason: reviewFailure })}
           {#if rturn.model}<span class="chip faint" data-review-turn-model title={rturn.model}>{t("orch.reviewer.turn.model", { model: modelLabel(rturn.model) })}</span>{/if}
         </p>
       {/if}

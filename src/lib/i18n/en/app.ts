@@ -1403,6 +1403,8 @@ export const app: Record<keyof typeof koApp, string> = {
   "projects.worktrees.open.title": "{path}",
   "projects.worktrees.remove": "Remove…",
   "projects.worktrees.remove.aria": "Remove the {branch} worktree",
+  "deleting": "Deleting",
+  "cleanupSkipped": "A selected folder is already being deleted. Your request did not run. Try again shortly.",
   "projects.worktrees.remove.title": "Remove worktree",
   "projects.worktrees.remove.confirm": "Remove the '{branch}' worktree ({path})? git refuses if there are uncommitted changes.",
   "projects.worktrees.remove.deleteBranch": "Also delete the branch {branch}",

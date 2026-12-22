@@ -32,7 +32,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub(crate) const PROTOCOL_MIN: u32 = 7;
 /// 옛 서버는 모르는 칸을 **버린다** — 칸을 더할 때 버려지면 위험한 것(예: `autoCommit` · `readOnly` · `files` · `remember`)은 표지를 두고
 /// 옛 서버에 보내지 않는다.
-pub(crate) const PROTOCOL_MAX: u32 = 70;
+pub(crate) const PROTOCOL_MAX: u32 = 71;
 
 /// 이하 `*_PROTOCOL` = 그 op · 칸이 서는 판. 낮으면 그 op 만 보내지도 받지도 않는다(표지만인 것은 따로 적는다).
 pub(crate) const DB_PROTOCOL: u32 = 8;
@@ -204,6 +204,8 @@ pub(crate) const SIDE_CHAT_ROOM_NEW_TALK_PROTOCOL: u32 = 68;
 pub(crate) const BROWSER_READ_PROTOCOL: u32 = 69;
 /// 판 70 — 대화 삭제 시 연결된 종결 스웜 기록 · 워커 대화 조회(`orchestration_delete_targets`)와 종결 스웜 영구 삭제(`orchestration_delete_run`).
 pub(crate) const ALBUM_DELETE_PROTOCOL: u32 = 70;
+/// 판 71 — 사람의 스웜 권한 변경에 선택 칸 next.limits 추가.
+pub(crate) const ALBUM_LIMITS_PROTOCOL: u32 = 71;
 
 pub(crate) const PRODUCER_PROTOCOL: u32 = 20;
 

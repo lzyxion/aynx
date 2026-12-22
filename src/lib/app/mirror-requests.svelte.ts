@@ -124,7 +124,7 @@ async function sendLayoutNow(req: LayoutRequest): Promise<RemoteLayoutResult> {
     return true;
   } catch (e) {
     const r = refusalOf(e);
-    showNotice(r ? refuseText(r) : t("app.mirror.refuse.other", { error: String(e) }));
+    showNotice(r ? refuseText(r) : t("app.mirror.refuse.other", { error: t("app.error.unknown") }));
     return r === null || r === "timeout" ? null : false;
   }
 }
@@ -138,7 +138,7 @@ export function startRemoteLayoutRequests(): void {
 // 메인 PC 주 창 — 받아 적용하기
 // ---------------------------------------------------------------------------
 
-const fail = (r: Refusal, why = ""): string => `[mirror-${r}]${why ? ` ${why}` : ""}`;
+const fail = (r: Refusal): string => `[mirror-${r}]`;
 
 function tabById(id: string): TabSpec | null {
   return residentWindowTabs().find((tab) => tab.id === id) ?? null;
@@ -348,6 +348,22 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 async function handle(msg: unknown): Promise<void> {
   if (!isObj(msg) || typeof msg.id !== "number") return;
+  // GUI가 producer_tile_album 재확인 뒤에만 붙이는 바깥 칸이다. ALLOW인 msg.request로는 시작할 수 없다.
+  if (isObj(msg.album)) {
+    const input = msg.album;
+    let album;
+    let error = null;
+    try {
+      const { startMirroredAlbum } = await import("./album-tile.svelte.js");
+      if (typeof input.tile !== "string" || typeof input.text !== "string" || typeof input.clientId !== "string"
+        || !Array.isArray(input.mentions) || !input.mentions.every((m) => typeof m === "string")) throw new Error("[mirror-invalid]");
+      album = await startMirroredAlbum({ ...input, tile: input.tile, text: input.text, clientId: input.clientId, mentions: input.mentions });
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    await invoke("mirror_respond", { id: msg.id, error, album }).catch(() => {});
+    return;
+  }
   const device = typeof msg.device === "string" ? msg.device : "";
   const req = parseLayoutRequest(msg.request);
   let error: string | null;
@@ -355,7 +371,7 @@ async function handle(msg: unknown): Promise<void> {
     error = req ? await applyLayoutRequest(req, device) : fail("invalid");
   } catch (e) {
     console.warn("[aynx] 원격 배치 요청을 적용하지 못했습니다:", e);
-    error = fail("invalid", String(e).slice(0, 120));
+    error = fail("invalid");
   }
   await invoke("mirror_respond", { id: msg.id, error }).catch(() => {});
 }

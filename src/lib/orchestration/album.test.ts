@@ -1,6 +1,7 @@
 // 오케스트레이션 탭 ② 스웜 판의 순수 층(`model/album.ts`) — 작업 글리프 · 현재 작업 · 사람 필요 사유 순서 · 참여 워커 ·
 // 조정자 끝남 알림 문구(이미 멈춘 스웜) — 노트 2026-10-29-orchestration-player-tab 3-2 · 8절 단계 2.
 import { describe, expect, it } from "vitest";
+import { albumLimits, editableLimit, limitChanges, limitUsage, reachedLimits } from "./album-config";
 import { translate } from "$lib/i18n/dict";
 import type { Key } from "$lib/i18n/keys";
 import {
@@ -115,6 +116,49 @@ function run(tasks: TaskView[], attempts: AttemptView[], extra: Partial<RunDetai
 }
 
 const awaiting = (taskId: string): IntegrationJobView => ({ jobId: "j", taskId, phase: "awaiting-approval", startedAt: 0, candidate: "c", old: "o" });
+
+it("한도 변경은 늘린 칸 하나도 넓힘이며 고정 한도는 보내지 않는다", () => {
+  const { limits } = run([], []);
+  const draft = albumLimits(limits);
+  expect(Object.keys(draft)).toHaveLength(5);
+  expect(draft).not.toHaveProperty("maxTasks");
+  expect(limitChanges(limits, { ...draft, maxTotalWorkers: 1 })).toEqual({ dirty: true, wider: false, valid: true });
+  expect(limitChanges(limits, { ...draft, maxTotalWorkers: 1, coordinationMinutes: 480 })).toEqual({ dirty: true, wider: true, valid: true });
+  for (const coordinationMinutes of [0, 1.5, 481]) expect(limitChanges(limits, { ...draft, coordinationMinutes }).valid).toBe(false);
+});
+
+it("사용량 미만으로 줄여도 실제 수와 남은 시간을 보이고 고정 한도는 사유만 알린다", () => {
+  const d = run([], [att("a", "t", { state: "running", turns: [turn(1, "running")] }), att("b", "b")]);
+  d.limits.maxTotalWorkers = 1;
+  d.remaining.totalWorkers = d.remaining.tasks = d.remaining.turns = d.remaining.reviews = 0;
+  d.coordinationDeadlineAt = NOW + 90_000;
+  const usage = limitUsage(d, NOW, tr);
+  expect(usage.maxTotalWorkers).toBe("사용 2 · 남음 0");
+  expect(usage.turnMinutes).toContain("29:00");
+  expect(usage.coordinationMinutes).toContain("1:30");
+  expect(reachedLimits(d, NOW)).toEqual(["maxTotalWorkers", "maxReviews", "maxTasks", "maxDeliveries"]);
+  for (const [detail, name, editable] of [["maxTasks", "작업 수", false], ["maxDeliveries", "턴 수", false],
+    ["coordination-time", "조율 시간", true], ["maxTotalWorkers", "총 워커", true], ["maxReviews", "판정", true]] as const) {
+    expect(noticeText({ kind: "limit", runName: "s", detail }, tr)).toContain(name);
+    expect(editableLimit("limit", detail)).toBe(editable);
+  }
+});
+
+it("동시 자리가 다 차도 사용량만 보이고 현재 열린 시도의 마지막 턴만 시한 경고를 낸다", () => {
+  const a = att("a", "t", { turns: [turn(1, "timeout")] });
+  const t = task("t", "active", { currentAttempt: "b" });
+  const d = run([t], [a], { coordinationDeadlineAt: NOW + 60_000 });
+  d.remaining.concurrentWorkers = 0;
+  expect(limitUsage(d, NOW, tr).maxConcurrentWorkers).toBe("사용 3 · 남음 0");
+  expect(reachedLimits(d, NOW)).toEqual([]);
+  t.currentAttempt = "a";
+  expect(reachedLimits(d, NOW)).toEqual(["turnMinutes"]);
+  a.state = "stopped";
+  expect(reachedLimits(d, NOW)).toEqual([]);
+  a.state = "idle";
+  a.turns = [turn(1, "timeout"), turn(2, "running")];
+  expect(reachedLimits(d, NOW)).toEqual([]);
+});
 
 describe("작업 글리프", () => {
   it("쓰기형 턴이 돌면 이퀄라이저 · 판정형만 돌면 보라 · 쉬면 번호", () => {

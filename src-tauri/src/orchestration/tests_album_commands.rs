@@ -168,7 +168,7 @@ fn album_change_rejects_ended_and_orphaned() {
 }
 
 #[test]
-fn album_change_cannot_write_limits_or_verify_metadata() {
+fn album_change_rejects_invalid_limits_and_verify_metadata() {
     let h = harness();
     verify(&h);
     let before = serde_json::to_value(h.run()).unwrap();
@@ -237,6 +237,181 @@ fn album_change_validates_members_and_rules() {
         assert_eq!(change(&h, a, true, true).unwrap_err().code, want, "{key}");
         assert_eq!(h.run().album.unwrap().rev, 1);
     }
+}
+
+#[test]
+fn limits_extend_from_start_and_resume_wakes_the_live_coordinator() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use super::super::wake::{Due, BATCH_MS};
+    let clock = Arc::new(AtomicU64::new(1_000_000));
+    let c = clock.clone();
+    let h = harness_with_clock(None, Arc::new(|_, _| {}), None, Arc::new(move || c.load(Ordering::SeqCst)));
+    let start = h.run().created_at;
+    clock.store(start + 121 * 60_000, Ordering::SeqCst);
+    h.o.tick();
+    assert_eq!(h.run().pause_reason.as_deref(), Some("coordination-limit"));
+    // 원격 ALLOW인 _set과 재개만으로는 시간 한도를 풀 수 없다.
+    assert_eq!(change(&h, with_limits(&h, 480), false, false).unwrap_err().code, "widens");
+    assert_eq!(h.o.resume(&h.id).unwrap_err().code, "limit-reached");
+    assert!(h.spawn(WRITE, "paused").unwrap_err().contains("스웜 권한"));
+    for (minutes, code) in [(119, "deadline-passed"), (121, "deadline-passed"), (481, "bad-args")] {
+        let n = with_limits(&h, minutes);
+        assert_eq!(change(&h, n, true, false).unwrap_err().code, code);
+        assert_eq!(h.run().album.unwrap().rev, 1);
+    }
+    change(&h, with_limits(&h, 480), true, false).unwrap();
+    let run = h.run();
+    assert_eq!(run.coordination_deadline_at, start + 480 * 60_000);
+    assert_eq!(run.execution_deadline_at, start + 510 * 60_000);
+    assert_eq!(run.state, RunState::Paused);
+    h.o.resume(&h.id).unwrap();
+    assert_eq!(h.run().state, RunState::Running);
+    let seat = h.o.lock().runs[&h.id].coordinator.as_ref().unwrap().1.clone();
+    assert!(matches!(h.o.wake_check(&seat, true, None, None), Due::At(_)));
+    clock.fetch_add(BATCH_MS, Ordering::SeqCst);
+    assert!(h.o.wake_reserve(&seat, None, None).unwrap().text.contains("resumed"));
+}
+
+fn with_limits(h: &H, minutes: u32) -> Value {
+    let mut body = next(h);
+    let l = h.run().limits;
+    body["limits"] = json!({"maxConcurrentWorkers": l.max_concurrent_workers, "maxTotalWorkers": l.max_total_workers,
+        "turnMinutes": l.turn_minutes, "maxReviews": l.max_reviews, "coordinationMinutes": minutes});
+    body
+}
+
+#[test]
+fn mixed_limit_changes_require_widen_against_the_current_limits() {
+    let h = harness();
+    assert_eq!(change(&h, with_limits(&h, 60), false, false).unwrap()["widened"], false);
+    let before = h.run().limits;
+    // 시작 때보다 낮아도 현재 60분보다 길다. 다른 칸을 함께 줄여도 전체가 넓힘이다.
+    let mut mixed = with_limits(&h, 90);
+    mixed["limits"]["maxTotalWorkers"] = json!(before.max_total_workers - 1);
+    assert_eq!(change(&h, mixed.clone(), false, false).unwrap_err().code, "widens");
+    assert_eq!(h.run().limits, before);
+    assert_eq!(change(&h, mixed, true, false).unwrap()["widened"], true);
+    let after = h.run().limits;
+    assert_eq!((after.coordination_minutes, after.max_total_workers), (90, before.max_total_workers - 1));
+}
+
+#[test]
+fn limits_are_human_only_and_survive_reload_and_the_next_swarm() {
+    let dir = std::env::temp_dir().join(format!("aynx-limits-{}", new_id("run").unwrap()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (h, audits, _events) = observed(Some(dir.clone()));
+    for (key, raised) in [("maxConcurrentWorkers", 7), ("maxTotalWorkers", 21), ("maxReviews", 3), ("turnMinutes", 74), ("coordinationMinutes", 121)] {
+        let mut n = with_limits(&h, 100);
+        n["limits"][key] = json!(raised);
+        assert_eq!(change(&h, n, false, false).unwrap_err().code, "widens");
+    }
+    let mut n = with_limits(&h, 240);
+    n["limits"]["maxTasks"] = json!(1000);
+    assert_eq!(change(&h, n, true, false).unwrap_err().code, "bad-args");
+    let mut n = with_limits(&h, 240);
+    n["limits"]["maxReviews"] = json!(12);
+    n["limits"]["maxTotalWorkers"] = json!(30);
+    n["limits"]["turnMinutes"] = json!(80);
+    assert_eq!(change(&h, n, true, false).unwrap()["widened"], true);
+    let entry = audits.try_iter().find(|a| a.event == "album_changed").unwrap();
+    let limit = entry.orchestration.unwrap().limits.unwrap();
+    assert_eq!((limit.coordination_minutes, limit.max_total_workers), (240, 30));
+    assert_eq!((limit.max_reviews, limit.turn_minutes), (12, 80));
+    let mut old = serde_json::to_value(limit).unwrap();
+    for key in ["maxReviews", "turnMinutes"] {
+        old.as_object_mut().unwrap().remove(key).unwrap();
+    }
+    let old: crate::audit::AuditLimits = serde_json::from_value(old).unwrap();
+    assert_eq!((old.max_reviews, old.turn_minutes), (0, 0));
+    h.o.flush_saves();
+    let saved = super::super::persist::load_orphans(&dir, |_, e| panic!("{e}")).pop().unwrap();
+    assert_eq!(saved.limits, h.run().limits);
+    assert_eq!(saved.execution_deadline_at, h.run().execution_deadline_at);
+    let artists = inputs().artists.unwrap();
+    let last = h.o.last_album(&saved.repo, &artists);
+    let tile = super::super::album_tile::build(&artists, &last, &[], AlbumMode::Ask, Vec::new()).unwrap();
+    assert_eq!(tile.input.validate(1).unwrap().1, saved.limits);
+    drop(h);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn limits_cannot_revive_expired_or_stopping_runs() {
+    for stopping in [false, true] {
+        let h = harness();
+        h.edit(|run| {
+            if stopping {
+                run.state = RunState::Stopping;
+            } else {
+                run.execution_deadline_at = 1_000_000;
+            }
+        });
+        assert_eq!(change(&h, with_limits(&h, 480), true, false).unwrap_err().code, "run-stopped");
+    }
+}
+
+#[test]
+fn raising_reviews_reopens_the_budget() {
+    let h = harness();
+    let report = h.reported();
+    let mut n = with_limits(&h, 120);
+    n["limits"]["maxReviews"] = json!(1);
+    change(&h, n, false, false).unwrap();
+    let first = h.spawn(JUDGE, "first").unwrap();
+    h.job();
+    h.finish_judge(first["attemptId"].as_str().unwrap(), &report, ReviewVerdict::Pass);
+    assert!(h.spawn(JUDGE, "exhausted").unwrap_err().contains("maxReviews"));
+    assert!(h.o.notices_view().as_array().unwrap().iter().any(|n| n["detail"] == "maxReviews"));
+    let mut n = with_limits(&h, 120);
+    n["limits"]["maxReviews"] = json!(2);
+    change(&h, n, true, false).unwrap();
+    h.spawn(JUDGE, "second").unwrap();
+    assert_eq!(h.run().review_count(), 2);
+}
+
+#[test]
+fn shrinking_below_usage_preserves_turns_and_raising_reopens_slots() {
+    let h = harness();
+    let a = h.spawn(WRITE, "first").unwrap()["attemptId"].as_str().unwrap().to_string();
+    let first = h.job();
+    let spawn = |id: &str| {
+        let task = h.call("create_task", json!({"requestId": format!("task-{id}"), "title": id, "goal": "작업"})).unwrap();
+        h.call("spawn_worker", json!({"requestId": id, "taskId": task["task"]["id"], "role": WRITE}))
+    };
+    let b = spawn("second").unwrap()["attemptId"].as_str().unwrap().to_string();
+    let _second = h.job();
+    let mut n = with_limits(&h, 90);
+    n["limits"]["maxConcurrentWorkers"] = json!(1);
+    n["limits"]["maxTotalWorkers"] = json!(1);
+    n["limits"]["turnMinutes"] = json!(10);
+    assert_eq!(change(&h, n, false, false).unwrap()["widened"], false);
+    assert_eq!(first.turn.turn_minutes, 73);
+    assert_eq!(h.run().live_workers(), 2);
+    assert!(spawn("concurrent").unwrap_err().contains("maxConcurrentWorkers"));
+    let limits = || {
+        h.o.notices_view().as_array().unwrap().iter().filter(|n| n["kind"] == "limit")
+            .map(|n| n["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert!(limits().is_empty());
+    h.idle(&a);
+    h.idle(&b);
+    assert!(spawn("total").unwrap_err().contains("maxTotalWorkers"));
+    let ids = limits();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(h.o.notices_ack(&ids), 1);
+    assert!(spawn("again").unwrap_err().contains("maxTotalWorkers"));
+    assert!(limits().is_empty());
+    let mut n = with_limits(&h, 90);
+    n["limits"]["maxTotalWorkers"] = json!(2);
+    change(&h, n, true, false).unwrap();
+    assert!(spawn("two").unwrap_err().contains("maxTotalWorkers"));
+    assert_eq!(limits().len(), 1);
+    assert_ne!(limits(), ids);
+    let mut n = with_limits(&h, 90);
+    n["limits"]["maxTotalWorkers"] = json!(3);
+    change(&h, n, true, false).unwrap();
+    spawn("third").unwrap();
+    assert_eq!(h.job().turn.turn_minutes, 10);
 }
 
 #[test]
@@ -501,7 +676,8 @@ fn album_config_has_no_mcp_writer() {
         ];
         for caller in &callers {
             assert!(!super::super::is_tool_for(caller, cmd));
-            let e = h.o.call_tool(caller, cmd, Some(&json!({}))).unwrap_err();
+            let request = json!({"runId": h.id, "expectRev": 1, "next": with_limits(&h, 240), "riskConfirmed": true});
+            let e = h.o.call_tool(caller, cmd, Some(&request)).unwrap_err();
             assert!(e.contains("Unknown tool"), "{cmd}: {e}");
         }
         assert!(!super::super::preallowed_tools().any(|name| name == cmd));

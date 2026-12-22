@@ -71,6 +71,27 @@ pub(crate) struct AlbumLimits {
     pub max_reviews: u32,
 }
 
+impl AlbumLimits {
+    /// 시작과 변경이 같은 범위 검사를 거친다. 숨은 한도는 원래 값을 유지한다.
+    pub(super) fn apply(self, old: Limits) -> Result<(Limits, bool), OrchError> {
+        let values = [self.max_concurrent_workers, self.max_total_workers, self.coordination_minutes, self.turn_minutes, self.max_reviews];
+        let previous = [old.max_concurrent_workers, old.max_total_workers, old.coordination_minutes, old.turn_minutes, old.max_reviews];
+        if values.iter().zip(repo::LIMIT_TABLE).any(|(n, (_, _, max))| !(1..=max).contains(n)) {
+            return Err(bad("앨범 한도가 범위를 벗어났습니다"));
+        }
+        let widened = values.into_iter().zip(previous).any(|(n, before)| n > before);
+        let limits = Limits {
+            max_concurrent_workers: self.max_concurrent_workers,
+            max_total_workers: self.max_total_workers,
+            coordination_minutes: self.coordination_minutes,
+            turn_minutes: self.turn_minutes,
+            max_reviews: self.max_reviews,
+            ..old
+        };
+        Ok((limits, widened))
+    }
+}
+
 fn bad(text: &str) -> OrchError {
     OrchError::new("bad-args", text)
 }
@@ -123,21 +144,7 @@ impl AlbumInput {
             return Err(bad("앨범 멤버 · 깨움 · 되돌림 한도가 올바르지 않습니다"));
         }
         let members = member_shape(&self.members, &self.accept)?;
-        let l = self.limits;
-        for (n, (_, _, max)) in [
-            l.max_concurrent_workers,
-            l.max_total_workers,
-            l.coordination_minutes,
-            l.turn_minutes,
-            l.max_reviews,
-        ]
-        .into_iter()
-        .zip(repo::LIMIT_TABLE)
-        {
-            if !(1..=max).contains(&n) {
-                return Err(bad("앨범 한도가 범위를 벗어났습니다"));
-            }
-        }
+        let (limits, _) = self.limits.apply(Limits::default())?;
         let album = AlbumConfig {
             rev: 1,
             members,
@@ -159,14 +166,6 @@ impl AlbumInput {
             return Err(OrchError::new("risk-not-confirmed", "위험 확인이 필요합니다"));
         }
         let verify = validate_input(self.verify.clone(), self.risk_confirmed)?;
-        let limits = Limits {
-            max_concurrent_workers: l.max_concurrent_workers,
-            max_total_workers: l.max_total_workers,
-            coordination_minutes: l.coordination_minutes,
-            turn_minutes: l.turn_minutes,
-            max_reviews: l.max_reviews,
-            ..Limits::default()
-        };
         Ok((album, limits, verify))
     }
 }

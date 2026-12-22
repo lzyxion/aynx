@@ -31,7 +31,9 @@
   (비밀번호는 여전히 아니고, 볼트가 잠겨 있으면 그 접속은 아예 서지 않는다).
   **위임의 편집은 호스트 폼 · 타일 AI 권한 팝오버 · 설정 가져오기(사람이 미리 보기에서 확정) — 모두 Tauri 명령뿐이고 MCP 에는 위임·권한을 바꾸는 도구가 없다**(오케스트레이션 조율 도구는 Run 장부만 바꾼다 · 설정 가져오기는 기본이 파일 값 그대로이고 [Off 로 들이기]를 고를 수 있으며, 위임 블록의 신원 스냅샷을 그대로 옮겨 이 PC 의 대상이 다르면 저절로 꺼진다 — `settings_transfer` · 원격 창에서는 막힘 → [docs/log/2026-11-17-settings-transfer.md](log/2026-11-17-settings-transfer.md)).
   **Run(스웜)은 사람이 로컬 채팅 타일에서 `/swarm <목표> [@워커…]` 를 보내는 Tauri 명령 `producer_tile_album` 하나로만 열린다**(2026-12-13 —
-  원격 창은 REAUTH(화면은 원격 창에 `/swarm` 을 내지 않는다) · 원격 채팅 타일 · 계획 모드 · 읽기 전용 모드에서는 열리지 않는다 · 로컬 agy 채팅 타일은 연다(칩 `default` → ask · `acceptEdits` → edits · `auto` → auto ·
+  원격 창에서도 메인 PC의 Claude · Codex · agy 채팅 타일은 REAUTH 뒤에 연다. GUI가 재확인한 요청만 거울 수신 채널로 주 창에 넘긴다.
+  주 창이 잠겼거나 해당 타일이 없으면 시작하지 않는다. 주 창이 시작과 배치 · 종료 뒤 채팅 복귀를 맡는다. 일반 `mirror_request`(ALLOW)로는 시작할 수 없다.
+  SSH 채팅 타일 · 계획 모드 · 읽기 전용 모드에서는 열리지 않는다 · 로컬 agy 채팅 타일은 연다(칩 `default` → ask · `acceptEdits` → edits · `auto` → auto ·
   `plan` 은 `plan-mode` 거절 · 조정자는 아래 [전문 4](#inv-4) 의 agy 조정자) · 서버는 `/swarm` 글을 보지 않고 목표 · 멘션 이름만 받는다).
   구성은 사람 화면 없이 서버가 사람의 선택으로 짓는다(`orchestration/album_tile.rs`) — 멤버 = 사람이 멘션한 아티스트(없으면 같은 저장소 지난번 멤버) ·
   앨범 모드 = 그 타일의 권한 모드 칩(사람이 고른 값 · 없으면 CLI 가 알린 값 · 모르면 가장 좁은 ask — bypass · Codex 전체 접근은 잇지 않고 edits) · 외부 MCP = 그 타일에 사람이 고른 서버 · 수락 규칙 · 검증 · 한도 · 깨움 상한 = 같은 저장소 지난번 값(처음이면 검증 없음 · 기본 한도).
@@ -41,8 +43,10 @@
   [docs/log/2026-12-13-orchestration-in-tile.md](log/2026-12-13-orchestration-in-tile.md) 5.1 · 5.3.
   **범위는 사람만 정한다 — AI · MCP 에는 앨범을 열거나 구성을 넓힐 길이 없다**(시험 `album_opens_only_from_human_op` · `start_run_is_gone` ·
   `album_config_has_no_mcp_writer` · `run_without_album_is_inert` · `tile_album_order_in_source`). **앨범 구성을 바꾸는 길은 사람의 Tauri `orchestration_album_widen` ·
-  `_set` 둘뿐이고, 화면은 [앨범 권한]과 프로듀서 타일 머리줄의 모드 칩 메뉴(앨범 모드)다**(서버 `widens` 하나가 넓힘 판정 · `_set` 은 넓힘을 거절, 시험 `album_set_rejects_widening` ·
-  원격 창은 넓힘만 REAUTH · 다음 턴부터 지금 rev). 앨범 기억 허용(작업자 승인 카드의 [이 앨범 동안 허용])은 사람의 결정 op 로만 더해지고 지우기는 사람 op
+  `_set` 둘뿐이고, 화면은 [앨범 권한]과 프로듀서 타일 머리줄의 모드 칩 메뉴(앨범 모드)다**(서버가 구성 · 검증 · 한도의 넓힘을 판정 · `_set` 은 넓힘을 거절, 시험 `album_set_rejects_widening` ·
+  원격 창은 넓힘만 REAUTH · 턴 권한은 다음 턴부터 지금 rev).
+  실행 중 · 일시정지 중인 스웜의 동시 워커 · 총 워커 · 검토 수 · 조율 시간 · 턴 시한 변경도 이 두 명령만 받는다.
+  조정자 · MCP · 메신저로 바꿀 수 없다. 한도 변경은 서버가 현재 값과 비교하고 감사에 남긴다. 앨범 기억 허용(작업자 승인 카드의 [이 앨범 동안 허용])은 사람의 결정 op 로만 더해지고 지우기는 사람 op
   `orchestration_album_allow_remove`(좁힘 · 원격 ALLOW) 하나다([전문 4](#inv-4)).
   **아티스트는 권한 없는 프로필**(이름 · 아이콘 · CLI · 종류 · 모델 · 강도 · 지침 — `orchestration-artists.toml` · 시험 `artist_has_no_permission`)이고,
   편집은 Tauri `orchestration_artist_set` · `_remove` 와 아티스트가 0명일 때 설치된 CLI 로 기본 둘을 만드는 `orchestration_artists_seed` 뿐(원격 ALLOW · 산 앨범의 멤버는 삭제 거절).
@@ -210,7 +214,8 @@
   **임시 역할에는 Full 이 없다** — 쓰기형은 `Grade::Edit` 까지, 판정형은 `Grade::ReadOnly` 다. 임시 역할도 턴마다 사람이 정한 앨범 모드(`AlbumConfig.mode`) ·
   외부 MCP(`album.external_mcp`) · 앨범 기억 허용(`Run.album_allows`)을 잇는다(판정형의 읽기 전용 제한 · 아래 agy 제한은 그대로).
   두 길 모두 Run 의 한도를 함께 쓴다 — 동시 작업자(`max_concurrent_workers`) 기본 6 · 상한 8, 총 작업자(`max_total_workers`) 기본 20 · 상한 32,
-  총 판정(`max_reviews`) 기본 12 · 상한 30.
+  총 판정(`max_reviews`) 기본 12 · 상한 30. 조율 시간 기본 120분 · 상한 480분, 턴 시한 기본 60분 · 상한 240분이다.
+  한도를 줄여도 진행 중인 턴은 유지하며 턴 시한은 다음 턴부터 바뀐다. 조율 시간 변경은 시작 시각 기준이며 실행 유예 시간은 바뀌지 않는다.
   작업자의 실효 권한은 **앱이 지은 것**(앨범 모드의 대응 + 사용자 권한 규칙 + 앨범 기억 허용)이고, 사용자 환경의 trust · 기본 모드 · 훅 · 플러그인 · 프로필이 무엇이든 같아야 한다.
   **앨범 모드**(ask · edits · auto)는 프로듀서 타일의 권한 모드 칩이 정하고(시작 때 그 타일의 칩 · 그 뒤 칩 메뉴 = `_set`/`_widen` · 다음 턴부터) worktree 안 파일 편집은 늘 묻지 않는다.
   Claude = `acceptEdits`(ask · edits) · `auto`(auto), Codex = `on-request` + `workspace-write`(edits · auto 는 Codex 자동 검토 `auto_review`),
@@ -222,7 +227,7 @@
   정확한 명령 글자 · MCP = 서버 + 도구 이름 · agy 파일 바꾸기 = 경로 하나 · 그 밖의 도구 · 대상을 모르는 요청 · 숨은 서식 문자(양방향 제어 · 폭 없는 글자 — 카드에는
   `⟨U+202E⟩` 꼴로 드러난다)가 든 명령 · 경로는 기억할 수 없다), 대화형 도구(질문 · 계획 — 곧바로 거절). 중단 중 · 끝난 앨범의 카드에는 사람 결정도 닿지 않는다(`run-stopped`).
   agy 의 MCP 요청은 도구 이름 `call_mcp_tool` 하나로만 가른다 — 인자 키(`ServerName` · `ToolName`)만 붙은 명령 · 편집은 MCP 로 보지 않는다(채팅 타일 · 사이드 채팅도 같다). agy 의 Aynx 작업자 · 검토자 도구 호출과
-  worktree(검토자는 검토 자리) 안 읽기는 앱이 고정 규칙으로 허용하고, **agy 판정형은 사람 카드 없이 편집 · 명령 · 그 밖의 도구를 모두 거절한다**(`orchestration::agy_acp`). **MCP · 메신저 다리 · 프로듀서 · 깨움에는 결정하는
+  worktree(검토자는 검토 자리 · 빈 cwd) 안 읽기는 앱이 고정 규칙으로 허용하고, **agy 판정형은 사람 카드 없이 편집 · 명령 · 그 밖의 도구를 모두 거절한다**(`orchestration::agy_acp`). **MCP · 메신저 다리 · 프로듀서 · 깨움에는 결정하는
   길이 없다 — AI 는 작업자의 실행을 승인하지 못한다**(시험 `only_the_human_op_answers_worker_approvals` · `bridge_has_no_approval_path`). 기억은 앱 장부(`Run.album_allows` —
   worktree 밖)에만 두고 **사용자 · 프로젝트 설정 파일에 남는 답은 내지 않는다** — Claude 는 같은 턴은 서버가 대신 답하고 다음 턴부터 `--settings` 의 allow 로 싣는다
   (`permission_suggestions` 를 돌려주지 않는다), Codex 는 `acceptForSession` · MCP `persist:"session"`(그 턴의 프로세스 안)까지이고 `acceptWithExecpolicyAmendment` ·
@@ -244,7 +249,10 @@
   agy 작업자는 턴마다 새 `agy acp --process-per-session` 이 사용자 gemini-dir 을 그대로 읽어 사용자 MCP 를 받는다(격리하지 않는다). agy 1.5.30 ACP 는 CLI `settings.json` 의
   `permissions` · `trustedWorkspaces` 를 싣지 않지만(`agy --settings … acp` 도 worker 에 닿지 않는다) **공유 `~/.gemini/config/config.json` 의 `userSettings.globalPermissionGrants`
   허용은 먹어 그 동작은 권한 요청 없이 돈다** — Claude 사용자 Allow · Codex rules 와 같은 사용자 자신의 규칙으로 받는다(앱은 그 파일을 읽지도 쓰지도 않고 그 실행을 보지 못한다).
-  실효 권한 = 사용자 grant + 앱의 고정 답 + 앨범 기억 허용 + 사람 결정. 확인한 판(`agy_cli::tested`) 밖이면 띄우지 않고
+  실효 권한 = 사용자 grant + 앱의 고정 답 + 앨범 기억 허용 + 사람 결정. 공용 표(`agy_cli::tested` · 1.5.21 이상 1.5.x)에 **스웜 판정형만 1.6.2 이상 1.6.x**를 더한다(`agy_cli::reviewer_only`).
+  판정형의 읽기 · 검색은 **1.5.x 와 1.6.x 모두** 검토 자리나 앱이 만든 빈 cwd 안의 절대 경로만 허용한다. 정션 · 링크를 따라간 실제 경로도 그 범위 안이어야 한다.
+  없는 경로는 가장 가까운 기존 상위 폴더의 실제 경로를 확인한다. `..` 성분 · 끊어진 정션이나 링크 · 그 밖의 확인 오류는 거절한다.
+  **1.6.x 에서만** 권한 요청의 `rawInput` 경로가 필수다. 1.6.2 는 훅이 바꾼 실제 인자를 여기에 싣고 `read_file` 결과에는 변경 표지가 없을 수 있다. 1.5.x 는 `locations` 만 있어도 경로를 확인한다. 역할별 확인 범위 밖이면 띄우지 않고
   (`agy-untested-version`), 세운 모드가 바뀌었다고 알리면 그 턴을 끊는다(`effective-mismatch`). 작업자 환경에는 타일 신호 변수가 없어 사용자 훅이 엉뚱한 타일로 신호를 보내지 않는다.
   **agy 는 프로젝트 설정을 끌 길이 없다** — cwd 에서 저장소 루트까지 각 단계의 `.agents/` · `.agent/` · `_agents/` · `_agent/` 의 훅(`hooks.json`)을 승인 없이 실행하고
   프로젝트 MCP 서버(`mcp_config.json`)를 승인 없이 띄우며, 그 폴더의 `plugins.json` · `skills.json` 이 가리키는 폴더 밖 플러그인의 훅 · MCP 도 싣는다(프로세스의 첫 prompt 때 읽음 ·
@@ -477,9 +485,9 @@
   메인 PC 전용 = 볼트 마스터 바꾸기·전체 삭제 · 기기 페어링 답 · 앱 업데이트(`update_*` — 찾기 · 받기 · 설치 · 건너뛰기) · 자동 승인 정책(`[automation]`) · `tailscale serve` 걸기·끄기 · 원격 접속 켜기·이름·포트(끄기·기기
   폐기는 원격도 된다) / 재확인 = 작업안 승인·AI 권한 올리기는 **마스터가 있으면 다시 묻고, 한 번 맞히면 그 원격 세션에서 5분 동안은 다시 묻지 않는다**
   (고정 창 — 쓴다고 늘지 않고, 잠그거나 세션이 끝나면 사라진다 · 원격 가림막 걷기는 유지를 시작하지 않는다 · 표는 여전히 명령마다 1회용 — 암호는 HTTP 몸으로만,
-  ws·로그에 없음) / 조정자 채팅 명령(`producer_chat_*`)은 ALLOW(사람의 말 · 결정 · 끊기 — `decide` 는 허용 목록 두 카드에만 뜻 · 채팅 타일 `/swarm` 의 스웜 시작 `producer_tile_album` · 스웜 권한 넓힘 `orchestration_album_widen` ·
+  ws·로그에 없음) / 조정자 채팅 명령(`producer_chat_*`)은 ALLOW(사람의 말 · 결정 · 끊기 — `decide` 는 허용 목록 두 카드에만 뜻 · 채팅 타일 `/swarm` 의 스웜 시작 `producer_tile_album` · 스웜 권한 넓힘(한도 하나라도 증가) `orchestration_album_widen` ·
   작업자 승인 결정 `orchestration_worker_approval_decide` 는 REAUTH · 진행 칸의 공용 보드에 글 쓰기 `orchestration_board_post` 는 ALLOW(작업자 직접 멘션 포함 · 승인 길 없음) ·
-  앨범 영구 삭제 `orchestration_delete_archived` · 앨범 병합 `orchestration_merge` 는 REAUTH(병합 미리 보기는 ALLOW) · 넓힘 없는 변경 `orchestration_album_set` ·
+  앨범 영구 삭제 `orchestration_delete_archived` · 앨범 병합 `orchestration_merge` 는 REAUTH(병합 미리 보기는 ALLOW) · 넓힘 없는 변경(한도 축소 포함) `orchestration_album_set` ·
   앨범 기억 허용 지우기 `orchestration_album_allow_remove` · 아티스트 명령(기본 아티스트 만들기 `orchestration_artists_seed` 포함) · 이름 변경은 ALLOW — 서버가 다시 판정 · 걷은 `producer_album_start` · `producer_fork_probe` · `orchestration_album_defaults` 는 표에 없다) / 사이드 채팅 기본값 변경 `side_chat_default_perm_set` · 방 권한 변경 `side_chat_room_set_perm_mode` · `side_chat_room_set_tile_delegation` · `side_chat_room_dispatch_decide` 는 REAUTH, 기본값 조회 `side_chat_default_perm_get` · 방 허용 해제 `side_chat_room_forget_allow` · `side_chat_room_link_tiles` · `side_chat_room_set_tile_summary` 와 나머지 사이드 채팅 명령은 ALLOW(권한 카드 `side_chat_decide` 포함 · 재확인 없음 → [docs/log/2026-11-01-remote-side-chat.md](log/2026-11-01-remote-side-chat.md)) / 채팅 타일 명령(`chat_tile_*`)도 ALLOW(권한 카드 포함 · 재확인 없음 — 예외 하나: CLI 가 스스로 턴을 이어 여는 목표 정하기 · 이어 하기 `chat_tile_goal_start` 는 REAUTH ·
   멈춤 · 지우기 `chat_tile_goal_stop` 은 ALLOW). 플러그인은 `capabilities/remote.json` ACL 이 막고, 그 ACL 이 연 **이벤트 emit 은 이름으로 다시 거른다**(`deny::REMOTE_EMIT`
   넷만 — 기본 거절 · 메인 PC 리스너가 받는 순간 일을 하는 이벤트를 원격이 못 낸다). 메인 PC 에는 원격이 열 때 OS 알림 + 상태바 "원격 접속 중"

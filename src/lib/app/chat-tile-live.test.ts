@@ -201,6 +201,15 @@ describe("붙기 — 서버 표에 없으면 다시 세운다", () => {
     expect(calls("chat_tile_send")).toEqual([]);
   });
 
+  it("서버 항목이 사라진 로컬 Codex 대화는 타일 폴더를 함께 보내 재개한다", async () => {
+    server();
+    gone = true;
+    const tg = target({ cli: "codex", conv: CONV });
+    observe(tg);
+    await vi.waitFor(() => expect(chatTileLiveOf(tg.chat)?.subGen).toBeTypeOf("number"));
+    expect(calls("chat_tile_open")[0].mode).toEqual({ kind: "resume", conv: CONV, cwd: tg.cwd });
+  });
+
   it("conv 가 있으면 resume · 폴더가 비면 홈(null)", async () => {
     server();
     gone = true;

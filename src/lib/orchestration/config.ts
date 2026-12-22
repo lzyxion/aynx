@@ -13,7 +13,7 @@ export type LimitKey = "maxConcurrentWorkers" | "maxTotalWorkers" | "coordinatio
 export const LIMITS: readonly { key: LimitKey; default: number; max: number; label: Key }[] = [
   { key: "maxConcurrentWorkers", default: 6, max: 8, label: "orch.config.limit.concurrent" },
   { key: "maxTotalWorkers", default: 20, max: 32, label: "orch.config.limit.total" },
-  { key: "coordinationMinutes", default: 120, max: 120, label: "orch.config.limit.minutes" },
+  { key: "coordinationMinutes", default: 120, max: 480, label: "orch.config.limit.minutes" },
   { key: "turnMinutes", default: 60, max: 240, label: "orch.config.limit.turn" },
   { key: "maxReviews", default: 12, max: 30, label: "orch.config.limit.reviews" },
 ];
