@@ -147,11 +147,11 @@ async function appServer() {
     }
     const p = m.params ?? {};
     if (m.method === "initialize") {
-      out({ id: m.id, result: { userAgent: "aynx/0.177.0 (fake-agent-headless)", codexHome: "", platformOs: process.platform } });
+      out({ id: m.id, result: { userAgent: "aynx/0.179.0 (fake-agent-headless)", codexHome: "", platformOs: process.platform } });
     } else if (m.method === "thread/start" || m.method === "thread/resume") {
       conv = mark("mismatch") ? randomUUID() : (p.threadId ?? randomUUID());
       cwd = p.cwd ?? cwd;
-      out({ id: m.id, result: { thread: { id: conv, cliVersion: "0.177.0" }, model: "fake-headless", approvalPolicy: p.approvalPolicy,
+      out({ id: m.id, result: { thread: { id: conv, cliVersion: "0.179.0" }, model: "fake-headless", approvalPolicy: p.approvalPolicy,
         approvalsReviewer: p.approvalsReviewer ?? "user", sandbox: { type: sandboxType[p.sandbox] ?? "readOnly" } } });
     } else if (m.method === "turn/start") {
       prompt = p.input?.[0]?.text ?? "";

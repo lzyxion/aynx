@@ -11,7 +11,6 @@ import { showNotice } from "$lib/app/notice";
 import { hasReason, stripReason } from "$lib/error-reason";
 import { refreshRemoteLeftRuns } from "$lib/app/remote-left-runs.svelte.js";
 import { t } from "$lib/i18n/i18n.svelte.js";
-import { projectTail } from "$lib/projects";
 import { noteFolderOpened } from "$lib/app/recent-worktrees.svelte.js";
 import type { RemoteUsageRead } from "$lib/dashboard-source";
 import {
@@ -27,6 +26,7 @@ import {
 /**
  * 원격 지난 대화의 저장소 — 별칭마다 한 벌(docs/log/2026-09-27-remote-conversations.md).
  * 새 접속을 열지 않는다 — 그 별칭에 이미 붙은 타일 세션으로만 읽는다. 백그라운드로 서버를 훑지 않는다.
+ * 사람이 [연결해서 읽기] 를 누르면 `app/remote-connect` 가 SSH 타일을 열고, 여기는 그 세션이 붙은 뒤에 읽는다.
  * 대화 본문은 여기 오지 않는다 — 제목까지, 저장 · 로그 · MCP 어디에도 싣지 않는다.
  */
 
@@ -123,7 +123,7 @@ export async function openRemoteConversation(
   noteFolderOpened(s.host, spec.cwd);
   if (how === "tab") {
     // 폰 — 옆에 끼우면 폰에서 보이지 않는다
-    openInNewTab(pane, `${s.host} · ${projectTail(spec.cwd)}`);
+    openInNewTab(pane);
     const tab = tabOfPane(pane.id);
     if (tab) focusTile(tab.id, pane.id);
     return;
@@ -135,7 +135,7 @@ export async function openRemoteConversation(
     return;
   }
   if (!(at && how === "replace" && replaceTile(at.tabId, at.paneId, pane))) {
-    openInNewTab(pane, `${s.host} · ${projectTail(spec.cwd)}`);
+    openInNewTab(pane);
   }
   const tab = tabOfPane(pane.id);
   if (tab) focusTile(tab.id, pane.id);

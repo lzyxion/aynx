@@ -235,7 +235,7 @@ export function stepKept(state: KeptState, ev: KeptEvent): { state: KeptState; c
 // ── 결과 그룹 머리글의 탭 제목 ──
 
 /**
- * 탭의 자동 제목은 안의 타일 이름들을 이은 것이라 `로컬 · 로컬 · 4개` 처럼 겹친다 — 탭이 하나뿐이거나 이름과 같으면 감춘다.
+ * 이름 없는 탭의 제목은 첫 타일의 이름이라 `로컬 · 로컬 · 4개` 처럼 겹친다 — 탭이 하나뿐이거나 이름과 같으면 감춘다.
  * 자동완성 드롭다운은 이 규칙을 쓰지 않는다 — 같은 이름의 타일을 구분하는 데 탭 제목이 쓰인다.
  */
 export function headerTabTitle(label: string, tabTitle: string, tabCount: number): string {

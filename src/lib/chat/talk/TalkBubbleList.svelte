@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { locale, t } from "$lib/i18n/i18n.svelte.js";
   import { parseMarkdown } from "$lib/markdown";
   import MarkdownBlocks from "$lib/MarkdownBlocks.svelte";
@@ -20,6 +20,9 @@
   import UiIcon from "$lib/UiIcon.svelte";
   import { baseName } from "$lib/pane/composer-attachments";
   import RoomImage from "./RoomImage.svelte";
+  import { DocImageCache } from "$lib/doc-images.svelte";
+  import { localBackend } from "$lib/fs-backend";
+  import { ROOM_IMAGE_PLACE, roomImageSrcs } from "./room-images";
   import { timeMarkText, timeMarks } from "./time-marks";
 
   let { room, phone, onjumped }: { room: Room; phone: boolean; onjumped: () => void } = $props();
@@ -32,6 +35,14 @@
   let paging = $state(false);
   let deciding = $state(false);
   const requests = $derived(talk.permissions);
+
+  // 답 속 그림 — 목록에 캐시 하나. 이미 읽은 주소는 `sync` 가 다시 읽지 않고, 목록에서 빠진 주소는 거둔다
+  const images = new DocImageCache();
+  onDestroy(() => images.dispose());
+  $effect(() => {
+    const srcs = roomImageSrcs(talk.messages);
+    untrack(() => images.sync(srcs, { backend: localBackend(), ...ROOM_IMAGE_PLACE }));
+  });
 
   async function answer(card: typeof requests[number], index: number) {
     if (deciding) return;
@@ -49,9 +60,13 @@
     if (action?.act === "pick") void answer(card, action.index);
   }
 
+  // 바닥에 붙어 있던 마지막 자리 — 늦게 뜬 그림이 `scroll` 사건보다 먼저 글을 늘리면 바닥에서 멀어 보인다.
+  // 자리가 위로 움직였을 때만 사람이 올려 본 것이다(늘어난 만큼은 ResizeObserver 가 다시 붙인다)
+  let pinnedTop = 0;
   export function bottom() {
     away = false;
     viewport.scrollTop = viewport.scrollHeight;
+    pinnedTop = viewport.scrollTop;
   }
 
   // 부드러운 스크롤 중간의 `scroll` 로 `away` 를 다시 켜지 않는다 — 사람이 끼어들면 거둔다
@@ -60,6 +75,7 @@
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     away = false;
     glideUntil = smooth ? performance.now() + 900 : 0;
+    pinnedTop = viewport.scrollHeight - viewport.clientHeight;
     viewport.scrollTo({ top: viewport.scrollHeight, behavior: smooth ? "smooth" : "auto" });
     onjumped();
   }
@@ -67,7 +83,9 @@
     const off = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 40;
     if (off && glideUntil > performance.now()) return;
     glideUntil = 0;
+    if (off && !away && viewport.scrollTop >= pinnedTop - 1) return;
     away = off;
+    if (!off) pinnedTop = viewport.scrollTop;
   }
 
   // 새 내용 = 남의 새 말 · 새 권한 카드. 앞쪽 기록을 더 불러온 것과 내가 보낸 말 · 새 대화 구분선은 아니다
@@ -160,7 +178,7 @@
                 {#if message.text.trim()}<div class="bubble">{@render prose(message.text)}</div>{/if}
               {:else if profile}
                 <div class="bubble">
-                  <MarkdownBlocks blocks={parseMarkdown(message.text)} compact {prose} linkClick="plain" linkStyle="chip"
+                  <MarkdownBlocks blocks={parseMarkdown(message.text)} compact {prose} {images} linkImages linkClick="plain" linkStyle="chip"
                     codeActions={{ onterm: insertCode }}
                     onlink={(href, how) => openWebLink(href, { reverse: how?.reverse === true, near: tileOfTarget(how?.from ?? null) })} />
                 </div>

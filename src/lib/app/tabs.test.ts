@@ -27,11 +27,12 @@ vi.mock("$lib/app/unsaved-docs", () => ({ confirmUnsavedClose: vi.fn() }));
 vi.mock("$lib/app/db-tx", () => ({ confirmDbTxClose: vi.fn(async () => true), dbTxPanes: () => [], hasOpenDbTx: () => false }));
 vi.mock("$lib/app/confirm-dialog.svelte.js", () => ({ askConfirm: vi.fn() }));
 
-import { leafOf, listPanes, newChatTilePane, newDocPane, newLocalPane, newTab, splitPane } from "$lib/session";
+import { leafOf, listPanes, newChatTilePane, newDocPane, newLocalPane, newQueryPane, newTab, splitPane, tabDisplayTitle } from "$lib/session";
 import { takeDocSwap } from "$lib/doc-swap";
+import { boxKeyOf, onTileSwap } from "$lib/pane/tile-swap";
 import { noteTileClosing, withLayoutAnim } from "$lib/layout-anim.svelte.js";
 import {
-  activeTabId, closePaneIn, closeTabsAsked, detachPane, detachPaneLeavingStart, focusPane, isLoneStart,
+  activeTabId, closePaneIn, closeTabsAsked, detachPane, detachPaneLeavingStart, focusPane, isLoneStart, openInNewTab, openPaneBeside, openPaneInTab,
   movePane, noteStatus, openTab, paneOf, promotePane, residentWindowTabs, statusOf, syncPanes, toggleSync, toggleZoom,
   replaceTile, restoreNotice, revealPane, splitActive, unzoomFor,
 } from "./tabs.svelte.js";
@@ -158,6 +159,50 @@ it.each(["detach", "handoff"])("마지막 타일 떼기는 시작 타일·포커
   expect(withLayoutAnim).toHaveBeenCalled();
 });
 
+it.each([
+  ["표식 없는 고정 제목", undefined, undefined, "주문 DB +1"],
+  ["프로젝트 탭", undefined, "P", "Aynx"],
+  ["사용자 이름", "배포", undefined, "배포"],
+])("DB 타일을 맨 앞으로 옮긴 탭 제목 — %s", (_label, name, projectId, expected) => {
+  const tr = (key: string) => key;
+  const shell = newLocalPane("pwsh");
+  const db = newQueryPane({ connId: "c1", name: "주문 DB" });
+  openInNewTab(shell, "Aynx", undefined, projectId);
+  const tab = residentWindowTabs()[0];
+  if (name) tab.name = name;
+  openPaneBeside(tab.id, shell.id, db, "row");
+  if (!name && !projectId) expect(tabDisplayTitle(tab, tr)).toBe("PowerShell 7 +1");
+  movePane(db.id, shell.id, "row", "before");
+  expect(listPanes(tab.root)).toEqual([db, shell]);
+  expect(tabDisplayTitle(tab, tr)).toBe(expected);
+  // 앞 타일을 닫으면 바로 다음 타일을 따른다
+  detachPane(db.id);
+  if (!name && !projectId) expect(tabDisplayTitle(tab, tr)).toBe("PowerShell 7");
+});
+
+it("DB 타일로 시작한 탭도 앞에 다른 타일이 오면 그 이름을 따른다", () => {
+  const db = newQueryPane({ connId: "c1", name: "주문 DB" });
+  const shell = newLocalPane("pwsh");
+  openInNewTab(db);
+  const tab = residentWindowTabs()[0];
+  openPaneBeside(tab.id, db.id, shell, "row", true, "before");
+  expect(tabDisplayTitle(tab, (key) => key)).toBe("PowerShell 7 +1");
+  detachPane(db.id);
+  expect(tabDisplayTitle(tab, (key) => key)).toBe("PowerShell 7");
+});
+
+it("빈 탭에 프로젝트를 열면 이름이 고정되고, 통째로 옮긴 원격 프로젝트 탭도 이름을 지킨다", () => {
+  const tab = openTab(newTab());
+  const pane = newLocalPane("pwsh");
+  openPaneInTab(tab.id, pane, undefined, "Aynx", "P");
+  expect(tabDisplayTitle(tab, (key) => key)).toBe("Aynx");
+  singleTab();
+  promotePane(pane.id, null);
+  const moved = residentWindowTabs().at(-1)!;
+  expect(moved.id).not.toBe(tab.id);
+  expect(tabDisplayTitle(moved, (key) => key)).toBe("Aynx");
+});
+
 it("다른 탭 타일 옆으로 마지막 타일을 옮기면 원래 탭은 사라진다", () => {
   const from = singleTab();
   const pane = listPanes(from.root)[0];
@@ -271,6 +316,30 @@ it("문서 → 문서 갈아 끼우기는 배치 애니메이션을 켜지 않�
   expect(replaceTile(tab.id, shell2.id, doc2)).toBe(true);
   expect(withLayoutAnim).toHaveBeenCalledTimes(2);
   expect(takeDocSwap(doc2.id)).toBeNull();
+});
+
+it("같은 타일이 이어지는 바꾸기(sameTile)는 배치 애니메이션 없이 상자 열쇠를 물려주고 최대화 · 포커스를 잇는다", () => {
+  const tab = singleTab();
+  const chat = listPanes(tab.root)[0];
+  tab.root = splitPane(tab.root, chat.id, "row", newLocalPane());
+  toggleZoom(tab.id, chat.id);
+  vi.mocked(withLayoutAnim).mockClear();
+  const seen: [string, string, boolean][] = [];
+  // 사본은 옛 본문이 아직 있을 때 떠야 한다 — 트리를 바꾸기 전에 불린다
+  const off = onTileSwap((from, to) => seen.push([from, to, listPanes(tab.root).some((p) => p.id === from)]));
+  const next = newLocalPane();
+  expect(replaceTile(tab.id, chat.id, next, undefined, { keepZoom: true, sameTile: true })).toBe(true);
+  off();
+  expect(seen).toEqual([[chat.id, next.id, true]]);
+  expect(boxKeyOf(next.id)).toBe(chat.id);
+  expect(withLayoutAnim).not.toHaveBeenCalled();
+  expect(tab.zoomedPaneId).toBe(next.id);
+  expect(paneOf(tab)).toBe(next.id);
+  // 다른 바꾸기는 새 상자로 떠오른다
+  const plain = newLocalPane();
+  expect(replaceTile(tab.id, next.id, plain)).toBe(true);
+  expect(boxKeyOf(plain.id)).toBe(plain.id);
+  expect(withLayoutAnim).toHaveBeenCalledTimes(1);
 });
 
 it("이미 있는 타일로 가기(revealPane) — 다른 타일로 가면 최대화를 풀고, 최대화된 그 타일 자신이면 유지한다", () => {

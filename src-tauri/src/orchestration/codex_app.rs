@@ -9,7 +9,7 @@
 //!   보낸 것보다 넓으면 그 턴을 끊는다(`effective-mismatch` — [`effective_ok`]).
 //! - `notify: []` · `windows.sandbox` · 편집 등급의 `sandbox_workspace_write` 네 칸(`writable_roots: []` 포함)을 매 턴 싣는다(사용자 config 에 기대지
 //!   않는다). 스레드 답의 `sandbox.writableRoots` 가 비지 않으면 그 턴을 끊는다.
-//! - 키 정규화는 Codex 내부 동작이다 — `initialize` 답의 판이 확인한 판([`TESTED`])과 major.minor 가 다르면 thread 요청을 보내기 **전에**
+//! - 키 정규화는 Codex 내부 동작이다 — `initialize` 답의 판(major.minor)이 확인한 판([`TESTED`])에 없으면 thread 요청을 보내기 **전에**
 //!   그 턴을 끊는다(`codex-untested-version`). 사용자 config 가 옛 꼴이라 thread 요청이 설정 오류면 `codex-config-invalid`.
 //! - stdin 에 드는 줄은 이 파일이 짓는 [`AppLine`] 뿐이다(생성자가 이 파일 밖에 없다 — 악수 · 지시 · 끊기 · 승인 답 · 모르는 요청 거절).
 //!   승인 답은 고정 낱말이다 — `availableDecisions` 를 믿지 않고, `acceptWithExecpolicyAmendment`(사용자 rules 에 영구 기록) ·
@@ -22,10 +22,10 @@ use serde_json::{json, Value};
 use super::model::AlbumMode;
 use super::turn::{AskIn, AskReply, Control, Grade, TurnArgs, TurnEvent, TurnLog};
 
-/// 확인한 판(major, minor) — 보안이 Codex 의 `[projects]` 키 정규화(소문자 · 역슬래시)에 기대므로 이 판 밖에서는 작업자를 띄우지 않는다.
-/// 진짜 CLI 로 5.8 실측을 다시 지난 뒤에만 올린다.
-/// 올리면 화면 문구 `orch.turn.reason.codex-untested-version`(ko · en)의 판 숫자도 함께 고친다.
-pub(crate) const TESTED: (u64, u64) = (0, 177);
+/// 확인한 판(major, minor)의 표 — 보안이 Codex 의 `[projects]` 키 정규화(소문자 · 역슬래시)에 기대므로 여기 없는 판에서는 작업자를 띄우지 않는다.
+/// 범위가 아니다 — 재지 않은 사이 판(0.178)도 막는다. 진짜 CLI 로 `scripts/dev/codex-trust-probe.mjs` 를 모두 통과한 판만 더한다.
+/// 더하면 화면 문구 `orch.turn.reason.codex-untested-version`(ko · en)의 판 숫자도 함께 고친다(시험 `untested_version_text_names_the_tested_versions`).
+pub(crate) const TESTED: [(u64, u64); 2] = [(0, 177), (0, 179)];
 
 /// 승인 카드의 도구 칸 — 명령 · 파일 바꾸기. MCP 는 Claude 와 같은 꼴 `mcp__<서버>__<도구>`.
 pub(crate) const COMMAND_TOOL: &str = "commandExecution";
@@ -73,7 +73,7 @@ pub(crate) fn version_of(user_agent: &str) -> Option<String> {
 
 /// 못 읽은 판도 확인하지 않은 판이다.
 pub(crate) fn version_ok(version: Option<&str>) -> bool {
-    version.and_then(semver3).is_some_and(|v| (v[0], v[1]) == TESTED)
+    version.and_then(semver3).is_some_and(|v| TESTED.contains(&(v[0], v[1])))
 }
 
 /// `"0.177.3"` → `[0, 177, 3]` — 시험판 꼬리 · 빈 조각 · 조각 수가 다르면 `None`.
@@ -172,7 +172,7 @@ pub(crate) fn thread_request(i: &TurnArgs<'_>) -> Option<(&'static str, Value)> 
     });
     if i.grade == Grade::Edit {
         // 칸 넷을 모두 싣는다 — 한 칸만 주면 사용자 `config.toml` 의 `[sandbox_workspace_write]` 나머지(특히 `writable_roots`)가 남아 worktree 밖
-        // 쓰기를 열 수 있다. 네트워크는 지금 Edit 동작 그대로 켜고, tmp 두 칸은 Codex 기본값(쓰기 허용)이다. 키 이름은 0.177.3 설정 스키마(`SandboxWorkspaceWrite`)
+        // 쓰기를 열 수 있다. 네트워크는 지금 Edit 동작 그대로 켜고, tmp 두 칸은 Codex 기본값(쓰기 허용)이다. 키 이름은 Codex 설정 스키마(`SandboxWorkspaceWrite`)
         config["sandbox_workspace_write"] = json!({
             "writable_roots": [],
             "network_access": true,
@@ -319,7 +319,7 @@ fn error_reply(raw_id: &Value, method: &str) -> AppLine {
     line(json!({"jsonrpc": "2.0", "id": raw_id, "error": {"code": UNSUPPORTED, "message": message}}))
 }
 
-/// 승인 요청의 명령 글 — 0.177 은 글 하나, 옛 꼴은 낱말 배열. 그 밖이면 빈 글(기억할 수 없고 카드에는 도구 이름이 선다).
+/// 승인 요청의 명령 글 — 확인한 판은 글 하나, 옛 꼴은 낱말 배열. 그 밖이면 빈 글(기억할 수 없고 카드에는 도구 이름이 선다).
 fn command_text(p: &Value) -> String {
     match &p["command"] {
         Value::String(s) => s.clone(),

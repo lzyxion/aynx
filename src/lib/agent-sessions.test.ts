@@ -32,6 +32,7 @@ import {
   sanitizeAgentLink,
   scopeLabelForPath,
   scopeLabelOf,
+  scopeProjectForPath,
   shortenHome,
   OTHER_DIRS_MAX,
   type AgentConversation,
@@ -157,6 +158,10 @@ describe("buildScopes", () => {
     expect(scopeLabelForPath("C:\\src\\aynx-wt\\x\\src\\lib", s.rows)).toBe("aynx · feat-x");
     expect(scopeLabelForPath("c:/src/aynx", s.rows)).toBe("aynx");
     expect(scopeLabelForPath("D:\\elsewhere", s.rows)).toBe(null);
+    const project = s.rows.find((r) => r.kind === "project" && r.label === "aynx")!.key.slice(2);
+    expect(scopeProjectForPath("C:\\src\\aynx-wt\\x\\src\\lib", s.rows)).toBe(project);
+    expect(scopeProjectForPath("c:/src/aynx", s.rows)).toBe(project);
+    expect(scopeProjectForPath("D:\\elsewhere", s.rows)).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import AiGlyph from "$lib/AiGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import EmptyState from "$lib/EmptyState.svelte";
@@ -59,6 +59,7 @@
   import { conversationUsage } from "$lib/app/agent-usage.svelte.js";
   import {
     closeFolderConversations,
+    connectFromPicker,
     openAlbumFromPicker,
     openFromPicker,
     pickerContext,
@@ -67,8 +68,14 @@
     pickerResumesInPlace,
     refreshPicker,
     viewFromPicker,
+    yieldPickerToTile,
   } from "$lib/app/folder-conversations.svelte.js";
-  import { remoteConversations } from "$lib/app/remote-conversations.svelte.js";
+  import { ensureRemoteConversations, remoteConversations } from "$lib/app/remote-conversations.svelte.js";
+  import { connectingTo, connectPrompting } from "$lib/app/remote-connect.svelte.js";
+  import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
+  import { promptsBlocking } from "$lib/app/prompts.svelte.js";
+  import { mobileLayout } from "$lib/app/mobile.svelte.js";
+  import { connectOffer } from "$lib/remote-connect";
   import { isRemoteConversation, minutesSince, remoteHere, remoteScopeChips } from "$lib/remote-conversations";
 
   /**
@@ -98,6 +105,11 @@
   /** SSH 타일(또는 원격 프로젝트의 시작 화면)에서 열었으면 그 서버의 목록을 쓴다 — 로컬이면 `null` */
   const remote = $derived(pickerRemote());
   const rh = $derived(remote ? remoteConversations(remote.alias) : null);
+  const live = $derived(remote !== null && liveSessionFor(remote.alias) !== null);
+  const connecting = $derived(remote !== null && connectingTo(remote.alias));
+  const offer = $derived(
+    remote === null ? "none" : connectOffer({ live, listed: (rh?.rows ?? null) !== null, phone: mobileLayout() }),
+  );
   const list = $derived(conversationList());
   /** 앨범 줄(대화 id 소문자 → 앨범) — 원격 호스트의 목록에는 없다 */
   const albumRows = $derived(remote ? null : albumConvosOf(list).rows);
@@ -185,6 +197,32 @@
 
   $effect(() => {
     inputEl?.focus();
+  });
+
+  let pickerEl = $state<HTMLElement | null>(null);
+
+  // 연결이 없다가 붙으면 목록을 채운다 — 열 때 이미 붙어 있었으면 여는 쪽이 읽었다
+  let sawOffline = false;
+  $effect(() => {
+    const alias = remote?.alias ?? null;
+    if (alias === null) return;
+    if (!live) {
+      sawOffline = true;
+      return;
+    }
+    if (!sawOffline) return;
+    sawOffline = false;
+    untrack(() => ensureRemoteConversations(alias));
+    // 다시 붙은 터미널은 스스로 포커스를 되찾는다 — 이 창이 떠 있는 동안 키보드는 찾기 칸의 것이다
+    requestAnimationFrame(() => {
+      if (pickerEl?.isConnected && !pickerEl.contains(document.activeElement) && !promptsBlocking()) inputEl?.focus();
+    });
+  });
+
+  // 비밀번호 · 호스트 키를 묻는다 — 창을 닫고 그 타일로 보낸다
+  $effect(() => {
+    const alias = remote?.alias ?? null;
+    if (alias !== null && connectPrompting(alias)) untrack(() => yieldPickerToTile(alias));
   });
 
   $effect(() => {
@@ -305,6 +343,7 @@
         return;
       case "resume":
         if (s) openDefault(s);
+        else if (offer === "main") void connectFromPicker();
         return;
       case "resumeOther":
         if (s) openOther(s);
@@ -377,6 +416,7 @@
 
   function remoteQuiet(): string {
     const host = remote?.alias ?? "";
+    if (connecting) return t("app.remoteConvos.connecting", { host });
     if (rh?.error) return t("app.remoteConvos.error", { host, reason: rh.error });
     if (rh?.offline) return t("app.remoteConvos.offlinePicker", { host });
     return t("app.remoteConvos.reading", { host });
@@ -384,6 +424,18 @@
 </script>
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
+
+<!-- 찾기 칸이 포커스를 쥔 채 눌린다 — 키보드는 Enter -->
+{#snippet connectButton(main: boolean)}
+  <button
+    type="button"
+    class="btn btn-sm {main ? 'btn-primary' : 'btn-ghost'}"
+    data-fc-connect={main ? "main" : "small"}
+    aria-disabled={connecting}
+    onmousedown={(ev) => ev.preventDefault()}
+    onclick={() => void connectFromPicker()}>{t(main ? "app.remoteConvos.connect" : "app.remoteConvos.reconnect")}</button
+  >
+{/snippet}
 
 <div
   class="overlay"
@@ -395,6 +447,7 @@
 >
   <div
     class="picker"
+    bind:this={pickerEl}
     style={placed
       ? `left:${placed.left}px;top:${placed.top}px;width:${placed.width}px;max-height:${placed.maxHeight}px`
       : undefined}
@@ -448,11 +501,14 @@
       {#if unread && remote}
         <p
           class="quiet"
+          class:offered={offer === "main"}
+          role="status"
           data-fc-loading
-          data-fc-remote-state={rh?.error ? "error" : rh?.offline ? "offline" : "loading"}
+          data-fc-remote-state={connecting ? "connecting" : rh?.error ? "error" : rh?.offline ? "offline" : "loading"}
         >
           {remoteQuiet()}
         </p>
+        {#if offer === "main"}<div class="offer main">{@render connectButton(true)}</div>{/if}
       {:else if unread}
         <p class="quiet" data-fc-loading>{conversationsError() ?? t("board.convo.loading")}</p>
       {:else if rows.length === 0}
@@ -573,12 +629,20 @@
       {:else if remote && rh && rh.rows !== null && rh.error}
         <p class="more" data-fc-error>{t("app.remoteConvos.error", { host: remote.alias, reason: rh.error })}</p>
       {/if}
+      {#if remote && offer === "small"}
+        <div class="offer" data-fc-stale>
+          {#if connecting}<span class="busy" role="status">{t("app.remoteConvos.connecting", { host: remote.alias })}</span>{/if}
+          {@render connectButton(false)}
+        </div>
+      {/if}
     </div>
 
     <div class="foot" data-fc-keys>
       {#if confirmKey !== null}
         <span class="warnq" data-fc-confirm>{t("board.convo.elsewhere.confirm")}</span>
         <span class="grp">{t("app.folderConvos.confirm.hint")}</span>
+      {:else if offer === "main"}
+        <span class="grp primary"><Keys combo="Enter" />{t("app.remoteConvos.connect")}</span>
       {:else}
         <span class="grp primary"><Keys combo="Enter" />{t(pickerResumesInPlace(enterForm === "chat" ? "chat" : "resume") ? "app.folderConvos.keys.resumeInPlace" : "app.folderConvos.keys.resume")}</span>
         {#if chatOn}<span class="grp" data-fc-chat><Keys combo="Alt+Enter" />{t(enterForm === "chat" ? "board.convo.openTerminal" : "board.convo.openChat")}</span>{/if}
@@ -753,6 +817,27 @@
     padding: var(--space-6) var(--space-2);
     font-size: var(--t-sm);
     text-align: center;
+    color: var(--fg-3);
+  }
+
+  .quiet.offered {
+    padding-bottom: var(--space-3);
+  }
+
+  .offer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .offer.main {
+    padding-bottom: var(--space-6);
+  }
+
+  .offer .busy {
+    font-size: var(--t-xs);
     color: var(--fg-3);
   }
 

@@ -170,6 +170,30 @@ describe("views — 타일의 보이는 모습(10-16)", () => {
     expect(sanitizeView(null)).toBeNull();
   });
 
+  it("자리(place) — 프로젝트 id · 등록 폴더 · 브랜치만, 모양이 틀리거나 넘치면 자르지 않고 버린다", () => {
+    const place = { projectId: "p1", path: "C:/work/api-wt/login", branch: "feat/login" };
+    expect(sanitizeView({ place: { ...place, cwd: "C:/work/api-wt/login/src", token: "t" } })).toEqual({ place });
+    expect(sanitizeView({ place: { ...place, branch: 3 } })).toEqual({ place: { projectId: "p1", path: place.path } });
+    expect(sanitizeView({ place: { projectId: "p1" } })).toBeNull();
+    expect(sanitizeView({ place: { projectId: "", path: place.path } })).toBeNull();
+    expect(sanitizeView({ place: { projectId: "p1", path: "x".repeat(5000) } })).toBeNull();
+    expect(sanitizeView({ ai: "claude", place: "C:/work" })).toEqual({ ai: "claude" });
+  });
+
+  it("자리는 짓기 → 읽기를 그대로 지난다", () => {
+    const place = { projectId: "p1", path: "C:/work/api-wt/login", branch: "feat/login" };
+    const snap = buildSnapshot({
+      source: "home",
+      workspace: null,
+      tabs: [{ id: "tab-1", title: "t", root: { type: "leaf", pane: { id: "pane-1", kind: "local", cwd: "C:/work/api-wt/login/src" } } }],
+      activeTabId: "tab-1",
+      focusOf: () => "pane-1",
+      viewOf: () => ({ agent: "running", place }),
+    });
+    expect(JSON.stringify(snap)).not.toContain("login/src");
+    expect(parseSnapshot(JSON.parse(JSON.stringify(snap)))?.views).toEqual({ "pane-1": { agent: "running", place } });
+  });
+
   it("메인 PC 의 viewOf 로 싣고, 받을 때 한 번 더 거른다", () => {
     const pane: PaneSpec = { id: "pane-1", kind: "local", autorun: "claude", cwd: "C:/work/proj" };
     const snap = buildSnapshot({

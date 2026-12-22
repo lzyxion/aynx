@@ -147,6 +147,19 @@ export function remoteProjectFor(
   return best?.p ?? null;
 }
 
+/** 목록을 읽으려고 여는 셸 타일 — 등록된 프로젝트의 폴더면 그 프로젝트의 tmux 설정을 따른다 */
+export function remoteReadPane(
+  alias: string,
+  folder: string | null,
+  project: Project | null,
+  scrollback?: number | null,
+): PaneSpec {
+  const pane = remoteConversationPane(alias, { cwd: folder ?? "", command: "" }, project, scrollback);
+  delete pane.autorun;
+  if (folder === null) delete pane.cwd;
+  return pane;
+}
+
 /** 프런트는 MCP 토큰 표식을 켜지 않는다 — 원격 타일이 받는 것(신호 토큰 · Aynx 세션 도구)은 Rust 열기가 정한다 */
 export function remoteConversationPane(
   alias: string,

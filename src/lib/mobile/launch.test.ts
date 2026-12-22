@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { launchItems, MOBILE_BROWSE_KINDS, openAliases, recentHostRows, recentProjectIds, sheetAiForm, sheetHereBlock } from "./launch";
+import type { AgentStatus } from "$lib/agent-status";
+import { folderKeyFor, projectDots, projectFolders, type DockFolder } from "$lib/dock-dots";
+import type { Project, WorktreeInfo } from "$lib/projects";
+import {
+  launchItems,
+  MOBILE_BROWSE_KINDS,
+  openAliases,
+  recentHostRows,
+  recentProjectIds,
+  sheetAiForm,
+  sheetHereBlock,
+  worktreeMarks,
+  worktreeSummary,
+} from "./launch";
 
 describe("둘러보기 칸 순서", () => {
   it("런처 독과 같은 프로젝트 · 호스트 · DB 순서다", () => {
@@ -101,5 +114,55 @@ describe("시트의 \"지금 탭에\" — 못 쓰는 자리(11-15)", () => {
     expect(sheetHereBlock({ ...at, target: "w3" })).toBe("none");
     expect(sheetHereBlock({ ...at, hasTab: false })).toBe("none");
     expect(sheetHereBlock({ ...at, current: null })).toBe("none");
+  });
+});
+
+describe("진행 중인 워크트리 — 접힌 프로젝트 줄 · 최근 줄의 부제", () => {
+  const project = { id: "P", name: "api", host: null, path: "C:/work/api" } as Project;
+  const wt = (path: string, branch: string | null): WorktreeInfo => ({ path, branch, head: null, bare: false, detached: branch === null }) as WorktreeInfo;
+  const listed = projectFolders([project], () => ({
+    state: "ok",
+    list: [wt("C:/work/api", "main"), wt("C:/work/api-wt/login", "feat/login"), wt("C:/work/api-wt/pay", "feat/pay")],
+  }));
+  const unread = projectFolders([project], () => undefined);
+  const key = folderKeyFor(null, () => null);
+  const marksOf = (folders: DockFolder[], agents: [string, AgentStatus][], open: string[]) => {
+    const panes = agents.map(([folder, state], i) => ({ id: `t${i}`, name: "Claude Code", state, host: null, start: null, current: folder }));
+    const dots = projectDots(panes, folders, () => null, (k) => k);
+    return worktreeMarks("P", folders, dots, (path) => open.some((o) => key(o) === key(path)), key);
+  };
+
+  it("열린 것이 없으면 부제를 바꾸지 않는다", () => {
+    expect(marksOf(listed, [], [])).toEqual([]);
+    expect(worktreeSummary([])).toBeNull();
+  });
+
+  it("열리기만 한 워크트리도 이름이 나온다 · 본 폴더는 브랜치 이름으로", () => {
+    expect(worktreeSummary(marksOf(listed, [], ["C:/work/api-wt/pay"]))).toEqual({ name: "feat/pay", more: 0 });
+    expect(worktreeSummary(marksOf(listed, [], ["C:/work/api"]))).toEqual({ name: "main", more: 0 });
+  });
+
+  it("여럿이면 가장 급한 것이 앞 — 권한 대기 > 완료 > 실행 중 > 열림", () => {
+    const open = ["C:/work/api", "C:/work/api-wt/login", "C:/work/api-wt/pay"];
+    expect(worktreeSummary(marksOf(listed, [["C:/work/api-wt/login/src", "running"], ["C:/work/api-wt/pay", "permission"]], open))).toEqual({ name: "feat/pay", more: 2 });
+    expect(worktreeSummary(marksOf(listed, [["C:/work/api-wt/login", "running"]], open))).toEqual({ name: "feat/login", more: 2 });
+  });
+
+  it("한 폴더의 여러 타일은 한 줄 — 상태는 가장 급한 것", () => {
+    const marks = marksOf(listed, [["C:/work/api-wt/login", "running"], ["C:/work/api-wt/login/a", "finished"]], []);
+    expect(marks).toEqual([{ name: "feat/login", tail: "login", open: false, agent: "finished" }]);
+  });
+
+  it("목록을 못 읽어도 거울의 자리로 이름이 나온다 — 목록이 있으면 같은 폴더를 두 번 세지 않는다", () => {
+    const mirrored: DockFolder = { projectId: "P", host: null, path: "C:\\work\\api-wt\\login", worktree: "C:\\work\\api-wt\\login", label: "login", main: false };
+    const agents: [string, AgentStatus][] = [["C:/work/api-wt/login", "running"]];
+    expect(worktreeSummary(marksOf([...unread, mirrored], agents, []))).toEqual({ name: "login", more: 0 });
+    expect(worktreeSummary(marksOf([...listed, mirrored], agents, []))).toEqual({ name: "feat/login", more: 0 });
+  });
+
+  it("브랜치를 모르는 본 폴더 하나뿐이면 원래 부제 · 다른 것과 함께면 폴더 이름", () => {
+    expect(worktreeSummary(marksOf(unread, [["C:/work/api", "running"]], []))).toBeNull();
+    const other: DockFolder = { projectId: "P", host: null, path: "C:/work/api-wt/pay", worktree: "C:/work/api-wt/pay", label: "feat/pay", main: false };
+    expect(worktreeSummary(marksOf([...unread, other], [["C:/work/api", "permission"]], ["C:/work/api-wt/pay"]))).toEqual({ name: "api", more: 1 });
   });
 });

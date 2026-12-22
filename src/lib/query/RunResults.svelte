@@ -23,6 +23,7 @@
   import { hasTabBar, initialPick, initialTab, panelCounts, resultTabs, type StmtStatus } from "./run-panel";
   import { scriptSummary } from "./script-run";
   import type { KeptPick } from "./ResultChart.svelte";
+  import type { KeptScroll } from "./grid-scroll";
   import TxClock from "./TxClock.svelte";
 
   /**
@@ -83,6 +84,10 @@
   /** 단문이 행을 돌려줬으면 요약 띠 · 문장 목록 없이 결과 표만(사용자 결정) */
   const quiet = $derived(shown.kind === "result" && grid !== null);
   const current = $derived(bar && typeof tab === "number" ? (tabs.find((x) => x.no === tab) ?? null) : null);
+
+  /** 다시 실행해도 가로 자리가 남게 — 스크립트 탭들이 이 패널 하나를 돌려 쓰니 탭 이름 · 문장 자리로 가른다 */
+  const scrolls = $state<Record<string, KeptScroll | undefined>>({});
+  const scrollSlot = (row: number) => `${row}:${name}`;
 
   type Tone = "ok" | "warn" | "err" | "info";
   interface Head {
@@ -319,7 +324,7 @@
   {#if current}
     <div class="detail tabbed" role="tabpanel" aria-label={t("pane.query.res.tab", { n: current.no })} data-query-result-panel={current.no}>
       {#key current.result}
-        <ResultGrid result={current.result} {name} {limit} bind:view bind:chartPick />
+        <ResultGrid result={current.result} {name} {limit} bind:view bind:chartPick bind:keptScroll={scrolls[scrollSlot(current.row)]} />
       {/key}
     </div>
   {:else}
@@ -373,7 +378,16 @@
   {#if grid}
     <div class="detail">
       {#key grid}
-        <ResultGrid result={grid} {name} {limit} lead={single ? undefined : countsText} tail={quiet && tx ? clock : undefined} bind:view bind:chartPick />
+        <ResultGrid
+          result={grid}
+          {name}
+          {limit}
+          lead={single ? undefined : countsText}
+          tail={quiet && tx ? clock : undefined}
+          bind:view
+          bind:chartPick
+          bind:keptScroll={scrolls[scrollSlot(picked)]}
+        />
       {/key}
     </div>
   {:else}

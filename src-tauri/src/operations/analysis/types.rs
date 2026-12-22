@@ -36,7 +36,7 @@ impl Effect {
 pub enum Computed {
     Read,
     Write,
-    /// 표에 없는 프로그램 · 치환 · 해석 못 한 글 — 선언과 견줄 때는 **적어도 쓰기**다.
+    /// 표에 없는 프로그램 · 풀지 못한 변수 · 해석 못 한 글 — 선언과 견줄 때는 **적어도 쓰기**다.
     Unknown,
     Delete,
 }
@@ -51,7 +51,7 @@ impl Computed {
     }
 
     /// 모을 때의 순서 — 읽기 < 쓰기 < 확인 필요 < 삭제(같은 무게면 "확인 필요" 가 쓰기를 이긴다 — 더 말해 주는 쪽).
-    fn order(self) -> u8 {
+    pub(super) fn order(self) -> u8 {
         match self {
             Computed::Read => 0,
             Computed::Write => 1,
@@ -112,7 +112,8 @@ pub struct PlanAnalysis {
     pub lines: Vec<CmdLine>,
 }
 
-/// 긴 셸 명령의 한 줄(최상위 구획) — 줄의 효과는 그 줄만 따로 분석한 것과 같다.
+/// 긴 셸 명령의 한 줄(최상위 구획) — 효과는 **명령 전체를 한 번 읽은 결과**에서 이 줄에 놓인 것만 모은다(줄만 떼어 읽으면 변수 · 반복문이 끊긴다).
+/// 그래서 줄들 가운데 가장 센 효과가 곧 명령 전체의 효과다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CmdLine {

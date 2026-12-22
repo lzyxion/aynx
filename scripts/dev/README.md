@@ -6,6 +6,10 @@
 > 지시문 표식 `[fake:blocked|noreport|mismatch|fail|changes|slow]` 로 갈래를 고른다(머리말). 같은 흐름의 cargo 시험은
 > `src-tauri/src/orchestration/tests_headless.rs`(가짜 작업자 JSONL 판).
 
+> **codex-trust-probe.mjs** — 설치된 **진짜 Codex** 로 쓰기형 작업자의 보안 전제(worktree trust 덮기 · 실효 정책 · 승인 요청 꼴 · `thread/resume`)를 대조 판과 함께
+> 다시 잰다(약 30초 · 임시 `CODEX_HOME` · 로그인과 모델 호출 없음). `orchestration/codex_app.rs` 의 `TESTED` 에 새 판을 더하기 전에
+> `node scripts/dev/codex-trust-probe.mjs` 가 `all passed` 로 끝나야 한다.
+
 ## run-harness.mjs — 하네스 한 판을 통째로 돌린다 (권장 · Edge 는 러너가 띄우고 반드시 끈다)
 
 **헤드리스 하네스는 이 러너로 돌린다.** 2026-09-30 에 손으로 띄운 헤드리스 Edge 약 75벌(msedge 686개)이

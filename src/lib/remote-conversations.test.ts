@@ -12,6 +12,7 @@ import {
   remoteFresh,
   remoteHere,
   remoteProjectFor,
+  remoteReadPane,
   remoteScopeChips,
   sshScopeFolder,
   type RemoteConversation,
@@ -166,4 +167,14 @@ describe("고르는 목록의 키 — F5", () => {
     expect(pickerActionForKey(key("F5", { ctrlKey: true }))).toBeNull();
     expect(pickerActionForKey(key("F5", { shiftKey: true }))).toBeNull();
   });
+});
+
+it("읽으려고 여는 셸 — 실행 줄이 없고, 폴더를 모르면 홈 · 프로젝트의 tmux 설정을 따른다", () => {
+  const bare = remoteReadPane("web", null, null);
+  expect(bare).toMatchObject({ kind: "ssh", alias: "web" });
+  expect("cwd" in bare || "autorun" in bare || "forceTmux" in bare || "noTmux" in bare).toBe(false);
+  const tmux = { tmux: true } as Project;
+  const pane = remoteReadPane("web", "/srv/app", tmux);
+  expect(pane).toMatchObject({ cwd: "/srv/app", forceTmux: true });
+  expect("autorun" in pane).toBe(false);
 });

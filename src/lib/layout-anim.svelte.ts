@@ -1,6 +1,7 @@
 /**
  * 타일 배치 애니메이션의 게이트 — 구조 조작만 [`withLayoutAnim`] 을 지난다. 상시로 걸면 분할선 드래그 · 창 리사이즈가 고무줄처럼 늘어진다.
  * 문서 → 문서 갈아 끼우기(`tabs.replaceTile`)는 지나지 않는다 — 틀은 뚝 바뀌고 본문만 떠오른다(`doc-swap.ts`).
+ * 채팅 ⇄ 조정자(`sameTile`)도 지나지 않는다 — 상자를 물려받고 본문만 겹쳐 바뀐다(`pane/tile-swap.ts`).
  * 끄는 것은 `transitionend` 가 아니라 타이머다 — 트랜지션이 시작되지 않는 경우가 흔해 이벤트를 기다리면 플래그가 켜진 채 남는다.
  * 경고: 브라우저 타일이 움직이면 트랜지션을 첫 자리에 멈춰 두고 사진을 기다린다(`app/web-snaps.svelte.ts` 가 거는 `setLayoutAnimHold`).
  * 그동안은 타이머를 세지 않는다(`web/layout-move.ts` 의 `LayoutClock`) — 플래그가 먼저 꺼지면 `.anim` 이 빠져 멈춘 트랜지션이 취소되고

@@ -1,14 +1,15 @@
 //! 줄 나누기 — 긴 셸 명령을 최상위 구획(줄)으로 나누고(글자를 잃지 않는다) 줄마다 효과 · 줄 안 효과 낱말 자리를 단다.
+//! 줄을 따로 분석하지 않는다 — 전체를 읽은 [`Report`] 에서 그 줄의 자리에 놓인 것을 모은다.
 
-use super::shell_effect::{analyze_flat, base, segment_at, short_has, SegScan};
-use super::shell_lex::{heredoc_delim, heredoc_end, split_shell, texts_of};
+use super::shell_effect::Report;
+use super::shell_lex::{heredoc_delim, heredoc_end};
 use super::types::{CmdLine, Computed, LineMark};
 
 // ---------------------------------------------------------------------------
 // 줄 나누기
 // ---------------------------------------------------------------------------
 
-/// 최상위 구획 훑개 — [`split_shell`] 과 따로다(그쪽은 낱말을 뽑고, 이쪽은 원문 글자를 고치지 않고 경계만 찾는다).
+/// 최상위 구획 훑개 — [`super::shell_lex`] 와 따로다(그쪽은 낱말을 뽑고, 이쪽은 원문 글자를 고치지 않고 경계만 찾는다).
 /// 괄호(`$(…)`) 안에서 `<<` 를 만나면 `heredoc` 을 세운다 — 본문 글자가 짝 찾기를 흔들 수 있어 그때는 줄을 내지 않는다.
 struct LineScan<'a> {
     c: &'a [char],
@@ -95,17 +96,17 @@ impl LineScan<'_> {
     }
 }
 
-/// 최상위 구획(원문 조각 · 그 뒤 구분자). 괄호 안 heredoc 이 있으면 `None`. 맨 위 heredoc 의 본문은 연 줄의 조각에 붙는다.
-/// 나누지 않는 곳: 파이프 · 리다이렉트(`&>` · `>&` · `2>&1` · `<&`) · 따옴표 · `$(…)` · 백틱 · `(…)` · `{ … }` 안 · `#` 주석 · 줄 이음.
-fn scan_pieces(cmd: &str) -> Option<Vec<(String, Option<&'static str>)>> {
-    let chars: Vec<char> = cmd.chars().collect();
+/// 최상위 구획(원문 조각의 코드 포인트 자리 · 그 뒤 구분자). 괄호 안 heredoc 이 있으면 `None`. 맨 위 heredoc 의 본문은 연 줄의 조각에 붙는다.
+/// 나누지 않는 곳: 파이프 · 리다이렉트(`&>` · `>&` · `2>&1` · `<&`) · 따옴표 · `$(…)` · 백틱 · `(…)` · `{ … }` · `[[ … ]]` 안 · `#` 주석 · 줄 이음.
+fn scan_pieces(chars: &[char]) -> Option<Vec<(usize, usize, Option<&'static str>)>> {
     let n = chars.len();
-    let mut sc = LineScan { c: &chars, heredoc: false };
+    let mut sc = LineScan { c: chars, heredoc: false };
     let mut pieces = Vec::new();
     // 이 줄에서 연 heredoc 의 (구분 낱말 · `<<-`) — 본문은 그 줄 몫이다.
     let mut pending: Vec<(String, bool)> = Vec::new();
     let mut start = 0usize;
     let mut brace = 0usize;
+    let mut test = false;
     let mut i = 0usize;
     while i < n {
         let c = chars[i];
@@ -135,10 +136,18 @@ fn scan_pieces(cmd: &str) -> Option<Vec<(String, Option<&'static str>)>> {
                 brace -= 1;
                 i += 1;
             }
+            '[' if next == Some('[') && sc.word_start(i) => {
+                test = true;
+                i += 2;
+            }
+            ']' if test && next == Some(']') && sc.word_start(i) => {
+                test = false;
+                i += 2;
+            }
             '<' if next == Some('<') && chars.get(i + 2) == Some(&'<') => i += 3,
             '<' if next == Some('<') => {
                 let dash = chars.get(i + 2) == Some(&'-');
-                let (delim, _, nx) = heredoc_delim(&chars, i + 2 + usize::from(dash));
+                let (delim, _, nx) = heredoc_delim(chars, i + 2 + usize::from(dash));
                 if !delim.is_empty() {
                     pending.push((delim, dash));
                 }
@@ -162,7 +171,7 @@ fn scan_pieces(cmd: &str) -> Option<Vec<(String, Option<&'static str>)>> {
                     let mut at = i + 1;
                     let mut last = n;
                     for (d, dash) in pending.drain(..) {
-                        let Some((_, le)) = heredoc_end(&chars, at, &d, dash) else {
+                        let Some((_, le)) = heredoc_end(chars, at, &d, dash) else {
                             last = n;
                             break;
                         };
@@ -176,8 +185,8 @@ fn scan_pieces(cmd: &str) -> Option<Vec<(String, Option<&'static str>)>> {
                 }
                 continue;
             }
-            if brace == 0 {
-                pieces.push((chars[start..i].iter().collect::<String>(), Some(s)));
+            if brace == 0 && !test {
+                pieces.push((start, i, Some(s)));
                 start = i + len;
             }
             i += len;
@@ -186,55 +195,64 @@ fn scan_pieces(cmd: &str) -> Option<Vec<(String, Option<&'static str>)>> {
     if sc.heredoc {
         return None;
     }
-    pieces.push((chars[start.min(n)..].iter().collect::<String>(), None));
+    pieces.push((start.min(n), n, None));
     Some(pieces)
 }
 
 /// 긴 명령의 줄들 — 2줄 이상이거나, 한 줄이라도 읽기가 아니거나 `sudo` 표시가 있을 때. 치환 안 heredoc 이면 비움.
 /// **글자를 잃지 않는다**: 공백을 빼면 원문 = 줄마다 `text + sep` 를 이은 것(시험 `lines_are_lossless`).
-pub(crate) fn command_lines(cmd: &str) -> Vec<CmdLine> {
-    let Some(pieces) = scan_pieces(cmd) else {
+pub(super) fn command_lines(cmd: &str, report: &Report) -> Vec<CmdLine> {
+    let chars: Vec<char> = cmd.chars().collect();
+    let Some(pieces) = scan_pieces(&chars) else {
         return Vec::new();
     };
-    let mut out: Vec<(String, Option<String>)> = Vec::new();
+    // (글 · 구분자 · 원문 시작 · 원문 끝 · 앞에 덧붙인 글자 수)
+    let mut out: Vec<(String, Option<String>, usize, usize, usize)> = Vec::new();
     // 첫 줄 앞의 구분자(문법 오류지만 글자는 지킨다).
     let mut carry = String::new();
-    for (raw, sep) in pieces {
-        let text = raw.trim();
+    for (from, to, sep) in pieces {
+        let lead = chars[from..to].iter().take_while(|c| c.is_whitespace()).count();
+        let text = chars[from + lead..to].iter().collect::<String>().trim_end().to_string();
         if text.is_empty() {
             let Some(s) = sep.filter(|s| *s != "\n") else { continue };
             match out.last_mut() {
-                Some((_, Some(p))) if p.as_str() != "\n" => p.push_str(s),
-                Some((_, prev)) => *prev = Some(s.to_string()),
+                Some((_, Some(p), ..)) if p.as_str() != "\n" => p.push_str(s),
+                Some((_, prev, ..)) => *prev = Some(s.to_string()),
                 None => carry.push_str(s),
             }
             continue;
         }
-        let text = if carry.is_empty() { text.to_string() } else { format!("{} {text}", std::mem::take(&mut carry)) };
-        out.push((text, sep.map(str::to_string)));
+        let start = from + lead;
+        let end = start + text.chars().count();
+        let (text, shift) = if carry.is_empty() {
+            (text, 0)
+        } else {
+            let pre = std::mem::take(&mut carry);
+            (format!("{pre} {text}"), pre.chars().count() + 1)
+        };
+        out.push((text, sep.map(str::to_string), start, end, shift));
     }
     // 마지막 줄 뒤 줄바꿈은 걷는다(`;` · `&` 는 남긴다 — 백그라운드 `&` 는 말해 줄 것이 있다).
-    if let Some((_, sep)) = out.last_mut() {
+    if let Some((_, sep, ..)) = out.last_mut() {
         if sep.as_deref() == Some("\n") {
             *sep = None;
         }
     }
-    if out.is_empty() {
-        return Vec::new();
-    }
+    let starts: Vec<usize> = out.iter().map(|l| l.2).collect();
     let lines: Vec<CmdLine> = out
         .into_iter()
-        .map(|(text, sep)| {
-            if text.starts_with('#') {
-                // 주석뿐인 줄 — 빈 명령의 "확인 필요" 가 아니다.
-                return CmdLine { text, sep, effect: Computed::Read, cause: None, quiet: true, over: false, marks: Vec::new(), danger: false };
-            }
-            let a = analyze_flat(&text);
+        .enumerate()
+        .map(|(k, (text, sep, start, end, shift))| {
+            // 줄 사이에 떨어진 것도 앞 줄이 받는다 — 어느 줄에도 없는 효과가 생기지 않게.
+            let from = if k == 0 { 0 } else { start };
+            let a = report.part(from, starts.get(k + 1).copied().unwrap_or(usize::MAX));
+            // 주석뿐인 줄도 흐리게.
             let quiet = a.effect == Computed::Read
-                && !a.programs.is_empty()
                 && a.programs.iter().all(|p| matches!(p.as_str(), "echo" | "printf" | "true" | ":"))
+                && (!a.programs.is_empty() || text.starts_with('#'))
                 && !a.tokens.iter().any(|t| t.special);
-            let marks = line_marks(&text);
+            let marks = report.marks.iter().filter(|m| m.start >= start && m.end <= end);
+            let marks = marks.map(|m| LineMark { start: m.start - start + shift, end: m.end - start + shift, ..m.clone() }).collect();
             CmdLine { text, sep, effect: a.effect, cause: a.cause, quiet, over: false, marks, danger: false }
         })
         .collect();
@@ -242,68 +260,4 @@ pub(crate) fn command_lines(cmd: &str) -> Vec<CmdLine> {
         return Vec::new();
     }
     lines
-}
-
-/// 줄 안의 효과 낱말 — 읽기가 아닌 구획마다 프로그램 낱말 · 근거의 뒤 낱말 · 구획 밖 연산자를 표시한다. 권한 올리기 낱말은 효과와 무관하게 `kind: "sudo"`.
-///
-/// **틀린 자리는 내지 않는다** — 근거 낱말은 따옴표 없이 적힌 낱말에서만 찾고, 못 찾으면 그 표시만 빠진다. 겹치면 앞의 것만 남긴다.
-fn line_marks(text: &str) -> Vec<LineMark> {
-    let split = split_shell(text);
-    let mut marks: Vec<LineMark> = Vec::new();
-    for seg in &split.segments {
-        let SegScan { prog, verdict: v, at, sudo_at, .. } = segment_at(&texts_of(seg));
-        // 권한 올리기 낱말 — 같은 자리의 프로그램 표시(`su`)보다 먼저 넣어 이긴다.
-        for k in sudo_at {
-            if seg[k].plain {
-                marks.push(LineMark { start: seg[k].start, end: seg[k].end, effect: v.effect, kind: Some("sudo".into()) });
-            }
-        }
-        if v.effect == Computed::Read {
-            continue;
-        }
-        let Some(at) = at else { continue };
-        marks.push(LineMark { start: seg[at].start, end: seg[at].end, effect: v.effect, kind: None });
-        let Some(cause) = v.cause.as_deref() else { continue };
-        let mut toks = cause.split_whitespace();
-        if toks.next() != prog.as_deref() {
-            continue;
-        }
-        let mut from = at + 1;
-        for t in toks {
-            if let Some(k) = (from..seg.len()).find(|&k| seg[k].plain && trigger_matches(&seg[k].text, t)) {
-                marks.push(LineMark { start: seg[k].start, end: seg[k].end, effect: v.effect, kind: None });
-                from = k + 1;
-            }
-        }
-    }
-    for &(start, end, effect) in &split.ops {
-        marks.push(LineMark { start, end, effect, kind: None });
-    }
-    marks.sort_by_key(|m| (m.start, m.end));
-    let mut out: Vec<LineMark> = Vec::with_capacity(marks.len());
-    for m in marks {
-        if m.start < m.end && out.last().is_none_or(|p| m.start >= p.end) {
-            out.push(m);
-        }
-    }
-    out
-}
-
-/// 값을 붙인 플래그는 바로 뒤가 `=` 이거나 긴 플래그의 `-` 일 때만 맞는다 — `-out` 이 `-outform` 을 칠하지 않게.
-fn trigger_matches(w: &str, t: &str) -> bool {
-    if w == t || base(w) == t || (!t.starts_with('-') && w.eq_ignore_ascii_case(t)) {
-        return true;
-    }
-    if t.starts_with('-') {
-        if let Some(rest) = w.strip_prefix(t) {
-            if rest.starts_with('=') || (t.starts_with("--") && rest.starts_with('-')) {
-                return true;
-            }
-        }
-    }
-    let mut cs = t.chars();
-    if let (Some('-'), Some(c), None) = (cs.next(), cs.next(), cs.next()) {
-        return c != '-' && short_has(w, c);
-    }
-    false
 }

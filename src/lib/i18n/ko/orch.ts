@@ -880,7 +880,7 @@ export const orch = {
   "turn.outcome.timeout": "시한 넘김",
   "turn.outcome.stopped": "중단됨",
   "turn.outcome.stop-unconfirmed": "종료 미확인",
-  "turn.reason.codex-untested-version": "Aynx 가 확인하지 않은 Codex 판이라 워커를 띄우지 않았습니다. Codex 를 0.177 판으로 맞추거나 Aynx 를 업데이트하세요",
+  "turn.reason.codex-untested-version": "Aynx 가 확인하지 않은 Codex 판이라 워커를 띄우지 않았습니다. Codex 를 0.177 이나 0.179 판으로 맞추거나 Aynx 를 업데이트하세요",
   "turn.reason.agy-untested-version": "Aynx 가 확인하지 않은 Antigravity 판이라 워커를 띄우지 않았습니다. agy 를 1.5 판으로 맞추거나 Aynx 를 업데이트하세요",
   "turn.reason.agy-workspace-config-changed": "워커 작업 폴더의 Antigravity 작업 공간 설정(.agents · .agent · _agents · _agent 와 그 plugins.json · skills.json 이 가리키는 폴더)이 스웜을 시작한 커밋과 달라 턴을 띄우지 않았습니다. Antigravity 는 이 폴더의 훅과 MCP 서버를 묻지 않고 실행합니다. 그 폴더의 변경을 되돌리거나 작업을 반려하세요",
   "turn.reason.agy-workspace-hooks": "저장소에 Antigravity 훅(hooks.json)이 있어 agy 워커를 쓸 수 없습니다. 훅은 묻지 않고 명령을 실행하거나 사람이 승인한 명령을 바꿀 수 있습니다. 작업을 반려하거나 Claude · Codex 워커에게 맡기세요",

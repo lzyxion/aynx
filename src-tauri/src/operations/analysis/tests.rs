@@ -4,6 +4,10 @@ fn eff(cmd: &str) -> Computed {
     analyze_command(cmd).effect
 }
 
+fn command_lines(cmd: &str) -> Vec<CmdLine> {
+    analyze_command(cmd).lines
+}
+
 #[test]
 fn mockup_read_pipeline() {
     let a = analyze_command("du -ah /var/log/nginx | sort -rh | head -n 10");
@@ -27,7 +31,9 @@ fn tokens_carry_the_effect_that_colors_them() {
         [("find -delete", Computed::Delete), ("mv", Computed::Write), ("tee", Computed::Write), (">", Computed::Write)]
     );
     let c = analyze_command("ls $(cat x) 2>/dev/null");
-    assert!(c.tokens.iter().any(|t| t.text == "$()" && t.effect == Computed::Unknown));
+    assert_eq!(c.tokens.iter().map(|t| (t.text.as_str(), t.effect, t.special)).collect::<Vec<_>>(), [("ls", Computed::Read, false), ("cat", Computed::Read, false)], "안이 읽기면 `$()` 칩이 없다");
+    let d = analyze_command("ls $(rm x)");
+    assert!(d.tokens.iter().any(|t| t.text == "$()" && t.special && t.effect == Computed::Delete));
     assert!(!c.tokens.iter().any(|t| t.text == ">"), "/dev/null 은 쓰기가 아니다");
 }
 
@@ -100,8 +106,7 @@ fn destructive_and_write_programs() {
 fn unknown_and_opaque_are_not_read() {
     assert_eq!(eff("my-script.sh --go"), Computed::Unknown);
     assert_eq!(eff("bash -c 'ls'"), Computed::Unknown);
-    assert_eq!(eff("ls $(cat list)"), Computed::Unknown);
-    assert_eq!(eff("echo `id`"), Computed::Unknown);
+    assert_eq!(eff("ls $(my-tool)"), Computed::Unknown);
     assert_eq!(eff("bash <<EOF\nls\nEOF"), Computed::Unknown);
     assert_eq!(eff("echo 'unterminated"), Computed::Unknown);
     assert_eq!(eff(""), Computed::Unknown);
@@ -325,10 +330,12 @@ fn line_marks_point_at_the_words_that_caused_the_effect() {
     assert_eq!(marked("echo x > /etc/f"), mk(&[(">", W)]));
     assert_eq!(marked("echo x >> /etc/f"), mk(&[(">>", W)]));
     assert_eq!(marked("ls &> list.txt"), mk(&[("&>", W)]));
-    assert_eq!(marked("echo $(id)"), mk(&[("$(", U)]));
-    assert_eq!(marked("echo \"now $(date)\""), mk(&[("$(", U)]));
-    assert_eq!(marked("echo `id`"), mk(&[("`", U), ("`", U)]), "여는 · 닫는 백틱 둘 다");
-    assert_eq!(marked("rm $(cat list)"), mk(&[("rm", D), ("$(", U)]));
+    // 치환은 안의 효과로 — 읽기면 칠하지 않는다.
+    assert!(marked("echo $(id)").is_empty());
+    assert_eq!(marked("echo \"now $(date)\"; rm $(cat list)"), mk(&[("rm", D)]));
+    assert_eq!(marked("echo $(mytool)"), mk(&[("$(", U), ("mytool", U)]));
+    assert_eq!(marked("echo `rm x`"), mk(&[("`", D), ("rm", D), ("`", D)]), "여는 · 닫는 백틱 둘 다");
+    assert_eq!(marked("diff <(sort a) <(tee b)"), mk(&[("<(", W), ("tee", W)]));
     assert_eq!(marked("openssl"), mk(&[("openssl", U)]));
     assert_eq!(marked("openssl req -new -key k.pem"), mk(&[("openssl", U), ("req", U)]));
     // `-out` 은 `-outform` 을 칠하지 않는다 — 근거는 적힌 `-keyout`.
@@ -471,11 +478,13 @@ fn heredoc_body_is_data() {
     assert_eq!(eff("cat <<EOF\nhello\nEOF"), R);
     assert_eq!(eff("cat <<-EOF\n\thello\n\tEOF"), R);
     assert_eq!(eff("cat <<\"EOF\"\n`id`\nEOF"), R, "따옴표 구분 낱말 — 본문 치환이 돌지 않는다");
-    // 따옴표 없는 구분 낱말 + 본문의 치환 — 확인 필요(`$()`), 표시는 `<<` 에.
-    let s = analyze_command("cat <<EOF\nuser=$(id)\nEOF");
-    assert_eq!((s.effect, s.cause.as_deref()), (U, Some("$()")));
-    assert_eq!(marked("cat <<EOF\nuser=$(id)\nEOF"), mk(&[("<<", U)]));
-    assert_eq!(eff("cat <<EOF\n`id`\nEOF"), U);
+    // 따옴표 없는 구분 낱말 — 본문의 치환은 돈다. 표시는 `<<` 에(본문은 칠하지 않는다).
+    assert_eq!(eff("cat <<EOF\nuser=$(id)\nEOF"), R);
+    assert_eq!(eff("cat <<EOF\n\\$(rm x)\nEOF"), R, "이스케이프한 치환은 글자다");
+    let s = analyze_command("cat <<EOF\nuser=$(rm x)\nEOF");
+    assert_eq!((s.effect, s.cause.as_deref()), (D, Some("rm")));
+    assert_eq!(marked("cat <<EOF\nuser=$(rm x)\nEOF"), mk(&[("<<", D)]));
+    assert_eq!(eff("cat <<EOF\n`mytool`\nEOF"), U);
     // 받는 프로그램이 정한다.
     assert_eq!(analyze_command("bash <<EOF\nls\nEOF").cause.as_deref(), Some("bash"));
     assert_eq!(eff("python3 <<EOF\nprint(1)\nEOF"), U);
@@ -505,7 +514,7 @@ fn heredoc_body_is_data() {
     assert_eq!(eff("grep x <<< \"$v\""), R);
     assert_eq!(eff("grep x <<<rm"), R);
     let h = analyze_command("grep x <<< \"$(cmd)\"");
-    assert_eq!((h.effect, h.cause.as_deref()), (U, Some("$()")));
+    assert_eq!((h.effect, h.cause.as_deref()), (U, Some("cmd")));
 }
 
 /// DB 작업안 — 문장마다 한 줄, 동사 · 테이블 낱말 표시, WHERE 없는 쓰기 · DROP · TRUNCATE 는 `danger`.
@@ -561,5 +570,362 @@ fn print_sample_lines_json() {
     println!("JSON db => {}", serde_json::to_string(&a.lines).unwrap());
     for s in ["DELETE FROM sessions", "UPDATE accounts SET plan = 'pro' WHERE id = 42"] {
         println!("JSON db1 {s:?} => {}", serde_json::to_string(&analyze_db(&[stmt(s)])).unwrap());
+    }
+}
+
+#[track_caller]
+fn all(effect: Computed, cmds: &[&str]) {
+    for c in cmds {
+        let a = analyze_command(c);
+        assert_eq!(a.effect, effect, "{c:?} → {:?} · {:?}", a.cause, a.tokens);
+        // 줄로 나눠도 새지 않는다 — 가장 센 줄이 곧 전체다.
+        if let Some(top) = a.lines.iter().map(|l| l.effect).max_by_key(|e| e.order()) {
+            assert_eq!(top, effect, "{c:?} 의 줄 {:?}", a.lines);
+        }
+    }
+}
+
+/// 예약어는 구조 — 안의 실제 명령만 판정한다.
+#[test]
+fn keywords_are_structure() {
+    let a = analyze_command("for h in web1 web2; do curl -s http://$h/health; done");
+    assert_eq!((a.effect, a.programs.clone()), (Computed::Read, vec!["curl".to_string()]), "{a:?}");
+    assert!(!mismatch(Effect::Read, a.effect));
+    all(Computed::Read, &[
+        "for h in rm dd; do echo $h; done",
+        "for h in a b\ndo\n  ls $h\ndone",
+        "for i in {1..5}; do curl -s http://web$i/ok; sleep 1; done",
+        "for ((i=0; i<3; i++)); do echo $i; done",
+        "for f in /var/log/*.log; do wc -l \"$f\"; done | sort -rn | head",
+        "select x in a b; do echo $x; break; done",
+        "while read -r h; do curl -s http://$h/health; done < hosts",
+        "while IFS=: read -r u _; do echo \"$u\"; done < /etc/passwd",
+        "until curl -s http://a/ok; do sleep 1; done",
+        "if [ -f /etc/x ]; then cat /etc/x; elif test -d /y; then ls /y; else exit 1; fi",
+        "if ! grep -q x f; then echo no; fi",
+        "[[ -f a && $x == b* || 3 > 2 ]] && cat a",
+        "[[ $x =~ ^(a|b)$ ]]; ls",
+        "{ ls; pwd; } | wc -l",
+        "case $1 in start|begin) ls ;; [Yy]*) pwd ;; *) echo x; esac",
+        "case $1 in\n(a) ls;;\nesac",
+        "show() { cat /etc/hosts; }; show",
+        "function show { ls; }; show",
+        "echo for do done then rm",
+        "((n > 3)) && ls",
+        "time { ls; }",
+        "set -euo pipefail; local x=1; declare -a l=(a b); unset x; shift; wait; ls",
+        "a=(rm x); echo \"${a[@]}\"",
+        "command -v nginx >/dev/null && echo yes",
+        "exit 0",
+    ]);
+    all(Computed::Delete, &[
+        "for h in a; do rm x; done",
+        "for h in a\ndo rm x\ndone",
+        "for h in a; do\n\n sudo rm x; done",
+        "if true; then sudo rm x; fi",
+        "if true; then :; else rm x; fi",
+        "if rm x; then ls; fi",
+        "while rm x; do ls; done",
+        "until rm x; do :; done",
+        "while ! rm x; do :; done",
+        "! rm x",
+        "{ rm x; }",
+        "f() { rm x; }; f",
+        "f() (rm x)",
+        "function f { rm x; }",
+        "case a in a) rm x;; esac",
+        "case a in b) ls;; *) rm x; esac",
+        "[[ -n $(rm x) ]]",
+        "for h in $(rm x); do ls; done",
+        "for ((i=$(rm x);i<1;i++)); do ls; done",
+        "case $(rm x) in a) ls;; esac",
+        "time -p rm x",
+        "time { rm x; }",
+        "coproc rm x",
+        "d\\\no rm x",
+        "xargs -i rm {} < l",
+        "ls\rrm x",
+        "ls # a\rrm x",
+        "a=($(rm x)); ls",
+        "((rm x))",
+    ]);
+    all(Computed::Unknown, &[
+        "for h in a; do ls",
+        "if ls; then ls",
+        "ls; done",
+        "for h in a; ls; done",
+        "'do' ls",
+        "trap 'rm x' EXIT",
+        "eval ls",
+        "source x.sh",
+        "alias ls='rm x'; ls",
+        "PS4='$(rm x)'; set -x; ls",
+        "mapfile -C 'rm x' a",
+        "f; f() { ls; }",
+        "false && f() { ls; }; f",
+        "f() { ls; } | cat; f",
+        "f() { ls; }; unset -f f; f",
+        "f() { ls; }; sudo f",
+        ":(){ :|:& };:",
+        "f() { mytool; }; f",
+        "ls @(a|b)",
+        // bash 는 산술로 읽어 따옴표 heredoc 안의 치환까지 돌린다.
+        "((cat <<'E'\n$(rm x)\nE\n || ls))",
+        "echo $((cat <<'E'\n$(rm x)\nE\n))",
+        "echo $(case x in a) ls;; esac)",
+    ]);
+    assert!(analyze_command("if true; then sudo rm x; fi").sudo);
+}
+
+/// 치환의 안은 바깥과 똑같이 판정한다.
+#[test]
+fn substitutions_are_analyzed() {
+    all(Computed::Read, &[
+        "x=$(hostname)",
+        "ls $(cat list)",
+        "echo `id`",
+        "echo \"$(date +%s) `uname -r`\"",
+        "diff <(sort a) <(sort b)",
+        "ls > >(grep x)",
+        "echo $((1 + 2)) $(( $(date +%s) - 10 ))",
+        "echo $(( ($(stat -c %s \"$f\") + 1) / 1024 ))",
+        "echo '$(rm x)' \\$\\(rm x\\)",
+        "echo $(echo $(echo $(date)))",
+        "echo $(cat <<X\nrm\nX\n)",
+        "echo \"${x:-$(date)}\" ${#x} ${x%.*}",
+        "cat < <(ls)",
+        "echo $(<f)",
+    ]);
+    all(Computed::Delete, &[
+        "echo $(rm x)",
+        "echo \"$(rm x)\"",
+        "echo \"a'$(rm x)'b\"",
+        "echo \"$(echo \"$(rm \"x\")\")\"",
+        "echo `rm x`",
+        "echo `echo \\`rm x\\``",
+        "echo \"`rm \\\"x\\\"`\"",
+        "x=$(rm x)",
+        "x=`rm x` ls",
+        "cat <(rm x)",
+        "ls > >(rm x)",
+        "tee >(rm x)",
+        "ls > $(rm x)",
+        "ls 2>/dev/null$(rm x)",
+        "cat <<< $(rm x)",
+        "cat <<EOF\n${a:-$(rm x)}\nEOF",
+        "echo $(( $(rm x) + 1 ))",
+        "echo $((ls); rm x)",
+        "echo $((ls) | rm x)",
+        "echo ${x:-$(rm x)} \"${y:-`rm x`}\"",
+        "echo $(ls\nrm x\n)",
+        "echo $(ls # )\nrm x)",
+        "echo $(for i in a; do rm $i; done)",
+        "echo $[$(rm x)]",
+        "echo $(echo ')' ; rm x)",
+        "\"$(rm x)\"",
+    ]);
+    all(Computed::Unknown, &[
+        "echo $(mytool)",
+        "echo $(bash -c ls)",
+        "echo $(ls",
+        "echo `ls",
+        "echo \"$(ls\"",
+        "$(cat x) y",
+        "`cat x`",
+        "\"$(cat x)\" y",
+        "echo ${x@P}",
+        "echo ${ ls; }",
+        "x='a[$(rm x)]'; echo $((x))",
+        "unset 'a[$(rm x)]'",
+    ]);
+    assert!(analyze_command("echo $(sudo ls /root)").sudo);
+    // 깊이 상한 — 넘으면 확인 필요, 아주 깊어도 멎지 않는다.
+    let deep = |n: usize, open: &str, close: &str| format!("echo {}ls{}", open.repeat(n), close.repeat(n));
+    assert_eq!(eff(&deep(8, "$(echo ", ")")), Computed::Read);
+    for (o, c) in [("$(echo ", ")"), ("${x:-", "}"), ("$((1+", "))"), ("<(cat ", ")")] {
+        for n in [9, 3000] {
+            assert_ne!(eff(&deep(n, o, c)), Computed::Read, "{o} × {n}");
+        }
+    }
+    eff(&"(".repeat(50_000));
+    eff(&"$((".repeat(5_000));
+}
+
+/// 명령 자리의 변수 — 글자로 정해질 때만 푼다.
+#[test]
+fn variables_in_command_position() {
+    all(Computed::Unknown, &[
+        "$cmd x",
+        "\"$h\" x",
+        "${cmd} x",
+        "sudo $cmd",
+        "cat l | xargs $cmd",
+        "find . -exec $cmd {} \\;",
+        "$dir/ls",
+        "$HOME/bin/ls",
+        "do=1; $do x",
+        "read c; $c x",
+        "c=ls; c=$1; $c",
+        "sudo -u $u ls",
+        "timeout $t ls",
+        "env $x ls",
+        "nice -n $n ls",
+        "env -S 'rm x'",
+        "sudo -i",
+        "sudo A=/x/ls mytool",
+        "watch 'rm /bin/ls'",
+        "watch ls ';' rm",
+        "{rm,x}",
+    ]);
+    all(Computed::Read, &["c=ls; $c -l", "c='ls -l'; $c", "for c in ls df; do $c; done", "sudo -u \"$u\" ls"]);
+    all(Computed::Delete, &["c=rm; $c x", "c='rm -rf'; sudo $c x", "for c in ls rm; do $c x; done", "e=; $e rm x", "sudo A=/x/ls rm y", "a=r; ${a}m x", "a=rm; b=$a; $b x"]);
+}
+
+/// 인자 자리의 변수 — 인자로 효과가 갈리는 프로그램에서만 따진다.
+#[test]
+fn variables_in_argument_position() {
+    all(Computed::Read, &[
+        "ls $x \"$y\"",
+        "grep $p f",
+        "d=/var/log; find $d -name '*.gz'",
+        "d=$HOME/logs; find \"$d\" -type f",
+        "find $HOME $PWD -name x",
+        "curl -s http://$h/x",
+        "sed -n 1,5p /var/log/$h.log",
+        "journalctl --since=$t",
+        "for s in nginx redis; do systemctl status $s; done",
+        "for a in x y; do for b in 1 2; do curl -s $a/$b; done; done",
+        "curl http://$(hostname)/x",
+        "f() { curl -s http://$1/health; }; f web1",
+    ]);
+    all(Computed::Unknown, &[
+        "find . $a",
+        "find . \"$a\"",
+        "find . -$a",
+        "find . \"\"$a",
+        "find . $(cat o)",
+        "find . `cat o`",
+        "curl $u",
+        "git $x",
+        "docker $x",
+        "kubectl $x pods",
+        "systemctl $x nginx",
+        "sort $o f",
+        "sed $o f",
+        "ip link s$x eth0",
+        "find . -{delete,print}",
+        "find . \"$@\"",
+        "set -- -delete; find . $1",
+        "f() { find . $1; }; f -delete",
+        "for a; do find . $a; done",
+        // 확실하지 않은 값
+        "a=x; a=-delete; find . $a",
+        "a=x; a+=y; find . $a",
+        "for i in 1 2; do a=x; done; find . $a",
+        "if true; then a=x; fi; find . $a",
+        "false && a=x; find . $a",
+        "a=x | cat; find . $a",
+        "(a=x); find . $a",
+        "a=x ls; find . $a",
+        "a=x; read a; find . $a",
+        "a=x; read -r b a < f; find . $a",
+        "a=x; unset a; find . $a",
+        "a=x; printf -v a -- -delete; find . $a",
+        "a=x; declare -n b=a; b=-delete; find . $a",
+        "a=x; read $n; find . $a",
+        "a=x; : ${a:=y}; find . $a",
+        "a=x; ((a=3)); find . $a",
+        "find . $a; a=x",
+        "for a in x; do :; done; find . $a",
+        "for a in x; do for a in -delete; do :; done; find . $a; done",
+        "for a in *; do find . $a; done",
+        "for a in $l; do find . $a; done",
+        "HOME=$x; find $HOME",
+        "IFS=:; a=x:-delete; find . $a",
+        // 글자로 시작해도 나뉘어 옵션이 될 수 있는 값
+        "if ls; then a='x -delete'; fi; find /v/$a",
+        "find /v/$(echo a -delete)",
+        "find /v/$(echo 'a -delete')",
+        "find /v/${x:- -delete}",
+        "find /v/${x}\"$@\"",
+        "f() { find /v/$1; }; f 'x -delete'",
+    ]);
+    all(Computed::Delete, &[
+        "a=-delete; find . $a",
+        "a=-delete; find . \"$a\"",
+        "a=\"-name x -delete\"; find . $a",
+        "a='x -delete'; find /v/$a",
+        "a=-del; find . ${a}ete",
+        "a=delete; find . -$a",
+        "a='-del''ete'; find . $a",
+        "a=-delete; b=$a; find . $b",
+        "for a in -print -delete; do find . $a; done",
+        "for a in -print '-name x -delete'; do\n  find . $a\ndone",
+        "for a in {-print,-delete}; do find . $a; done",
+        "HOME=-delete; find $HOME",
+        "s=rm; docker $s x",
+        "for s in ps rm; do docker $s x; done",
+        "s='--hard'; git reset $s",
+        "find . $'-delete'",
+        "find . \\-delete",
+        "c=rm; find . -exec $c {} +",
+        "a=-delete\nif ls; then\n find . $a\nfi",
+    ]);
+    all(Computed::Write, &["m=POST; curl -X $m http://a", "for a in status restart; do systemctl $a x; done", "o=-i; sed $o s/a/b/ f", "ls >& out", "ls <> f", "ls > $f"]);
+    // 짝이 너무 많으면 풀지 않는다.
+    let many: String = (0..300).map(|i| format!("u{i} ")).collect();
+    assert_eq!(eff(&format!("for u in {many}; do curl $u; done")), Computed::Unknown);
+}
+
+/// 줄 — 전체를 읽은 결과를 나눠 갖는다. 자리는 줄 안의 코드 포인트.
+#[test]
+fn lines_share_the_whole_reading() {
+    use Computed::{Delete as D, Read as R, Unknown as U};
+    let got = |c: &str| command_lines(c).into_iter().map(|l| (l.text, l.effect)).collect::<Vec<_>>();
+    let s = |t: &str, e| (t.to_string(), e);
+    assert_eq!(got("for h in web1 web2; do curl -s http://$h/x; done"), [s("for h in web1 web2", R), s("do curl -s http://$h/x", R), s("done", R)]);
+    assert_eq!(got("a=-delete; find . $a"), [s("a=-delete", R), s("find . $a", D)]);
+    assert_eq!(marked("a=-delete; find . $a"), mk(&[("find", D), ("$a", D)]));
+    assert_eq!(marked("find . $a"), mk(&[("find", U), ("$a", U)]));
+    assert_eq!(got("for a in x -delete\ndo\nfind . $a\ndone"), [s("for a in x -delete", R), s("do", R), s("find . $a", D), s("done", R)]);
+    assert_eq!(got("[[ -f a && -f b ]] && rm a"), [s("[[ -f a && -f b ]]", R), s("rm a", D)]);
+    assert_eq!(got("[[ -f a ; rm x").iter().map(|l| l.1).max_by_key(|e| e.order()), Some(D));
+    // 멀티바이트 글자 뒤 · 치환 안 · 백틱 안(역슬래시를 걷어도) · 앞 구분자가 붙은 줄.
+    assert_eq!(marked("echo '😀 한글'; echo 가나 \"다 $(sudo rm 파일)\""), mk(&[("$(", D), ("sudo", D), ("rm", D)]));
+    assert_eq!(marked("for a in 나; do rm 한; done"), mk(&[("rm", D)]));
+    assert_eq!(marked("echo 한 `echo \\`rm 글\\``"), mk(&[("`", D), ("`", D), ("rm", D), ("`", D), ("`", D)]));
+    assert_eq!(marked("echo $(echo $(rm x))"), mk(&[("$(", D), ("$(", D), ("rm", D)]));
+    assert_eq!(marked("; rm 한; ls"), mk(&[("rm", D)]));
+    assert_eq!(marked("echo 한 $(ls > 글)"), mk(&[("$(", Computed::Write), (">", Computed::Write)]));
+    let l = command_lines("echo 한글; echo $(rm x)");
+    assert_eq!(l[1].marks.iter().map(|m| (m.start, m.end)).collect::<Vec<_>>(), [(5, 7), (7, 9)]);
+    // 프로그램 사슬은 적힌 차례.
+    assert_eq!(analyze_command("ls $(cat a | sort) | head").programs, ["ls", "cat", "sort", "head"]);
+}
+
+/// 아무 글이나 넣어도 멎지 않고, 줄의 합이 전체와 같고, 표시는 줄 안에서 차례대로다.
+#[test]
+fn any_text_keeps_the_invariants() {
+    const BITS: &[&str] = &[
+        "rm x", "ls", "$(", ")", "`", "\"", "'", "(", "((", "))", "{ ", "}", ";", ";;", "\n", "\r", "&&", "|", "&", " ", " ", "for a in b", "do ", "done", "if ",
+        "then ", "fi", "case x in", "a)", "esac", "$a", "${", "a=", "<<E", "\nE\n", "<", ">", "<(", "[[ ", " ]]", "\\", "#", "한", "find . ", "-delete", "$'",
+    ];
+    let mut seed = 7u32;
+    for _ in 0..20_000 {
+        let mut c = String::new();
+        for _ in 0..12 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            c.push_str(BITS[seed as usize % BITS.len()]);
+        }
+        let a = analyze_command(&c);
+        let Some(top) = a.lines.iter().map(|l| l.effect).max_by_key(|e| e.order()) else { continue };
+        assert_eq!(top, a.effect, "{c:?} → {a:?}");
+        for l in &a.lines {
+            let n = l.text.chars().count();
+            assert!(l.marks.iter().all(|m| m.start < m.end && m.end <= n), "{c:?} → {l:?}");
+            assert!(l.marks.windows(2).all(|w| w[0].end <= w[1].start), "{c:?} → {l:?}");
+        }
     }
 }

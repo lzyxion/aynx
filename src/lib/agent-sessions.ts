@@ -439,7 +439,7 @@ export function scopeLabelOf(s: AgentConversation, rows: readonly ScopeRow[]): s
   );
 }
 
-export function scopeLabelForPath(path: string, rows: readonly ScopeRow[]): string | null {
+function bestScopeRow(path: string, rows: readonly ScopeRow[]): ScopeRow | null {
   const k = pathKey(path);
   let best: ScopeRow | null = null;
   for (const r of rows) {
@@ -449,14 +449,21 @@ export function scopeLabelForPath(path: string, rows: readonly ScopeRow[]): stri
       best = r;
     }
   }
-  if (best) {
-    if (best.kind === "worktree") {
-      const proj = rows.find((r) => r.kind === "project" && best && r.key === `p:${best.key.split(":")[1]}`);
-      return proj && proj.label !== best.label ? `${proj.label} · ${best.label}` : best.label;
-    }
-    return best.label;
+  return best;
+}
+
+export function scopeLabelForPath(path: string, rows: readonly ScopeRow[]): string | null {
+  const best = bestScopeRow(path, rows);
+  if (best?.kind === "worktree") {
+    const proj = rows.find((r) => r.kind === "project" && r.key === `p:${best.key.split(":")[1]}`);
+    return proj && proj.label !== best.label ? `${proj.label} · ${best.label}` : best.label;
   }
-  return null;
+  return best?.label ?? null;
+}
+
+/** [`scopeLabelForPath`] 가 고른 프로젝트의 id — 프로젝트 밖이면 `null` */
+export function scopeProjectForPath(path: string, rows: readonly ScopeRow[]): string | null {
+  return bestScopeRow(path, rows)?.key.split(":")[1] ?? null;
 }
 
 // ---------------------------------------------------------------------------

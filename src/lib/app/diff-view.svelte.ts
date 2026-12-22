@@ -16,7 +16,7 @@ import { folderTail } from "$lib/branch-graph";
 import { orderDiffTargets, type DiffTargets } from "$lib/diff-comments";
 import type { AskTile } from "$lib/ask-ai";
 import { isRemote, type Project } from "$lib/projects";
-import { listPanes, newDiffPane, paneName, type DiffSpec, type PaneSpec } from "$lib/session";
+import { listPanes, newDiffPane, type DiffSpec, type PaneSpec } from "$lib/session";
 import {
   parseDiffFile,
   parseDiffFiles,
@@ -130,7 +130,7 @@ export function openDiff(p: Project, open: DiffOpen): void {
     return;
   }
   const pane = newDiffPane({ ...want, name: p.name });
-  openPaneHere(pane, paneName(pane, t), p.id);
+  openPaneHere(pane, undefined, p.id);
 }
 
 /** 객체를 통째로 새로 단다(분할 복제가 같은 객체를 나눠 들지 않게) · 값이 그대로면 손대지 않는다(자동 저장이 헛돌지 않게) */

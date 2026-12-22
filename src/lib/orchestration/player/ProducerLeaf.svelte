@@ -17,6 +17,7 @@
   import { runSummaryOf } from "$lib/app/orch-pulse.svelte.js";
   import { continueAsChat, openAlbumPane } from "$lib/app/album-tile.svelte.js";
   import { setPaneTools } from "$lib/pane/pane-tools.svelte.js";
+  import { tileSwapReady } from "$lib/pane/tile-swap";
   import { runOnMenu } from "$lib/browser/menu-runner";
   import ToolbarMenu from "$lib/browser/ToolbarMenu.svelte";
   import type { ToolbarMenuRow } from "$lib/browser/toolbar-tools";
@@ -191,7 +192,7 @@
   {#if target}
     <ProducerChat {target} {runId} onalbum={openAlbumBoard} {source} earlier={spec?.history ?? NO_EARLIER} {modeChip}
       respec={(p) => { noteProducerSpec(pane.id, p); void openProducer({ ...target!, ...p, conv: null }); }}
-      onretune={(p) => noteProducerSpec(pane.id, p)} />
+      onretune={(p) => noteProducerSpec(pane.id, p)} onready={() => tileSwapReady(pane.id)} />
   {/if}
 </div>
 

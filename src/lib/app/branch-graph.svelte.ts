@@ -114,7 +114,6 @@ export function openBranchGraph(p: Project, branch?: string | null): void {
   } else {
     const pane = newBranchesPane(p.id, b);
     pane.branchGraph = { ...(pane.branchGraph ?? { projectId: p.id }), name: p.name };
-    // 이름이 먼저 서 있어야 빈 탭을 대신할 때 탭 제목(`loneTileTitle`)이 선다
     openPaneHere(pane, undefined, p.id);
   }
   if (worktreesOf(p.id) === undefined) void loadWorktrees(p);

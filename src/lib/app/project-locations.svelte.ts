@@ -2,15 +2,18 @@ import { invoke } from "../ipc";
 import { requestWindow } from "$lib/workspaces/window-events";
 import { tick } from "svelte";
 import { listPanes } from "$lib/session/tree";
-import type { PaneSpec } from "$lib/session/spec";
+import type { PaneSpec, TabSpec } from "$lib/session/spec";
 import { isSavedSplit, type SavedNode, type SavedLeaf } from "$lib/tabs";
-import { expandRemotePath, type Project } from "$lib/projects";
-import { locationsForProject, openLocationMarkers, worktreeTabsVerdict, type OpenLocation, type ProjectFolder } from "$lib/project-locations";
+import { expandRemotePath, projectTail, type Project } from "$lib/projects";
+import { folderKeyFor, type DockFolder } from "$lib/dock-dots";
+import type { MirrorPlace } from "$lib/mirror/snapshot";
+import { locationsForProject, matchProjectLocation, openLocationMarkers, worktreeTabsVerdict, type OpenLocation, type ProjectFolder } from "$lib/project-locations";
 import { projects } from "./project-list.svelte.js";
 import { worktreesOf } from "./worktrees.svelte.js";
 import { recentOpens } from "./recent-worktrees.svelte.js";
 import { remoteHomeOf } from "./remote-home.svelte.js";
 import { localReportedFolder, reportedCwd } from "./pane-cwd.svelte.js";
+import { mirrorPlaces, mirrorPlacesKnown, mirrorViewOf } from "./mirror-views.svelte.js";
 import { paneFocusedAt, residentWindowTabs, revealPane } from "./tabs.svelte.js";
 import { auxProjectLocations, focusAuxTile } from "./workspace-status.svelte.js";
 import { currentWorkspaceId, switchWorkspace, workspaceList, workspacePlacement, workspaceMainWindow } from "./workspaces.svelte.js";
@@ -27,7 +30,11 @@ export function paneProjectLocation(pane: PaneSpec, projectFolder?: string): { h
   if (pane.kind === "start" && !pane.startProject) return null;
   const host = pane.startProject?.host ?? ((pane.kind === "ssh" || pane.kind === "sftp" || ((pane.kind === "doc" || pane.kind === "image") && pane.alias)) ? pane.alias ?? null : null);
   const reported = host ? reportedCwd(pane.id) : localReportedFolder(pane);
-  const folder = reported || pane.startProject?.folder || pane.cwd || pane.restart?.cwd || (pane.kind === "localfs" || pane.kind === "sftp" ? pane.path : undefined) || (!host ? projectFolder : undefined);
+  // 원격 창 — 명세에 `cwd` 가 없고 이 창이 들은 폴더는 시청을 뗀 동안 낡는다. 메인 PC 가 정한 자리가 먼저이고, 메인 PC 가 자리를 모르는
+  // 터미널을 탭의 프로젝트 폴더로 넘겨짚지 않는다(그 밖으로 옮겨 간 타일이다).
+  const mirrored = mirrorViewOf(pane.id)?.place?.path;
+  const guess = !host && !(pane.kind === "local" && mirrorPlacesKnown()) ? projectFolder : undefined;
+  const folder = mirrored || reported || pane.startProject?.folder || pane.cwd || pane.restart?.cwd || (pane.kind === "localfs" || pane.kind === "sftp" ? pane.path : undefined) || guess;
   return { host, remoteHome: host ? remoteHomeOf(host) : null, folder: folder ? expandRemotePath(folder, host ? remoteHomeOf(host) : null) : null };
 }
 export function knownProjectFolders(): ProjectFolder[] {
@@ -35,10 +42,43 @@ export function knownProjectFolders(): ProjectFolder[] {
     const host = project.host || null;
     const listing = worktreesOf(project.id);
     const recent = recentOpens().filter((entry) => entry.projectId === project.id && entry.worktree).map((entry) => entry.worktree!);
-    return [project.path, ...recent, ...(listing?.state === "ok" ? listing.list.map((worktree) => worktree.path) : [])].map((path) => ({
+    const mirrored = mirrorPlaces().filter((place) => place.projectId === project.id).map((place) => place.path);
+    return [project.path, ...recent, ...mirrored, ...(listing?.state === "ok" ? listing.list.map((worktree) => worktree.path) : [])].map((path) => ({
       projectId: project.id, host, path: expandRemotePath(path, host ? remoteHomeOf(host) : null),
     }));
   });
+}
+function listedBranch(projectId: string, path: string): string | null {
+  const listing = worktreesOf(projectId);
+  if (listing?.state !== "ok") return null;
+  const key = folderKeyFor(projects().find((p) => p.id === projectId)?.host || null, remoteHomeOf);
+  return listing.list.find((w) => !w.bare && key(w.path) === key(path))?.branch ?? null;
+}
+/** 거울에 실을 자리 — 등록된 폴더만 나간다. 이 창이 아직 모르는 워크트리는 탭의 프로젝트 폴더(이미 거울에 있는 칸)로 한 번 더 본다 */
+export function registeredPlace(pane: PaneSpec, tab: Pick<TabSpec, "projectId" | "projectFolder"> | undefined, folders: readonly ProjectFolder[]): MirrorPlace | null {
+  const at = paneProjectLocation(pane, tab?.projectFolder);
+  if (!at) return null;
+  const own = tab?.projectId && tab.projectFolder ? [{ projectId: tab.projectId, host: null, path: tab.projectFolder }] : [];
+  const location = { ...at, projectId: tab?.projectId };
+  const hit = matchProjectLocation(location, folders) ?? matchProjectLocation(location, own);
+  if (!hit) return null;
+  const branch = listedBranch(hit.projectId, hit.path);
+  return { projectId: hit.projectId, path: hit.path, ...(branch ? { branch } : {}) };
+}
+/** 독 점의 폴더 목록(`dockProjectFolders`)에 더할 거울의 자리 — 이 창이 워크트리 목록을 못 읽은 프로젝트도 줄이 선다. 목록 쪽이 이기게 뒤에 붙인다 */
+export function mirroredDockFolders(): DockFolder[] {
+  return mirrorPlaces().flatMap((place) => {
+    const project = projects().find((p) => p.id === place.projectId);
+    if (!project) return [];
+    const host = project.host?.trim() || null;
+    const key = folderKeyFor(host, remoteHomeOf);
+    return [{ projectId: project.id, host, path: place.path, worktree: place.path, label: place.branch ?? projectTail(place.path), main: key(place.path) === key(project.path) }];
+  });
+}
+/** 원격 창의 타일이 선 워크트리 이름 — 브랜치, 모르면 폴더 이름. 프로젝트 밖이면 `null` */
+export function mirroredWorktreeName(paneId: string): string | null {
+  const place = mirrorViewOf(paneId)?.place;
+  return place ? (listedBranch(place.projectId, place.path) ?? place.branch ?? projectTail(place.path)) : null;
 }
 export function worktreeTabsOf(project: Project, worktreePath: string): { close: string[]; mixed: number } {
   const host = project.host || null;

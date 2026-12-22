@@ -12,8 +12,12 @@ import {
   ensureRemoteConversations,
   loadRemoteConversations,
   openRemoteConversation,
+  remoteConversations,
 } from "$lib/app/remote-conversations.svelte.js";
-import { isRemoteConversation, sshScopeFolder } from "$lib/remote-conversations";
+import { connectToRead, focusConnectingTile } from "$lib/app/remote-connect.svelte.js";
+import { lookupHost } from "$lib/app/hosts.svelte.js";
+import { rememberTarget } from "$lib/app/prompts.svelte.js";
+import { isRemoteConversation, remoteProjectFor, remoteReadPane, sshScopeFolder } from "$lib/remote-conversations";
 import { forgetFocusOrigin, rememberFocusOrigin, returnFocus } from "$lib/app/focus-return.svelte.js";
 import { reportedCwd } from "$lib/app/pane-cwd.svelte.js";
 import { localHomeDir } from "$lib/app/local-home.svelte.js";
@@ -156,6 +160,34 @@ export function refreshPicker(): void {
   const remote = pickerRemote();
   if (remote) void loadRemoteConversations(remote.alias, true);
   else ensureConversations();
+}
+
+/** 사람이 누른 연결 — 목록을 연 타일 옆에 셸 타일을 연다(끊긴 채 기다리는 타일이 있으면 그것을 붙인다). 창은 열린 채 목록이 채워진다 */
+export async function connectFromPicker(): Promise<void> {
+  const remote = pickerRemote();
+  if (!remote) return;
+  const { alias, folder } = remote;
+  const did = await connectToRead(alias, anchor, () => {
+    const host = lookupHost(alias);
+    if (host) rememberTarget(host);
+    const project = folder === null ? null : remoteProjectFor(projects(), alias, folder, remoteConversations(alias).home);
+    return remoteReadPane(alias, folder, project, host?.meta?.scrollback);
+  });
+  // 원격 창 — 보여 줘야 붙는 타일이라 창이 가리면 안 된다
+  if (did === "reveal") leavePicker();
+}
+
+/** 연결 중인 타일이 비밀번호 등을 묻는다 — 창을 닫고 그 타일로 포커스를 보낸다 */
+export function yieldPickerToTile(alias: string): void {
+  if (!open) return;
+  leavePicker();
+  focusConnectingTile(alias);
+}
+
+/** 닫되 포커스를 돌려주지 않는다 — 갈 곳은 부르는 쪽이 정한다 */
+function leavePicker(): void {
+  open = false;
+  forgetFocusOrigin(FOCUS_KEY);
 }
 
 export function closeFolderConversations(): void {

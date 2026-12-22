@@ -57,7 +57,7 @@ async function adoptProducer(run: AdoptTarget): Promise<void> {
   const at = albumPaneOf(run.runId);
   if (at) openPaneBeside(at.tabId, at.paneId, leaf, "row", true, "before");
   else {
-    openInNewTab(leaf, run.name);
+    openInNewTab(leaf);
     const tab = tabOfPane(leaf.id);
     if (tab) openPaneBeside(tab.id, leaf.id, newRunPane(run.runId), "row", false);
   }

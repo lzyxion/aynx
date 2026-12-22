@@ -37,6 +37,7 @@
   import { filterLabel, filterRows, withFilter, type RowFilter } from "./grid-filter";
   import { saveTextAs } from "./sql-file-io";
   import { cellInputText, editKey, type GridEditHooks } from "./cell-edit";
+  import { columnsKey, scrollStart, type KeptScroll } from "./grid-scroll";
 
   /**
    * 쿼리 결과 표 — 가상 스크롤(행 1만까지).
@@ -61,6 +62,8 @@
     colWidths = $bindable({}),
     view = $bindable(),
     chartPick = $bindable(),
+    keptScroll = $bindable(),
+    scrollPage,
     onfilter,
     pks = [],
     fks = [],
@@ -86,6 +89,10 @@
     /** 묶지 않으면 결과마다 기억(`chosenView`) */
     view?: "grid" | "chart";
     chartPick?: KeptPick;
+    /** 묶으면 결과가 바뀌어도 열이 같을 때 가로 자리가 남는다 — 저장하지 않는다 */
+    keptScroll?: KeptScroll;
+    /** 같은 행 묶음을 가르는 열쇠 — 앞 결과와 같으면 세로 자리도 남는다. 없으면 이 표가 사는 동안만(차트를 다녀올 때) */
+    scrollPage?: string;
     /** 있으면(데이터 탭) 조건 글은 부르는 쪽이 짓는다. `and` = 지금 조건에 더하기 */
     onfilter?: (col: string, cell: Cell, op: "eq" | "ne" | "and") => void;
     pks?: readonly string[];
@@ -343,10 +350,36 @@
       lastResult = result;
       anchor = head = detail = editing = null;
       filters = [];
-      if (scroller) scroller.scrollTop = 0;
-      scrollTop = 0;
     }
   });
+
+  // ── 스크롤 자리 잇기 ─────────
+  const ownPage = Symbol();
+  let placedBox: HTMLElement | null = null;
+  let placedResult: DbQueryResult | null = null;
+
+  // 상자가 새로 서면(새 결과 · 차트에서 돌아옴) 그리기 전에 자리를 놓는다. 숨은 탭(display: none)에서는 스크롤 값을 넣어도 버려진다 —
+  // 높이가 생길 때(`viewH`)까지 미룬다
+  $effect(() => {
+    const box = scroller;
+    const res = result;
+    void viewH;
+    if (!box || box.clientHeight === 0 || (box === placedBox && res === placedResult)) return;
+    placedBox = box;
+    placedResult = res;
+    untrack(() => {
+      const at = scrollStart(keptScroll, columnsKey(res.columns), scrollPage ?? ownPage);
+      box.scrollLeft = at.left;
+      box.scrollTop = at.top;
+      noteScroll(box);
+    });
+  });
+
+  /** 가상 스크롤의 `scrollTop` 은 넣은 값이 아니라 잘린 뒤의 실제 값을 따른다 */
+  function noteScroll(box: HTMLElement) {
+    scrollTop = box.scrollTop;
+    keptScroll = { columns: columnsKey(columns), page: scrollPage ?? ownPage, left: box.scrollLeft, top: box.scrollTop };
+  }
 
   const range = $derived<CellRange | null>(anchor && head ? normRange(anchor, head) : null);
   const inRange = (r: number, c: number) => !!range && r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1;
@@ -760,7 +793,7 @@
       aria-label={t("pane.query.grid.aria")}
       bind:this={scroller}
       bind:clientHeight={viewH}
-      onscroll={(ev) => (scrollTop = (ev.currentTarget as HTMLElement).scrollTop)}
+      onscroll={(ev) => noteScroll(ev.currentTarget as HTMLElement)}
       onkeydown={onKey}
       use:gridContext
     >

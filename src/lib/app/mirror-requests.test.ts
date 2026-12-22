@@ -328,6 +328,22 @@ it("트리 교체와 새 탭은 모든 잎에 새 id · 스트림을 단다", ()
   expectSameHome();
 });
 
+it("프로젝트 표식 없이 온 새 탭 제목(템플릿 이름)은 사람 이름으로 적는다", () => {
+  hiddenLayout();
+  const root = { type: "split", dir: "col", ratio: 0.5, a: leafOf(newLocalPane()), b: leafOf(newLocalPane()) } as const;
+  for (const req of [
+    { op: "newTab", pane: newLocalPane(), title: "내 묶음" },
+    { op: "newTab", root, title: "내 묶음" },
+    { op: "newTab", pane: newLocalPane(), workspace: "w-hidden", title: "내 묶음" },
+  ] satisfies LayoutRequest[]) {
+    const before = residentWindowTabs().map((tab) => tab.id);
+    expect(apply(req)).toBeNull();
+    const made = residentWindowTabs().find((tab) => !before.includes(tab.id))!;
+    expect(made.name).toBe("내 묶음");
+    expect(made.pinnedTitle).toBeUndefined();
+  }
+});
+
 function replaceChat(pane: PaneSpec): Extract<LayoutRequest, { op: "replaceChat" }> {
   return { op: "replaceChat", tile: `i:${pane.id}`, expectedChatId: pane.chat!.chatId, chat: chatPane().chat! };
 }

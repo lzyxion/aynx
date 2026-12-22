@@ -19,6 +19,7 @@
   import { QUERY_DATA_PAGE_SIZES, type QueryDataTab } from "$lib/session";
   import ResultGrid from "./ResultGrid.svelte";
   import type { KeptPick } from "./ResultChart.svelte";
+  import type { KeptScroll } from "./grid-scroll";
   import DefinitionView from "./DefinitionView.svelte";
   import WhereField from "./WhereField.svelte";
   import { filterItems, sqlComplete, whereKeywords } from "./sql-complete";
@@ -139,11 +140,13 @@
   // svelte-ignore state_referenced_locally
   let whereText = $state(data.where ?? "");
   let page = $state(0);
-  let shown = $state<{ result: DbQueryResult; hasNext: boolean; page: number } | null>(null);
+  /** `sql` = 이 쪽을 읽은 조회 — 쪽 · 정렬 · 조건이 다 들어 있어 "새로 고침인가"를 가른다 */
+  let shown = $state<{ result: DbQueryResult; hasNext: boolean; page: number; sql: string } | null>(null);
   /** 다시 읽어도 남는다(탭이 사는 동안만 · 저장 안 함) */
   let colWidths = $state<Record<string, number>>({});
   let gridView = $state<"grid" | "chart">("grid");
   let chartPick = $state<KeptPick | undefined>(undefined);
+  let keptScroll = $state.raw<KeptScroll | undefined>(undefined);
   let error = $state<string | null>(null);
   let loading = $state(false);
   let needLoad = $state(true);
@@ -208,7 +211,8 @@
       }
       if (disposed || my !== seq) return;
     }
-    const r = await runData(n, dataSelectSql(dialect, data, p, sz, true, pks), sz + 1);
+    const sql = dataSelectSql(dialect, data, p, sz, true, pks);
+    const r = await runData(n, sql, sz + 1);
     if (disposed || my !== seq) return;
     loading = false;
     if (r === null) {
@@ -219,7 +223,7 @@
     if (r.ok) {
       const pg = pageOf(r.r, sz);
       const before = grid;
-      shown = { result: pg.result, hasNext: pg.hasNext, page: p };
+      shown = { result: pg.result, hasNext: pg.hasNext, page: p, sql };
       loadedWhere = data.where ?? "";
       failedRow = null;
       if (edits.size > 0) {
@@ -756,6 +760,8 @@
             bind:colWidths
             bind:view={gridView}
             bind:chartPick
+            bind:keptScroll
+            scrollPage={shown.sql}
             onfilter={filterBy}
             {pks}
             {fks}

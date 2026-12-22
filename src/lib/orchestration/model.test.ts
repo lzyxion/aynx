@@ -613,7 +613,12 @@ describe("supervision notices (review F11)", () => {
       expect(noticeText({ kind: "spawn-failed", runName: "R", taskTitle: "fix", attemptId: "a", detail: "worktree" }, real))
         .not.toContain(turnReasonText("codex-config-invalid", real));
     }
-    expect(turnReasonText("codex-untested-version", (k) => translate("ko", k))).toContain("0.177");
+    // 확인한 판을 모두 부른다 — 숫자가 Rust 의 `TESTED` 와 같은지는 cargo 시험이 본다
+    for (const lang of ["ko", "en"] as const) {
+      const text = turnReasonText("codex-untested-version", (k) => translate(lang, k));
+      expect(text).toContain("0.177");
+      expect(text).toContain("0.179");
+    }
   });
 });
 

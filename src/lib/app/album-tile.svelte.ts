@@ -69,11 +69,11 @@ function placeAlbum(src: AlbumTileSource, res: TileAlbumResult, goal: string, cl
     ...(permMode ? { permMode } : {}), ...(fromConv ? { forkFrom: { agent: cli, conv: fromConv } } : {}), ...(earlier.length > 0 ? { history: earlier } : {}),
     ...(albums.length > 0 ? { albums: [...albums] } : {}) });
   if (old?.tileKey) leaf.tileKey = old.tileKey;
-  if (!tab || !replaceTile(tab.id, src.paneId, leaf, undefined, { keepZoom: true })) {
+  if (!tab || !replaceTile(tab.id, src.paneId, leaf, undefined, { keepZoom: true, sameTile: true })) {
     showNotice(t("orch.inTile.placeFailed"));
     return;
   }
-  // 오른쪽 진행 칸 — 포커스는 조정자에 둔다
+  // 오른쪽 진행 칸 — 포커스는 조정자에 둔다. 갈아 끼우기는 배치를 움직이지 않으므로 조정자의 폭은 이 배치 애니메이션 하나로 준다
   openPaneBeside(tab.id, leaf.id, newRunPane(res.runId), "row", false);
   focusTile(tab.id, leaf.id);
   if (res.fullNotCarried) showNotice(t("orch.inTile.fullNotCarried", { mode: modeWord(cli, res.mode) }));
@@ -232,7 +232,7 @@ export async function continueAsChat(paneId: string): Promise<AfterAlbum> {
     const next = newChatTilePane(spec);
     const now = findPaneAnywhere(paneId);
     if (now?.tileKey) next.tileKey = now.tileKey;
-    if (!now?.producer || !replaceTile(tab.id, paneId, next, undefined, { keepZoom: true })) {
+    if (!now?.producer || !replaceTile(tab.id, paneId, next, undefined, { keepZoom: true, sameTile: true })) {
       void closeChatTileEntry(opened.chatId);
       return "gone";
     }
@@ -288,7 +288,7 @@ export function openAlbum(runId: string, track?: { taskId: string; attemptId?: s
     if (leaf) paneId = openAlbumPane(leaf.p.id, id, false);
     else {
       const pane = newRunPane(id);
-      openInNewTab(pane, runSummaryOf(id)?.name || undefined);
+      openInNewTab(pane);
       paneId = pane.id;
     }
     // 원격 창은 요청만 보냈다 — 칸은 거울로 온다

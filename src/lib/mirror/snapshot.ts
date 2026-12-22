@@ -2,7 +2,8 @@
 // 타일 명세([`sanitizePane`])는 1회용 실행 재료(`autorun` · `cwd` · `setup` · `worktree` · `openDelay` · `restore` 화면 버퍼) ·
 // `injectMcpToken` · `restart` 를 싣지 않는다 — 원격 터미널은 시청자로 붙기만 하고, 남이 시킨 명령을 원격이 다시 돌릴 길이 없어야 한다.
 // 라이브 거울의 `agentLink` 는 확정된 연결만 — 대화 id 는 원격이 이미 보는 지난 대화 목록의 열쇠다.
-// 보이는 모습([`sanitizeView`])은 AI 종류 · 에이전트 상태 · 전환을 막는 턴 · 폴더 마지막 이름 한 토막뿐 — 경로 원문 · 명령 · 토큰 · OSC 제목 원문은 싣지 않는다.
+// 보이는 모습([`sanitizeView`])은 AI 종류 · 에이전트 상태 · 전환을 막는 턴 · 폴더 마지막 이름 한 토막 · 등록된 자리(`place`)뿐 — 명령 · 토큰 · OSC 제목 원문은 싣지 않는다.
+// `place` 의 경로는 원격이 프로젝트 · 워크트리 목록으로 이미 보는 등록 폴더 그 자체다 — 타일이 실제로 선 폴더(cwd) 원문은 싣지 않는다. 선택 칸이다.
 // 시작 화면(`startBoard`)은 위젯 배치와 시계 표시뿐 — 위젯 안의 호스트 · 프로젝트 줄은 싣지 않는다. 선택 칸이라 판을 올리지 않는다.
 // 하단 독 즐겨찾기(`favorites`)는 가리키는 말(호스트 별칭 · 프로젝트 id · DB 연결 id)뿐 — 이름 · 주소는 원격이 제 목록에서 찾는다. 선택 칸이다.
 
@@ -64,15 +65,37 @@ export interface PaneView {
   /** 상태 점의 표시 시효와 별개로 전환을 막는 턴 · 대기 글이 있다. */
   switchBusy?: true;
   folder?: string;
+  place?: MirrorPlace;
+}
+
+/** 타일이 선 프로젝트 · 워크트리 — 메인 PC 가 데스크톱 독과 같은 판정으로 고른다 */
+export interface MirrorPlace {
+  projectId: string;
+  /** 등록된 프로젝트 폴더 또는 워크트리 폴더 */
+  path: string;
+  /** 메인 PC 가 워크트리 목록을 읽어 두었을 때만 */
+  branch?: string;
 }
 
 const AI_KINDS: readonly string[] = ["claude", "codex", "agy"];
 const AGENT_STATES: readonly string[] = ["running", "permission", "finished"];
 const FOLDER_MAX = 64;
+const PLACE_ID_MAX = 256;
+const PLACE_PATH_MAX = 4096;
+const PLACE_BRANCH_MAX = 256;
 export const MAX_WORKSPACES = 64;
 const WS_NAME_MAX = 200;
 const WS_STYLE_MAX = 128;
 export const FALLBACK_WS = "mirror";
+
+function sanitizePlace(v: unknown): MirrorPlace | null {
+  if (typeof v !== "object" || v === null) return null;
+  const { projectId, path, branch } = v as Record<string, unknown>;
+  const ok = (s: unknown, max: number): s is string => typeof s === "string" && s.trim() !== "" && s.length <= max;
+  // 잘린 id · 경로는 다른 자리를 가리킨다 — 넘치면 자르지 않고 버린다
+  if (!ok(projectId, PLACE_ID_MAX) || !ok(path, PLACE_PATH_MAX)) return null;
+  return ok(branch, PLACE_BRANCH_MAX) ? { projectId, path, branch } : { projectId, path };
+}
 
 export function sanitizeView(v: unknown): PaneView | null {
   if (typeof v !== "object" || v === null) return null;
@@ -85,6 +108,8 @@ export function sanitizeView(v: unknown): PaneView | null {
     const leaf = folderNameOf(src.folder).replace(/[\\/]/g, "").trim();
     if (leaf && leaf !== "~" && !/^[A-Za-z]:$/.test(leaf)) out.folder = leaf.slice(0, FOLDER_MAX);
   }
+  const place = sanitizePlace(src.place);
+  if (place) out.place = place;
   return Object.keys(out).length > 0 ? out : null;
 }
 

@@ -240,7 +240,7 @@
   `thread/start` **와** `thread/resume` 둘 다 worktree 를 `config.projects` 의 `untrusted`(소문자 · 역슬래시 키)로 덮는다 — 덮지 않고 `workspace-write` 를 주면 Codex 가
   worktree 를 주 저장소로 되짚어 그 `.codex/` 를 싣고 **사용자 `config.toml` 에 주 저장소 trust 를 영구로 써 넣는다**(12-13 실측 — 덮기는 사용자 설정 보호이기도 하다 ·
   시험 `projects_override_marks_every_key_untrusted` · `both_axes_and_trust_override_everywhere`). 그 키 꼴은 Codex 내부 동작이라 확인한 판(`codex_app::TESTED` —
-  major.minor) 밖이면 작업자를 띄우지 않고(`codex-untested-version`), 스레드 답의 실효 정책이 보낸 것보다 넓으면(`sandbox.writableRoots` 가 비지 않음 포함) 그 턴을 끊는다(`effective-mismatch`).
+  major.minor 의 표 · `scripts/dev/codex-trust-probe.mjs` 를 통과한 판만) 밖이면 작업자를 띄우지 않고(`codex-untested-version`), 스레드 답의 실효 정책이 보낸 것보다 넓으면(`sandbox.writableRoots` 가 비지 않음 포함) 그 턴을 끊는다(`effective-mismatch`).
   agy 작업자는 턴마다 새 `agy acp --process-per-session` 이 사용자 gemini-dir 을 그대로 읽어 사용자 MCP 를 받는다(격리하지 않는다). agy 1.5.30 ACP 는 CLI `settings.json` 의
   `permissions` · `trustedWorkspaces` 를 싣지 않지만(`agy --settings … acp` 도 worker 에 닿지 않는다) **공유 `~/.gemini/config/config.json` 의 `userSettings.globalPermissionGrants`
   허용은 먹어 그 동작은 권한 요청 없이 돈다** — Claude 사용자 Allow · Codex rules 와 같은 사용자 자신의 규칙으로 받는다(앱은 그 파일을 읽지도 쓰지도 않고 그 실행을 보지 못한다).

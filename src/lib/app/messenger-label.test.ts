@@ -44,14 +44,14 @@ describe("tileNames · messengerLabel — 메신저 · 폰 알림의 이름(범�
 
   it("고정 제목이 어디 · 메신저 이름은 어디 · 타일", () => {
     state.ai = { p2: "claude" };
-    state.tab = { id: "t", title: "탭 1", pinnedTitle: "고정", root: two };
+    state.tab = { id: "t", title: "탭 1", pinnedTitle: "고정", projectId: "P", root: two };
     expect(tileNames(ai)).toEqual({ where: "고정", tile: "Claude Code" });
     expect(messengerLabel(ai)).toBe("고정 · Claude Code");
   });
 
-  it("타일 하나 · 번호 아닌 탭 제목이 어디", () => {
+  it("굳은 탭 제목은 어디가 아니다", () => {
     state.tab = { id: "t", title: "api 서버", root: leaf(ai) };
-    expect(messengerLabel(ai)).toBe("api 서버 · PowerShell 7");
+    expect(messengerLabel(ai)).toBe("PowerShell 7");
   });
 
   it("타일이 여럿인 이름 없는 탭 — 메신저 이름은 그 타일 이름(이어 붙인 탭 제목은 tileLabel 만)", () => {

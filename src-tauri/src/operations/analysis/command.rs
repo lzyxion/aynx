@@ -1,13 +1,14 @@
 //! 셸 명령 · 셸 작업안 분석의 조립.
 
 use super::command_lines::command_lines;
-use super::shell_effect::analyze_flat;
+use super::shell_effect::Report;
 use super::types::{stronger, PlanAnalysis, Verdict};
 
 /// 2줄 이상이면 줄별 분석([`PlanAnalysis::lines`])도 단다.
 pub(crate) fn analyze_command(cmd: &str) -> PlanAnalysis {
-    let mut a = analyze_flat(cmd);
-    a.lines = command_lines(cmd);
+    let report = Report::of(cmd);
+    let mut a = report.whole();
+    a.lines = command_lines(cmd, &report);
     a
 }
 
@@ -15,7 +16,7 @@ pub(crate) fn analyze_command(cmd: &str) -> PlanAnalysis {
 pub(crate) fn analyze_plan(command: &str, validate: Option<&str>) -> PlanAnalysis {
     let mut a = analyze_command(command);
     if let Some(v) = validate.filter(|v| !v.trim().is_empty()) {
-        let b = analyze_flat(v);
+        let b = Report::of(v).whole();
         a.sudo |= b.sudo;
         let merged = stronger(
             Verdict { effect: a.effect, cause: a.cause.take() },

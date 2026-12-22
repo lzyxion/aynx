@@ -1,13 +1,15 @@
-//! 명령 분류 표 · 감싸개(`sudo` · `env` · `xargs` …) 해석 · 구획별 효과 판정 · 한 명령의 분석(`analyze_flat`).
+//! 명령 분류 표 · 감싸개(`sudo` · `env` · `xargs` …) 해석 · 명령마다의 효과 판정 · 한 글 전체의 판정([`Report`]).
 
-use super::shell_lex::{split_shell, texts_of};
-use super::types::{stronger, Computed, PlanAnalysis, ProgramToken, Verdict};
+use super::shell_lex::{is_name, Note, SubSpan};
+use super::shell_parse::{parse, subscript_code, Cmd, Func};
+use super::shell_vars::{Arg, Env, Open};
+use super::types::{stronger, Computed, LineMark, PlanAnalysis, ProgramToken, Verdict};
 
 // ---------------------------------------------------------------------------
 // 셸 명령
 // ---------------------------------------------------------------------------
 
-/// 인자와 무관하게 읽기만 하는 프로그램 — 갈래가 있는 것은 [`classify`] 에서 따로.
+/// 인자와 무관하게 읽기만 하는 프로그램 — 갈래가 있는 것은 [`by_args`] 에서 따로.
 const READ: &[&str] = &[
     "ls", "ll", "la", "dir", "cat", "tac", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ag", "zcat", "zgrep",
     "zless", "bzcat", "xzcat", "du", "df", "sort", "uniq", "wc", "cut", "tr", "column", "nl", "fold", "paste", "join", "comm", "diff",
@@ -18,6 +20,9 @@ const READ: &[&str] = &[
     "lastlog", "w", "who", "getent", "dig", "nslookup", "host", "ping", "traceroute", "tracepath", "mtr", "ss", "netstat",
     "findmnt", "cd", "export", "alias", "locate", "strings", "hexdump", "xxd", "od", "base64", "awk", "gawk", "mawk", "sed",
     "env", "seq", "yes", "timedatectl", "systemd-analyze", "lsattr", "getfacl", "namei", "cal", "tput", "clear", "whois", ":",
+    // 이 셸의 상태만 바꾸는 빌트인. `trap` · `eval` · `source` 는 글자를 명령으로 풀어 여기 없다.
+    "read", "local", "declare", "typeset", "readonly", "set", "unset", "shift", "exit", "return", "break", "continue", "wait", "getopts",
+    "let", "shopt", "jobs", "pushd", "popd", "dirs", "mapfile", "readarray", "umask", "ulimit", "times",
 ];
 
 const WRITE: &[&str] = &[
@@ -40,109 +45,152 @@ pub(super) fn base(word: &str) -> &str {
 }
 
 fn is_assignment(word: &str) -> bool {
-    match word.split_once('=') {
-        Some((name, _)) => !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit()),
-        None => false,
-    }
+    word.split_once('=').is_some_and(|(name, _)| is_name(name))
 }
 
 pub(super) fn short_has(word: &str, ch: char) -> bool {
     word.starts_with('-') && !word.starts_with("--") && word.len() >= 2 && word[1..].contains(ch)
 }
 
-/// 앞의 감싸개는 벗기고 그 뒤를 본다.
-fn segment(words: &[String]) -> (Option<String>, Verdict, bool) {
-    let s = segment_at(words);
-    (s.prog, s.verdict, s.sudo)
-}
-
-pub(super) struct SegScan {
-    pub(super) prog: Option<String>,
-    pub(super) verdict: Verdict,
-    sudo: bool,
-    /// 감싸개를 벗긴 뒤의 프로그램 낱말 색인.
-    pub(super) at: Option<usize>,
-    /// 권한 올리기 낱말의 색인들 — 감싸개 사슬 안의 것만(인자 자리의 글자 `sudo` 는 아니다).
-    pub(super) sudo_at: Vec<usize>,
-}
-
-pub(super) fn segment_at(words: &[String]) -> SegScan {
-    let mut i = 0usize;
-    let mut sudo = false;
-    let mut sudo_at: Vec<usize> = Vec::new();
-    let done = |prog: Option<String>, verdict: Verdict, sudo: bool, at: Option<usize>, sudo_at: Vec<usize>| SegScan { prog, verdict, sudo, at, sudo_at };
-    while i < words.len() && (is_assignment(&words[i]) || words[i] == "{" || words[i] == "}" || words[i] == "!") {
-        i += 1;
+/// 이 감싸개의 짧은 플래그가 다음 낱말을 값으로 먹는가. 모르는 플래그는 먹지 않는 것으로 본다 —
+/// 값이 프로그램 자리에 서면 확인 필요가 되지만, 거꾸로면 진짜 프로그램(`xargs -i rm` · `time -p rm`)을 건너뛴다.
+fn takes_value(wrapper: &str, flag: &str) -> bool {
+    match wrapper {
+        "sudo" | "doas" | "pkexec" => matches!(flag, "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-r" | "-t" | "-U" | "-T"),
+        "env" => matches!(flag, "-u" | "-C"),
+        "nice" => flag == "-n",
+        "stdbuf" => matches!(flag, "-i" | "-o" | "-e"),
+        "ionice" => matches!(flag, "-c" | "-n" | "-p" | "-P" | "-u"),
+        "chrt" => matches!(flag, "-T" | "-P" | "-D"),
+        "watch" => matches!(flag, "-n" | "-q"),
+        "timeout" => matches!(flag, "-k" | "-s"),
+        "xargs" => matches!(flag, "-n" | "-I" | "-P" | "-L" | "-d" | "-a" | "-s" | "-E"),
+        "exec" => flag == "-a",
+        "time" => matches!(flag, "-o" | "-f"),
+        _ => false,
     }
-    loop {
-        let Some(w) = words.get(i) else {
-            return done(None, Verdict::read(), sudo, None, sudo_at);
-        };
-        let name = base(w);
-        match name {
-            "sudo" | "doas" | "pkexec" => {
-                sudo = true;
-                sudo_at.push(i);
-                i += 1;
-                while let Some(f) = words.get(i) {
-                    if !f.starts_with('-') {
-                        break;
-                    }
-                    let takes = matches!(f.as_str(), "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-r" | "-t" | "-U" | "-T");
-                    i += if takes { 2 } else { 1 };
-                    if f == "--" {
-                        break;
-                    }
-                }
-            }
-            "su" => {
+}
+
+struct SegScan {
+    prog: Option<String>,
+    verdict: Verdict,
+    sudo: bool,
+    /// 감싸개를 벗긴 뒤의 프로그램 인자 색인.
+    at: Option<usize>,
+    /// 권한 올리기 낱말의 색인들 — 감싸개 사슬 안의 것만(인자 자리의 글자 `sudo` 는 아니다).
+    sudo_at: Vec<usize>,
+}
+
+/// 앞의 감싸개는 벗기고 그 뒤를 본다. 프로그램 자리에 풀지 못한 것이 있으면 확인 필요다.
+fn scan(args: &[Arg]) -> SegScan {
+    let mut out = SegScan { prog: None, verdict: Verdict::read(), sudo: false, at: None, sudo_at: Vec::new() };
+    // 감싸개의 플래그 · 값 자리에 나뉠 수 있는 것이 있었다 — 그 뒤 무엇이 프로그램인지 모른다.
+    let mut loose: Option<String> = None;
+    let mut i = 0usize;
+    while let Some(a) = args.get(i) {
+        let name = base(&a.text);
+        let wrapper = a.open == Open::No
+            && matches!(
+                name,
+                "sudo" | "doas" | "pkexec" | "env" | "nohup" | "time" | "command" | "exec" | "builtin" | "stdbuf" | "nice" | "ionice" | "chrt" | "taskset" | "unbuffer" | "watch" | "timeout" | "xargs"
+            );
+        if !wrapper {
+            if a.open == Open::No && name == "su" {
                 // `su -c '…'` 의 안은 문자열 하나 — 볼 수 없다.
-                sudo_at.push(i);
-                return done(Some("su".into()), Verdict::of(Computed::Unknown, "su"), true, Some(i), sudo_at);
+                out.sudo = true;
+                out.sudo_at.push(i);
             }
-            "env" => {
-                i += 1;
-                while let Some(f) = words.get(i) {
-                    if f.starts_with('-') || is_assignment(f) {
-                        i += if matches!(f.as_str(), "-u" | "-C" | "-S") { 2 } else { 1 };
-                    } else {
-                        break;
-                    }
-                }
-                if i >= words.len() {
-                    return done(Some("env".into()), Verdict::read(), sudo, None, sudo_at);
-                }
+            let prog = if a.open == Open::No { name.to_string() } else { a.text.clone() };
+            // 공백 · `$` · `=` 가 든 이름은 표의 프로그램이 아니다(`watch 'rm /bin/ls'` 의 끝 조각을 `ls` 로 읽지 않게).
+            let odd = a.open != Open::No || a.text.contains(|c: char| c.is_whitespace() || matches!(c, '$' | '='));
+            out.verdict = if odd { Verdict::of(Computed::Unknown, prog.clone()) } else { classify(&prog, &args[i + 1..]) };
+            (out.prog, out.at) = (Some(prog), Some(i));
+            break;
+        }
+        let wrap = i;
+        let sudo = matches!(name, "sudo" | "doas" | "pkexec");
+        if sudo {
+            out.sudo = true;
+            out.sudo_at.push(i);
+        }
+        i += 1;
+        let mut opaque = false;
+        while let Some(f) = args.get(i).filter(|f| f.open != Open::Lead) {
+            let t = f.text.as_str();
+            if !(t.starts_with('-') || (matches!(name, "env" | "sudo") && is_assignment(t))) {
+                break;
             }
-            "nohup" | "time" | "command" | "exec" | "builtin" | "stdbuf" | "nice" | "ionice" | "chrt" | "taskset" | "unbuffer" | "watch" | "timeout" | "xargs" => {
-                i += 1;
-                while let Some(f) = words.get(i) {
-                    if !f.starts_with('-') {
-                        break;
-                    }
-                    // 값을 받는 짧은 플래그(`nice -n 10` · `xargs -I {}` · `watch -n 2` · `timeout -s KILL`).
-                    let takes = f.len() == 2 && matches!(f.as_str(), "-n" | "-I" | "-P" | "-L" | "-d" | "-a" | "-s" | "-E" | "-c" | "-p" | "-k" | "-i" | "-o" | "-e");
-                    i += if takes { 2 } else { 1 };
-                }
-                // `timeout 5 cmd` — 시간 낱말.
-                if name == "timeout" && words.get(i).is_some_and(|d| d.chars().next().is_some_and(|c| c.is_ascii_digit())) {
-                    i += 1;
-                }
-                if i >= words.len() {
-                    // `xargs` 홀로는 `echo` 다 — 읽기. 나머지 감싸개도 홀로는 하는 일이 없다.
-                    return done(Some(name.to_string()), Verdict::read(), sudo, None, sudo_at);
-                }
+            // `env -S '명령'` 은 글자를 명령으로 푼다 · `sudo -i` · `-s` 는 홀로면 셸이다.
+            opaque |= match name {
+                "env" => t.starts_with("-S") || t.starts_with("--split"),
+                _ => sudo && (short_has(t, 's') || short_has(t, 'i') || t == "--shell" || t == "--login"),
+            };
+            if name == "command" && (t == "-v" || t == "-V") {
+                // 있는지만 묻는다.
+                out.prog = Some(name.to_string());
+                return out;
             }
-            _ => {
-                let prog = name.to_string();
-                let v = classify(&prog, &words[i + 1..]);
-                return done(Some(prog), v, sudo, Some(i), sudo_at);
+            let n = 1 + usize::from(takes_value(name, t));
+            if let Some(l) = args[i..].iter().take(n).find(|l| l.loose) {
+                loose.get_or_insert_with(|| l.text.clone());
+            }
+            i += n;
+            if t == "--" {
+                break;
             }
         }
+        // `timeout 5 cmd` — 시간 낱말.
+        if name == "timeout" && args.get(i).is_some_and(|d| d.open == Open::No && d.text.starts_with(|c: char| c.is_ascii_digit())) {
+            i += 1;
+        }
+        // `watch` 는 남은 낱말을 이어 셸에 넘긴다.
+        opaque |= name == "watch" && args.iter().skip(i).any(|a| a.text.contains([';', '|', '&', '`', '$', '>', '<', '(', '\n']));
+        if opaque && (!sudo || i >= args.len()) {
+            out.prog = Some(name.to_string());
+            out.at = Some(wrap);
+            out.verdict = Verdict::of(Computed::Unknown, name);
+            return out;
+        }
+        if i >= args.len() && !sudo {
+            // `xargs` 홀로는 `echo` 다 — 읽기. 나머지 감싸개도 홀로는 하는 일이 없다.
+            out.prog = Some(name.to_string());
+        }
+    }
+    if let Some(l) = loose {
+        out.verdict = stronger(out.verdict, Verdict::of(Computed::Unknown, l));
+    }
+    out
+}
+
+/// 인자로 효과가 갈려, 풀지 못한 낱말이 옵션이나 하위 명령이면 판정이 뒤집히는 프로그램([`by_args`] 가 인자를 보는 것 전부).
+const ARG_SENSITIVE: &[&str] = &[
+    "find", "git", "docker", "podman", "kubectl", "oc", "systemctl", "service", "journalctl", "sed", "awk", "gawk", "sort", "curl",
+    "openssl", "nc", "ncat", "netcat", "tcpdump", "wget", "tar", "ip", "mount", "crontab", "sysctl", "nginx", "apachectl", "httpd", "alias",
+    "mapfile", "readarray",
+];
+
+/// 첨자 · 산술로 인자를 다시 푸는 빌트인 — 따옴표로 막은 `a[$(rm x)]` 도 돈다.
+const REEVALUATES: &[&str] = &["let", "declare", "typeset", "local", "readonly", "export", "read", "unset", "test", "[", "wait", "getopts", "mapfile", "readarray", "printf"];
+
+fn classify(prog: &str, args: &[Arg]) -> Verdict {
+    let texts: Vec<String> = args.iter().map(|a| a.text.clone()).collect();
+    let v = by_args(prog, &texts, args);
+    if REEVALUATES.contains(&prog) && (prog != "printf" || texts.iter().any(|t| short_has(t, 'v'))) && texts.iter().any(|t| subscript_code(t)) {
+        return stronger(v, Verdict::of(Computed::Unknown, prog));
+    }
+    if !ARG_SENSITIVE.contains(&prog) {
+        return v;
+    }
+    // `ip` · `sysctl` 은 낱말 중간의 글자까지 뜻을 바꾼다(`ip link s$x` · `sysctl net.$k`).
+    let any = matches!(prog, "ip" | "sysctl");
+    match args.iter().find(|a| a.open == Open::Lead || (any && a.open == Open::Data)) {
+        Some(a) => stronger(v, Verdict::of(Computed::Unknown, format!("{prog} {}", a.text))),
+        None => v,
     }
 }
 
 /// 갈래가 있는 프로그램(`find` · `git` · `sed` · `curl` …)은 인자를 본다.
-fn classify(prog: &str, args: &[String]) -> Verdict {
+fn by_args(prog: &str, args: &[String], raw: &[Arg]) -> Verdict {
     let has = |f: &str| args.iter().any(|a| a == f);
     let first_sub = || args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
     match prog {
@@ -156,9 +204,9 @@ fn classify(prog: &str, args: &[String]) -> Verdict {
                     "-fprint" | "-fprint0" | "-fprintf" | "-fls" => v = stronger(v, Verdict::of(Computed::Write, format!("find {a}"))),
                     "-exec" | "-execdir" | "-ok" | "-okdir" => {
                         let end = args[k + 1..].iter().position(|x| x == ";" || x == "+").map_or(args.len(), |p| k + 1 + p);
-                        let inner = &args[k + 1..end];
+                        let inner = &raw[k + 1..end];
                         if !inner.is_empty() {
-                            let (p, iv, _) = segment(inner);
+                            let SegScan { prog: p, verdict: iv, .. } = scan(inner);
                             if iv.effect != Computed::Read {
                                 let cause = format!("find {a} {}", p.unwrap_or_default());
                                 v = stronger(v, Verdict { effect: iv.effect, cause: Some(cause) });
@@ -353,6 +401,9 @@ fn classify(prog: &str, args: &[String]) -> Verdict {
                 Verdict::read()
             }
         }
+        // 별명은 뒤의 이름을 다른 명령으로 바꾼다 · `mapfile -C` 는 줄마다 명령을 돌린다.
+        "alias" if args.iter().any(|a| a.contains('=')) => Verdict::of(Computed::Unknown, "alias"),
+        "mapfile" | "readarray" if args.iter().any(|a| short_has(a, 'C')) => Verdict::of(Computed::Unknown, format!("{prog} -C")),
         "nginx" | "apachectl" | "httpd" => {
             if args.iter().any(|a| matches!(a.as_str(), "-t" | "-T" | "-v" | "-V" | "configtest" | "-S")) && !has("-s") {
                 Verdict::read()
@@ -375,43 +426,180 @@ fn classify(prog: &str, args: &[String]) -> Verdict {
     }
 }
 
-pub(super) fn analyze_flat(cmd: &str) -> PlanAnalysis {
-    let split = split_shell(cmd);
-    let mut programs = Vec::new();
-    let mut tokens = Vec::new();
+/// 판정이 끝난 명령 하나.
+struct Judged {
+    pos: usize,
+    prog: Option<String>,
+    verdict: Verdict,
+    sudo: bool,
+}
+
+/// 명령 글 전체를 **한 번** 읽은 결과 — 전체와 줄이 같은 판정을 나눠 쓴다([`Report::part`]).
+pub(super) struct Report {
+    cmds: Vec<Judged>,
+    /// `>` · `<<` · `?` 와, 안이 읽기가 아닌 치환(`$()`) — 자리 차례.
+    notes: Vec<Note>,
+    /// 원문 코드 포인트 자리 · 차례대로 · 겹치지 않는다.
+    pub(super) marks: Vec<LineMark>,
+    empty: bool,
+}
+
+impl Report {
+    pub(super) fn of(cmd: &str) -> Report {
+        let mut sc = parse(cmd);
+        let env = Env::of(&sc);
+        let mut marks: Vec<LineMark> = Vec::new();
+        let muted = |pos: usize| sc.muted.iter().any(|&(a, b)| a <= pos && pos < b);
+        let mut cmds = Vec::with_capacity(sc.cmds.len());
+        for c in &sc.cmds {
+            let (j, m) = judge(c, &env, &sc.funcs);
+            if !muted(c.pos) {
+                marks.extend(m);
+            }
+            cmds.push(j);
+        }
+        for n in sc.notes.iter().filter(|n| !muted(n.pos)) {
+            if let Some((start, end)) = n.mark {
+                marks.push(LineMark { start, end, effect: n.v.effect, kind: None });
+            }
+        }
+        let mut outer = Vec::new();
+        for SubSpan { marks: at, start, end } in &sc.subs {
+            let within = |pos: usize| *start <= pos && pos < *end;
+            let inner = cmds.iter().filter(|c| within(c.pos)).map(|c| c.verdict.effect);
+            let inner = inner.chain(sc.notes.iter().filter(|n| within(n.pos)).map(|n| n.v.effect));
+            let effect = inner.max_by_key(|e| e.order()).unwrap_or(Computed::Read);
+            if effect == Computed::Read {
+                continue;
+            }
+            outer.push(Note { v: Verdict::of(effect, "$()"), pos: *start, mark: None });
+            if !muted(*start) || at.iter().all(|m| !muted(m.0)) {
+                marks.extend(at.iter().map(|&(start, end)| LineMark { start, end, effect, kind: None }));
+            }
+        }
+        sc.notes.extend(outer);
+        sc.notes.sort_by_key(|n| n.pos);
+        Report { cmds, notes: sc.notes, marks: tidy(marks), empty: sc.empty }
+    }
+
+    /// `[from, to)` 에 놓인 것만 모은다. `lines` 는 비워 둔다.
+    pub(super) fn part(&self, from: usize, to: usize) -> PlanAnalysis {
+        let within = |pos: usize| from <= pos && pos < to;
+        let mut programs = Vec::new();
+        let mut tokens = Vec::new();
+        let mut sudo = false;
+        let mut verdict = Verdict::read();
+        for c in self.cmds.iter().filter(|c| within(c.pos)) {
+            sudo |= c.sudo;
+            if let Some(p) = &c.prog {
+                // 효과를 낸 꼴이 이 프로그램으로 시작하면 그 꼴을, 아니면 이름만.
+                let text = match &c.verdict.cause {
+                    Some(cause) if cause.starts_with(p.as_str()) => cause.clone(),
+                    _ => p.clone(),
+                };
+                tokens.push(ProgramToken { text, effect: c.verdict.effect, special: false });
+                programs.push(p.clone());
+            }
+            verdict = stronger(verdict, c.verdict.clone());
+        }
+        // 구획 밖의 근거는 같은 글자끼리 한 번 — 가장 센 것으로.
+        let mut specials: Vec<Verdict> = Vec::new();
+        for n in self.notes.iter().filter(|n| within(n.pos)) {
+            match specials.iter_mut().find(|s| s.cause == n.v.cause) {
+                Some(s) => *s = stronger(s.clone(), n.v.clone()),
+                None => specials.push(n.v.clone()),
+            }
+        }
+        for v in specials {
+            tokens.push(ProgramToken { text: v.cause.clone().unwrap_or_default(), effect: v.effect, special: true });
+            verdict = stronger(verdict, v);
+        }
+        PlanAnalysis { effect: verdict.effect, cause: verdict.cause, programs, tokens, sudo, statements: Vec::new(), lines: Vec::new() }
+    }
+
+    pub(super) fn whole(&self) -> PlanAnalysis {
+        let mut a = self.part(0, usize::MAX);
+        if self.empty && a.effect == Computed::Read {
+            // 빈 명령 — 무엇을 하는지 알 수 없다.
+            (a.effect, a.cause) = (Computed::Unknown, Some("?".into()));
+        }
+        a
+    }
+}
+
+/// 변수의 값마다 판정해 가장 센 것을 쓴다. 표시는 그 판정의 프로그램 낱말 · 근거의 뒤 낱말이고, 권한 올리기 낱말은 효과와 무관하게 `kind: "sudo"`.
+///
+/// **틀린 자리는 내지 않는다** — 근거 낱말은 따옴표 없이 적힌 낱말에서만 찾고, 못 찾으면 그 표시만 빠진다.
+fn judge(c: &Cmd, env: &Env, funcs: &[Func]) -> (Judged, Vec<LineMark>) {
+    let mut best: Option<(SegScan, Vec<Arg>)> = None;
     let mut sudo = false;
-    let mut verdict = Verdict::read();
-    for seg in &split.segments {
-        let (prog, v, s) = segment(&texts_of(seg));
-        sudo |= s;
-        if let Some(p) = prog {
-            // 효과를 낸 꼴이 이 프로그램으로 시작하면 그 꼴을, 아니면 이름만.
-            let text = match &v.cause {
-                Some(c) if c.starts_with(p.as_str()) => c.clone(),
-                _ => p.clone(),
-            };
-            tokens.push(ProgramToken { text, effect: v.effect, special: false });
-            programs.push(p);
-        }
-        verdict = stronger(verdict, v);
-    }
-    for sp in &split.specials {
-        if let Some(c) = &sp.cause {
-            tokens.push(ProgramToken { text: c.clone(), effect: sp.effect, special: true });
+    for bind in env.combos(&c.words, c.pos) {
+        let args: Vec<Arg> = c.words.iter().enumerate().flat_map(|(k, w)| env.expand(w, k, c.pos, &bind)).collect();
+        let s = called(&args, c.pos, env, funcs).unwrap_or_else(|| scan(&args));
+        sudo |= s.sudo;
+        if best.as_ref().is_none_or(|(b, _)| s.verdict.effect.order() > b.verdict.effect.order()) {
+            best = Some((s, args));
         }
     }
-    verdict = stronger(verdict, split.extra);
-    if split.segments.is_empty() && verdict.effect == Computed::Read {
-        // 빈 명령 — 무엇을 하는지 알 수 없다.
-        verdict = Verdict::of(Computed::Unknown, "?");
+    let Some((s, args)) = best else {
+        return (Judged { pos: c.pos, prog: None, verdict: Verdict::read(), sudo }, Vec::new());
+    };
+    let effect = s.verdict.effect;
+    let word = |k: usize| &c.words[args[k].word];
+    let mark = |k: usize, kind: Option<&str>| LineMark { start: word(k).start, end: word(k).end, effect, kind: kind.map(str::to_string) };
+    // 같은 자리의 프로그램 표시(`su`)보다 먼저 넣어 이긴다.
+    let mut marks: Vec<LineMark> = s.sudo_at.iter().filter(|&&k| word(k).plain).map(|&k| mark(k, Some("sudo"))).collect();
+    if let (true, Some(at)) = (effect != Computed::Read, s.at) {
+        marks.push(mark(at, None));
+        let mut toks = s.verdict.cause.as_deref().unwrap_or_default().split_whitespace();
+        if toks.next() == s.prog.as_deref() {
+            let mut from = at + 1;
+            for t in toks {
+                if let Some(k) = (from..args.len()).find(|&k| word(k).plain && trigger_matches(&args[k].text, t)) {
+                    marks.push(mark(k, None));
+                    from = k + 1;
+                }
+            }
+        }
     }
-    PlanAnalysis {
-        effect: verdict.effect,
-        cause: verdict.cause,
-        programs,
-        tokens,
-        sudo,
-        statements: Vec::new(),
-        lines: Vec::new(),
+    (Judged { pos: c.pos, prog: s.prog, verdict: s.verdict, sudo }, marks)
+}
+
+/// 이 명령 안에서 정의한 함수를 부르는 것 — 몸통은 정의한 자리에서 이미 판정했다. 제 몸통 안에서 저를 부르면 끝나지 않을 수 있어 확인 필요.
+fn called(args: &[Arg], pos: usize, env: &Env, funcs: &[Func]) -> Option<SegScan> {
+    let name = args.first().filter(|a| a.open == Open::No)?.text.as_str();
+    let f = funcs.iter().find(|f| f.name == name && f.certain && f.start < pos && !env.touched(name))?;
+    let verdict = if pos < f.end { Verdict::of(Computed::Unknown, name) } else { Verdict::read() };
+    Some(SegScan { prog: Some(name.to_string()), verdict, sudo: false, at: Some(0), sudo_at: Vec::new() })
+}
+
+/// 자리 차례로 — 같은 자리면 센 것, 겹치면 앞의 것만.
+fn tidy(mut marks: Vec<LineMark>) -> Vec<LineMark> {
+    marks.sort_by_key(|m| (m.start, m.end, m.kind.is_none(), std::cmp::Reverse(m.effect.order())));
+    let mut out: Vec<LineMark> = Vec::with_capacity(marks.len());
+    for m in marks {
+        if m.start < m.end && out.last().is_none_or(|p| m.start >= p.end) {
+            out.push(m);
+        }
     }
+    out
+}
+
+/// 값을 붙인 플래그는 바로 뒤가 `=` 이거나 긴 플래그의 `-` 일 때만 맞는다 — `-out` 이 `-outform` 을 칠하지 않게.
+fn trigger_matches(w: &str, t: &str) -> bool {
+    if w == t || base(w) == t || (!t.starts_with('-') && w.eq_ignore_ascii_case(t)) {
+        return true;
+    }
+    if t.starts_with('-') {
+        if let Some(rest) = w.strip_prefix(t) {
+            if rest.starts_with('=') || (t.starts_with("--") && rest.starts_with('-')) {
+                return true;
+            }
+        }
+    }
+    let mut cs = t.chars();
+    if let (Some('-'), Some(c), None) = (cs.next(), cs.next(), cs.next()) {
+        return c != '-' && short_has(w, c);
+    }
+    false
 }

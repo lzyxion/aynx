@@ -6,6 +6,8 @@ import {
   newChatTilePane,
   newProducerPane,
   newRunPane,
+  newStartPane,
+  newQueryPane,
   migrateFileView,
   closePane,
   countPanes,
@@ -30,7 +32,6 @@ import {
   newBranchesPane,
   newLocalFsPane,
   newLocalPane,
-  loneTileTitle,
   newProjectStartPane,
   newSftpPane,
   newSshPane,
@@ -753,8 +754,9 @@ describe("tabDisplayTitle — 타일 하나뿐인 탭", () => {
     expect(tabDisplayTitle(lone(newProjectStartPane("P", "C:/w")), ko)).toBe("새 탭");
   });
 
-  it("일부러 적은 제목(재개 label · 프로젝트 이름)은 타일 이름보다 앞선다", () => {
-    expect(tabDisplayTitle(lone(newLocalPane("pwsh"), "버그 고치기"), ko)).toBe("버그 고치기");
+  it("`title` 에 굳은 옛 타일 이름은 쓰지 않는다 — 옛 배치도 지금 타일을 따른다", () => {
+    expect(tabDisplayTitle(lone(newLocalPane("pwsh"), "README.md"), ko)).toBe("PowerShell 7");
+    expect(tabDisplayTitle({ ...newTab(), title: "README.md" }, ko)).toBe("새 탭");
   });
 
   it("사용자 이름이 늘 앞선다", () => {
@@ -765,8 +767,8 @@ describe("tabDisplayTitle — 타일 하나뿐인 탭", () => {
     const prod = newProducerPane({ chatId: "pc-1", cli: "agy", model: "", effort: "", studio: "C:/w", runId: "run-1" });
     const pair = (run: PaneSpec): TabSpec => ({ id: "t", title: newTab().title, root: split("row", leafOf(prod), leafOf(run)) });
     expect(tabDisplayTitle(pair(newRunPane("run-1")), ko)).toBe("Antigravity");
-    // 다른 스웜의 칸은 그대로 잇는다
-    expect(tabDisplayTitle(pair(newRunPane("run-2")), ko)).toBe("Antigravity · 스웜");
+    // 다른 스웜의 칸은 그대로 센다
+    expect(tabDisplayTitle(pair(newRunPane("run-2")), ko)).toBe("Antigravity +1");
   });
 
   it("스웜 뒤 채팅 타일 곁의 끝난 진행 칸도 제목에 넣지 않는다", () => {
@@ -776,12 +778,48 @@ describe("tabDisplayTitle — 타일 하나뿐인 탭", () => {
   });
 });
 
+describe("tabDisplayTitle — 첫 타일의 이름을 따른다", () => {
+  const ko: Tr = (key, params) => translate("ko", key, params);
+  const ai = newAiPane("claude", "C:/w");
+  const db = newQueryPane({ connId: "c1", name: "주문 DB" });
+  const tabOf = (root: PaneNode, extra: Partial<TabSpec> = {}): TabSpec => ({ id: "t", title: "탭 1", root, ...extra });
+  const aiFirst = split("row", leafOf(ai), leafOf(db));
+  const dbFirst = split("row", leafOf(db), leafOf(ai));
+
+  it("앞에 온 타일의 이름 하나와 나머지 수", () => {
+    expect(tabDisplayTitle(tabOf(aiFirst), ko)).toBe(`${paneName(ai, ko)} +1`);
+    expect(tabDisplayTitle(tabOf(dbFirst), ko)).toBe("주문 DB +1");
+    expect(tabDisplayTitle(tabOf(split("col", dbFirst, leafOf(newSshPane("web-01")))), ko)).toBe("주문 DB +2");
+  });
+
+  it("빈 시작 타일은 건너뛰고 세지도 않는다", () => {
+    expect(tabDisplayTitle(tabOf(split("row", leafOf(newStartPane()), leafOf(db))), ko)).toBe("주문 DB");
+    expect(tabDisplayTitle(tabOf(split("row", leafOf(newStartPane()), leafOf(newStartPane()))), ko)).toBe("새 탭");
+  });
+
+  it("프로젝트 표식 없는 고정 제목(옛 배치의 폴더 · 호스트 이름)은 막지 않는다", () => {
+    expect(tabDisplayTitle(tabOf(dbFirst, { title: "web-01 · app", pinnedTitle: "web-01 · app" }), ko)).toBe("주문 DB +1");
+  });
+
+  it("프로젝트 탭 · 사용자 이름은 어느 타일이 앞이든 그대로다", () => {
+    for (const root of [aiFirst, dbFirst, leafOf(db)]) {
+      expect(tabDisplayTitle(tabOf(root, { pinnedTitle: "Aynx", projectId: "P" }), ko)).toBe("Aynx");
+      expect(tabDisplayTitle(tabOf(root, { pinnedTitle: "Aynx", projectFolder: "C:/aynx" }), ko)).toBe("Aynx");
+      expect(tabDisplayTitle(tabOf(root, { name: "배포" }), ko)).toBe("배포");
+    }
+  });
+
+  it("고정 제목 없이 저장된 프로젝트 탭이 비면 `title` 의 프로젝트 이름", () => {
+    expect(tabDisplayTitle({ ...newTab(), title: "Aynx", projectId: "P" }, ko)).toBe("Aynx");
+  });
+});
+
 describe("pinnedTitle — 프로젝트 탭의 제목은 타일 수에 흔들리지 않는다", () => {
   const ko: Tr = (key, params) => translate("ko", key, params);
   const two = () => split("row", leafOf(spec("p-a")), leafOf(spec("p-b")));
 
   it("타일이 둘 이상이어도 고정 제목이 합성 제목을 이긴다", () => {
-    const tab: TabSpec = { id: "t", title: "Aynx", pinnedTitle: "Aynx · feat-message", root: two() };
+    const tab: TabSpec = { id: "t", title: "Aynx", pinnedTitle: "Aynx · feat-message", projectId: "P", root: two() };
     expect(tabDisplayTitle(tab, ko)).toBe("Aynx · feat-message");
   });
 
@@ -792,9 +830,10 @@ describe("pinnedTitle — 프로젝트 탭의 제목은 타일 수에 흔들리�
 
   it("사용자 이름이 이기고, 비우면 고정 제목으로 돌아온다", () => {
     expect(tabFixedTitle({ name: "배포", pinnedTitle: "Aynx" })).toBe("배포");
-    expect(tabFixedTitle({ name: "   ", pinnedTitle: "Aynx" })).toBe("Aynx");
-    expect(tabFixedTitle({ pinnedTitle: "Aynx" })).toBe("Aynx");
-    expect(tabFixedTitle({ pinnedTitle: "  " })).toBeNull();
+    expect(tabFixedTitle({ name: "   ", pinnedTitle: "Aynx", projectId: "P" })).toBe("Aynx");
+    expect(tabFixedTitle({ pinnedTitle: "Aynx", projectFolder: "C:/aynx" })).toBe("Aynx");
+    expect(tabFixedTitle({ pinnedTitle: "Aynx" })).toBeNull();
+    expect(tabFixedTitle({ pinnedTitle: "  ", projectId: "P" })).toBeNull();
     expect(tabFixedTitle({})).toBeNull();
   });
 
@@ -884,23 +923,11 @@ describe("문서 타일 (docs/log/2026-09-27-doc-tile.md)", () => {
     expect(paneName(newDiffPane({ projectId: "P", scope: "wip", worktreePath: "/w" }), ko)).toBe("변경");
   });
 
-  it("tabDisplayTitle — diff 타일 하나뿐인 탭은 연 때 단 자동 제목, 사용자 이름이 있으면 그것", () => {
+  it("tabDisplayTitle — diff 타일 하나뿐인 탭은 그 타일 이름, 사용자 이름이 있으면 그것", () => {
     const d = newDiffPane({ projectId: "P", scope: "branch", branch: "feat-retry" });
-    const tab: TabSpec = { ...newTab(), root: leafOf(d), title: paneName(d, ko) };
+    const tab: TabSpec = { ...newTab(), root: leafOf(d) };
     expect(tabDisplayTitle(tab, ko)).toBe("변경 · feat-retry");
     expect(tabDisplayTitle({ ...tab, name: "리뷰" }, ko)).toBe("리뷰");
-  });
-
-  it("loneTileTitle — 주소가 곧 이름인 타일만 빈 탭의 제목을 준다", () => {
-    const bg = newBranchesPane("P");
-    bg.branchGraph = { projectId: "P", name: "df-lab" };
-    expect(loneTileTitle(bg, ko)).toBe("브랜치 · df-lab");
-    expect(loneTileTitle(newDiffPane({ projectId: "P", scope: "branch", branch: "feat-retry" }), ko)).toBe("변경 · feat-retry");
-    expect(loneTileTitle(newDocPane("C:\\w\\README.md"), ko)).toBe("README.md");
-    expect(loneTileTitle(newLocalFsPane(), ko)).toBe("내 PC");
-    expect(loneTileTitle(newSftpPane("p1", "web-01"), ko)).toBe("web-01");
-    expect(loneTileTitle(newLocalPane("pwsh"), ko)).toBeNull();
-    expect(loneTileTitle(newSshPane("web-01"), ko)).toBeNull();
   });
 
   it("findDocPane — 같은 경로 + 같은 원본(로컬끼리 · 같은 터미널·별칭끼리)만 같다", () => {
@@ -1094,7 +1121,7 @@ describe("파일 한 장 타일 — 이미지 타일이 문서 타일과 함께 
   it("이름은 파일 이름(원격이면 · 별칭) — 탭 하나뿐이면 그 이름이 탭 제목", () => {
     expect(paneName(newImagePane("C:\\pics\\cat.png"), ko)).toBe("cat.png");
     expect(paneName(newImagePane("/srv/cat.png", web), ko)).toBe("cat.png · web-01");
-    expect(loneTileTitle(newImagePane("C:/pics/cat.png"), ko)).toBe("cat.png");
+    expect(tabDisplayTitle({ ...newTab(), root: leafOf(newImagePane("C:/pics/cat.png")) }, ko)).toBe("cat.png");
   });
 
   it("창 이관은 원본 터미널을 함께 옮기면 다시 잇고, 아니면 지운다(문서 · SFTP 와 같은 relink)", () => {
@@ -1140,7 +1167,7 @@ describe("tabsToClose — 다른 탭 닫기 · 오른쪽 탭 닫기가 닫을 �
 describe("tabFromPane — 떼어 낸 타일의 새 탭", () => {
   const ko: Tr = (key, params) => translate("ko", key, params);
   const local: PaneSpec = { id: "pane-9", kind: "local", autorun: "claude" };
-  const project = { title: "Aynx · feat", name: "배포", pinnedTitle: "Aynx · feat", projectFolder: "C:/src/aynx" };
+  const project = { title: "Aynx · feat", name: "배포", pinnedTitle: "Aynx · feat", projectFolder: "C:/src/aynx", projectId: "P" };
 
   it("원래 탭의 이름 · 고정 제목을 잇지 않는다 — 새 자동 제목이라 화면 제목은 타일 이름이다", () => {
     const t = tabFromPane(local, project);

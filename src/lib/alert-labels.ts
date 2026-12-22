@@ -1,10 +1,8 @@
 import {
-  defaultTabNumber,
   listPanes,
   paneName,
   sessionStreamOf,
   tabFixedTitle,
-  tabTitleLabel,
   type PaneSpec,
   type TabSpec,
   type Tr,
@@ -14,7 +12,7 @@ import { remotePaneName } from "$lib/pane-identity";
 
 /**
  * 메신저 알림 이름 · 폰 알림 이름표 — 타일 이름을 "어디"(없을 수 있다)와 "타일"(늘 있다) 두 조각으로 짓는다.
- * 다른 타일의 이름 · OSC 제목은 섞지 않는다. 화면 탭 제목(`composeTabTitle`)과 달리 타일이 여럿인 이름 없는 탭에서는 이어 붙이지 않는다.
+ * 다른 타일의 이름 · OSC 제목은 섞지 않는다. 화면 탭 제목(`composeTabTitle`)과 달리 이름 없는 탭의 첫 타일 이름은 쓰지 않는다 — 다른 타일을 가리킬 수 있다.
  * 폰 이름표는 메인 PC 안(프런트 → GUI Rust `remote/alerts.rs`)에서만 움직인다 — 거울 스냅숏(`mirror/snapshot.ts`)에는 싣지 않는다.
  */
 
@@ -36,16 +34,10 @@ export interface AlertLabels {
   chats: Record<string, AlertLabel>;
 }
 
-/** 프로젝트 범위(`" / "` 로 이은 것) → 사람이 붙인 이름 → 고정 제목(화면 탭 제목과 같은 순서) → 타일 하나인 탭의 번호 아닌 제목 */
-export function whereOf(tab: TabSpec | null, scope: string | null, tr: Tr): string | null {
+/** 프로젝트 범위(`" / "` 로 이은 것) → 사람이 붙인 이름 → 프로젝트 탭의 고정 제목(화면 탭 제목과 같은 `tabFixedTitle`) */
+export function whereOf(tab: TabSpec | null, scope: string | null): string | null {
   if (scope) return scope.split(" · ").join(" / ");
-  if (!tab) return null;
-  const fixed = tabFixedTitle(tab);
-  if (fixed) return fixed;
-  const panes = listPanes(tab.root);
-  const lone = panes.length === 1 ? panes[0] : undefined;
-  if (lone && lone.kind !== "start" && defaultTabNumber(tab.title) === null) return tabTitleLabel(tab.title, tr).trim() || null;
-  return null;
+  return tab ? tabFixedTitle(tab) : null;
 }
 
 /** 그 타일 자신의 이름 — 런타임 신호 중 AI 종류만 본다 */

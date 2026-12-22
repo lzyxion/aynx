@@ -76,14 +76,6 @@ export function paneName(pane: PaneSpec, tr: Tr): string {
   return shellLabel(pane.shell, tr);
 }
 
-/**
- * 빈 탭을 대신한 타일이 탭에 줄 자동 제목 — 주소가 곧 이름인 타일만. 세션 타일은 `null`(지금까지의 탭 제목 규칙).
- * 적어 둔 제목은 그 뒤 타일이 바뀌어도 남는다.
- */
-export function loneTileTitle(pane: PaneSpec, tr: Tr): string | null {
-  return ["branches", "diff", "localfs", "sftp", "doc", "image", "query", "run"].includes(pane.kind) ? paneName(pane, tr) : null;
-}
-
 /** 원격은 별칭을 붙인다 — 같은 `README.md` 를 로컬과 서버에서 나란히 열어 두는 일이 흔하다 */
 function docName(pane: PaneSpec, tr: Tr): string {
   const trimmed = (pane.path ?? "").replace(/[\\/]+$/, "");
@@ -97,7 +89,7 @@ export function paneNames(node: PaneNode, tr: Tr): string[] {
   return listPanes(node).map((pane) => paneName(pane, tr));
 }
 
-export const TITLE_HEADS = 2;
+export const TITLE_HEADS = 1;
 
 /** 글자 수로 자르지 않는다 — 별칭이 중간에서 잘려 못 알아본다(폭은 탭의 `.title` ellipsis 가 맡는다) */
 export function composeTitle(names: readonly string[], max: number = TITLE_HEADS): string {
@@ -107,29 +99,38 @@ export function composeTitle(names: readonly string[], max: number = TITLE_HEADS
   return rest > 0 ? `${head} +${rest}` : head;
 }
 
-/** [`tabDisplayTitle`] 과 `app/titles.svelte.ts` 의 `displayTabTitle` 이 함께 쓰는 순서 한 곳이다 */
-export function tabFixedTitle(tab: Pick<TabSpec, "name" | "pinnedTitle">): string | null {
-  return tab.name?.trim() || tab.pinnedTitle?.trim() || null;
+/** 프로젝트 · 워크트리로 연 탭 — 원격 프로젝트는 폴더 없이 id 만, 옛 배치의 로컬 프로젝트는 폴더만 든다 */
+function isProjectTab(tab: Pick<TabSpec, "projectId" | "projectFolder">): boolean {
+  return !!tab.projectId?.trim() || !!tab.projectFolder?.trim();
 }
 
-/** 사용자 이름 · 고정 제목은 타일 수에 흔들리지 않는다 — 타일을 하나 더 열었다고 바뀌면 이름을 붙인 뜻이 사라진다 */
+/**
+ * 타일에 흔들리지 않는 이름 — 사용자 이름, 다음이 프로젝트 탭의 고정 제목이다. 화면 탭 제목 · 알림 이름표 · 폰이 함께 쓴다.
+ * 프로젝트 표식이 없는 고정 제목(옛 배치의 폴더 · 호스트 이름)은 보지 않는다 — 타일을 옮겨도 탭 이름이 따라가지 않는다.
+ */
+export function tabFixedTitle(tab: Pick<TabSpec, "name" | "pinnedTitle" | "projectId" | "projectFolder">): string | null {
+  return tab.name?.trim() || (isProjectTab(tab) && tab.pinnedTitle?.trim()) || null;
+}
+
 export function tabDisplayTitle(tab: TabSpec, tr: Tr): string {
   return composeTabTitle(tab, (pane) => paneName(pane, tr), tr);
 }
 
-/** 순서는 이 한 곳 — 순수 쪽은 [`paneName`], 표시용은 런타임 신호를 얹은 `displayName` 을 `nameOf` 로 넘긴다 */
+/**
+ * 고정 이름이 없으면 첫 타일(`listPanes` 순서)의 이름을 그때그때 읽는다 — `tab.title` 에 굳은 옛 타일 이름은 쓰지 않는다.
+ * 순수 쪽은 [`paneName`], 표시용은 런타임 신호를 얹은 `displayName` 을 `nameOf` 로 넘긴다.
+ */
 export function composeTabTitle(tab: TabSpec, nameOf: (pane: PaneSpec) => string, tr: Tr): string {
   const fixed = tabFixedTitle(tab);
   if (fixed) return fixed;
-  const all = listPanes(tab.root);
+  const all = listPanes(tab.root).filter((p) => p.kind !== "start");
   // 프로듀서 곁의 진행 칸은 제목에 넣지 않는다 — 앨범을 열어도 쓰던 채팅 타일의 탭 이름 그대로.
   // 앨범 뒤 채팅 타일로 바뀐 뒤 남은 진행 칸도 같다(일반 탭의 진행 칸은 채팅 타일 곁에만 선다)
   const albums = new Set(all.flatMap((p) => (p.kind === "producer" && p.producer?.runId ? [p.producer.runId] : [])));
   const besideChat = all.some((p) => p.kind === "chat");
   const side = (p: PaneSpec) => p.kind === "run" && !!p.run?.runId && (albums.has(p.run.runId) || besideChat);
-  const panes = albums.size > 0 || besideChat ? all.filter((p) => !side(p)) : all;
-  if (panes.length > 1) return composeTitle(panes.map(nameOf));
-  const lone = panes[0];
-  if (lone && lone.kind !== "start" && defaultTabNumber(tab.title) !== null) return nameOf(lone);
-  return tabTitleLabel(tab.title, tr);
+  const panes = all.filter((p) => !side(p));
+  if (panes.length > 0) return composeTitle(panes.map(nameOf));
+  // 빈 탭 — 고정 제목 없이 저장된 프로젝트 탭만 `title` 의 프로젝트 이름을 쓴다
+  return isProjectTab(tab) ? tabTitleLabel(tab.title, tr) : tr("app.tabs.default", { n: defaultTabNumber(tab.title) ?? 0 });
 }

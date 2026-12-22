@@ -1,5 +1,9 @@
 // 폰의 "새 탭에 열기" 시트 · 둘러보기 화면의 재료 — 순수 모듈. 목록은 데스크톱 독(`DockLaunch`)과 같은 출처를 부르는 쪽이 넘긴다.
 
+import type { AgentStatus } from "$lib/agent-status";
+import { worktreeDotKey, type DockFolder, type ProjectDots } from "$lib/dock-dots";
+import { mostUrgentAgent, urgencyOf } from "$lib/mobile/labels";
+import { projectTail } from "$lib/projects";
 import { chatTileCli, launchFormFor, type AiLaunchForm } from "$lib/ai-launch-pick";
 
 export type MobileBrowseKind = "projects" | "hosts" | "db";
@@ -89,6 +93,42 @@ export function recentProjectIds(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+export interface WorktreeMark {
+  /** 브랜치(워크트리는 모르면 폴더 이름) — 브랜치를 모르는 본 폴더는 `null` */
+  name: string | null;
+  tail: string;
+  open: boolean;
+  agent: AgentStatus | null;
+}
+
+/** 한 프로젝트에서 열려 있거나 AI 가 있는 워크트리 — 판정은 데스크톱 독의 것(`projectDots` · `projectMarkers`)을 받아 폴더마다 모으기만 한다 */
+export function worktreeMarks(
+  projectId: string,
+  folders: readonly DockFolder[],
+  dots: Pick<ProjectDots, "worktree" | "main">,
+  isOpen: (path: string) => boolean,
+  keyOf: (path: string) => string,
+): WorktreeMark[] {
+  const by = new Map<string, WorktreeMark>();
+  for (const f of folders) {
+    if (f.projectId !== projectId) continue;
+    const key = keyOf(f.path);
+    const cur = by.get(key) ?? { name: null, tail: projectTail(f.path), open: isOpen(f.path), agent: null };
+    const dot = f.worktree === null ? dots.main[projectId] : dots.worktree[worktreeDotKey(projectId, f.worktree)];
+    cur.agent = mostUrgentAgent([cur.agent, dot?.state]);
+    if (!f.main || (f.worktree !== null && f.label !== projectTail(f.path))) cur.name ??= f.label;
+    by.set(key, cur);
+  }
+  return [...by.values()].filter((m) => m.open || m.agent !== null);
+}
+
+/** 접힌 줄의 부제 — 가장 급한 워크트리 하나와 나머지 수. 브랜치를 모르는 본 폴더 하나뿐이면 `null`(원래 부제를 쓴다) */
+export function worktreeSummary(marks: readonly WorktreeMark[]): { name: string; more: number } | null {
+  const top = [...marks].sort((a, b) => urgencyOf(a.agent) - urgencyOf(b.agent))[0];
+  if (!top || (top.name === null && marks.length === 1)) return null;
+  return { name: top.name ?? top.tail, more: marks.length - 1 };
 }
 
 /** 원격 창이 지금 보는 워크스페이스에 열린 탭이 있으면 그 탭을 겨눌 수 있다. */

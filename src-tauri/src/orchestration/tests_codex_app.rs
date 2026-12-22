@@ -205,12 +205,58 @@ fn effective_policy_must_not_be_wider() {
 fn version_gate_is_major_minor() {
     assert_eq!(version_of("aynx/0.177.3 (Windows 10.0.26300; x86_64) vscode/1 (aynx; 0.1.17)").as_deref(), Some("0.177.3"));
     assert_eq!(version_of("garbage"), None);
-    assert!(version_ok(Some("0.177.3")) && version_ok(Some("0.177.99")));
-    for v in ["0.178.0", "0.176.9", "1.177.0", "0.177.3-alpha.1", "0.177"] {
+    for v in ["0.177.3", "0.177.99", "0.179.0"] {
+        assert!(version_ok(Some(v)), "{v}");
+    }
+    // 재지 않은 사이 판 · 더 새 판도 막는다(범위가 아니다)
+    for v in ["0.178.0", "0.180.0", "0.176.9", "1.179.0", "1.177.0", "0.177.3-alpha.1", "0.177"] {
         assert!(!version_ok(Some(v)), "{v}");
     }
     assert!(!version_ok(None), "못 읽은 판도 거절");
-    assert_eq!(TESTED, (0, 177));
+    assert_eq!(TESTED, [(0, 177), (0, 179)]);
+}
+
+/// 거절 문구(ko · en)가 부르는 판 숫자 = [`TESTED`] — 한쪽만 고치면 깨진다.
+#[test]
+fn untested_version_text_names_the_tested_versions() {
+    let want: Vec<String> = TESTED.iter().map(|(a, b)| format!("{a}.{b}")).collect();
+    for (lang, src) in [("ko", include_str!("../../../src/lib/i18n/ko/orch.ts")), ("en", include_str!("../../../src/lib/i18n/en/orch.ts"))] {
+        let text = src.lines().find_map(|l| l.trim().strip_prefix("\"turn.reason.codex-untested-version\":")).unwrap_or_else(|| panic!("{lang} 문구가 없다"));
+        let got: Vec<&str> = text.split(|c: char| !c.is_ascii_digit() && c != '.').filter(|w| w.contains(|c: char| c.is_ascii_digit())).collect();
+        assert_eq!(got, want, "{lang}: {text}");
+    }
+}
+
+/// 0.179.0 이 실제로 낸 줄(`scripts/dev/codex-trust-probe.mjs` — 경로 · id 만 줄였다) — 판 · 실효 정책 · 승인 요청 셋을 0.177 과 똑같이 읽는다.
+#[test]
+fn codex_0_179_lines_are_read_the_same() {
+    assert_eq!(ev(json!({"id": 1, "result": {"userAgent": "aynx/0.179.0 (Windows 10.0.26300; x86_64) xterm-256color (aynx; 0)", "codexHome": "C:\\x"}})), TurnEvent::Known);
+    let reply = json!({"id": 2, "result": {"thread": {"id": THREAD, "historyMode": "paginated", "cliVersion": "0.179.0", "source": "vscode", "turns": []},
+        "model": "gpt-5.5", "cwd": "C:\\Wt\\Repo-wt\\T1", "runtimeWorkspaceRoots": ["C:\\Wt\\Repo-wt\\T1"], "instructionSources": [], "approvalPolicy": "on-request",
+        "approvalsReviewer": "user", "sandbox": {"type": "workspaceWrite", "writableRoots": [], "networkAccess": true, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false},
+        "activePermissionProfile": null, "reasoningEffort": null}});
+    let TurnEvent::Init { permission_mode, cli_version, .. } = ev(reply) else { panic!("스레드 답") };
+    assert_eq!(cli_version.as_deref(), Some("0.179.0"));
+    assert!(effective_ok("auto", permission_mode.as_deref()), "{permission_mode:?}");
+
+    let mut t = AppTurn::new(&args(Grade::Edit, AlbumMode::Ask, None, &[])).unwrap();
+    turn_to_running(&mut t);
+    let log = TurnLog::default();
+    let cmd = one_ask(t.on_line(&b(json!({"id": 0, "method": "item/commandExecution/requestApproval", "params": {"kind": "command", "threadId": THREAD, "turnId": "turn-1",
+        "itemId": "exec-1", "startedAtMs": 1, "environmentId": "local", "reason": "probe", "command": "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'git tag x'",
+        "commandActions": [{"type": "unknown", "command": "git tag x"}], "proposedExecpolicyAmendment": ["git", "tag", "x"],
+        "availableDecisions": ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["git", "tag", "x"]}}, "cancel"]}})), &log));
+    assert_eq!(cmd.tool, COMMAND_TOOL);
+    assert_eq!(command_key_with(cmd.input["command"].as_str().unwrap(), &[r"c:\program files\powershell\".to_string()]), "git tag x");
+    assert!(t.on_line(&b(json!({"method": "item/started", "params": {"threadId": THREAD, "item": {"type": "fileChange", "id": "exec-2", "status": "inProgress",
+        "changes": [{"path": "C:\\out\\x.txt", "kind": {"type": "add"}, "diff": "probe\n"}]}}})), &log).is_empty());
+    let file = one_ask(t.on_line(&b(json!({"id": 1, "method": "item/fileChange/requestApproval", "params": {"threadId": THREAD, "turnId": "turn-1", "itemId": "exec-2",
+        "startedAtMs": 1, "reason": null, "grantRoot": null}})), &log));
+    assert_eq!((file.tool.as_str(), &file.input["paths"]), (FILE_TOOL, &json!(["C:\\out\\x.txt"])));
+    let mcp = one_ask(t.on_line(&b(json!({"id": 2, "method": "mcpServer/elicitation/request", "params": {"threadId": THREAD, "turnId": "turn-1", "serverName": "probe_user",
+        "environmentId": null, "mode": "form", "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": "ping", "tool_params": {}},
+        "message": "Allow?", "requestedSchema": {"type": "object", "properties": {}}}})), &log));
+    assert_eq!(mcp.tool, "mcp__probe_user__ping");
 }
 
 fn ev(v: Value) -> TurnEvent {

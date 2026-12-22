@@ -5,7 +5,7 @@ import type { PaneSpec } from "$lib/session";
 const h = vi.hoisted(() => {
   const id = <T>(value: T) => value;
   vi.stubGlobal("$state", Object.assign(id, { raw: id }));
-  return { remote: false, settings: { chatTile: true, aiLaunchForm: "terminal" as "terminal" | "chat" }, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
+  return { remote: false, projects: [] as unknown[], settings: { chatTile: true, aiLaunchForm: "terminal" as "terminal" | "chat" }, tabs: [] as { id: string; root: { type: "leaf"; pane: PaneSpec } }[] };
 });
 vi.mock("$lib/ipc", async (orig) => ({ ...await orig<typeof import("$lib/ipc")>(), get isRemote() { return h.remote; } }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn(async () => "C:/Users/u") }));
@@ -17,7 +17,7 @@ vi.mock("$lib/context", () => ({
   agentSessionRename: vi.fn(),
   agentSessionsList: vi.fn(),
 }));
-vi.mock("$lib/app/project-list.svelte.js", () => ({ projects: () => [] }));
+vi.mock("$lib/app/project-list.svelte.js", () => ({ projects: () => h.projects }));
 vi.mock("$lib/app/worktrees.svelte.js", () => ({ loadWorktrees: vi.fn(), worktreesOf: () => [] }));
 vi.mock("$lib/app/tabs.svelte.js", () => ({
   activeTabId: () => null,
@@ -89,6 +89,7 @@ function deferredOpen() {
 beforeEach(() => {
   h.tabs.length = 0;
   h.remote = false;
+  h.projects = [];
   h.settings.chatTile = true;
   h.settings.aiLaunchForm = "terminal";
   vi.mocked(chatTileOpen).mockReset();
@@ -127,6 +128,16 @@ it("원격에서 새 대화 거울을 받으면 같은 타일의 옛 연결을 �
   pane.chat = { ...pane.chat!, chatId: "ct-00000000-0000-4000-8000-000000000002", conv: undefined };
   seedChatTileLink(pane);
   expect(linkedTile("claude", CONV)).toBeNull();
+});
+
+it("프로젝트 폴더의 대화는 프로젝트 표식과 이름으로 · 밖의 폴더는 제목 없이 새 탭을 연다", async () => {
+  h.projects = [{ id: "P", name: "Aynx", host: null, path: "C:/src/proj" }];
+  vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "C:/src/proj" } as never);
+  await openConversationInChat(convo());
+  expect(openInNewTab).toHaveBeenLastCalledWith(expect.anything(), "Aynx", undefined, "P");
+  vi.mocked(chatTileOpen).mockResolvedValue({ cwd: "D:/else" } as never);
+  await openConversationInChat(convo({ id: "2B4E28BA-2FA1-11D2-883F-0016D3CCA427", cwd: "D:/else" }));
+  expect(openInNewTab).toHaveBeenLastCalledWith(expect.anything(), undefined, undefined, undefined);
 });
 
 describe("[채팅으로 열기] 두 번 누름", () => {

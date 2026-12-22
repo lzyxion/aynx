@@ -879,7 +879,7 @@ export const orch: Record<keyof typeof koOrch, string> = {
   "turn.outcome.timeout": "timed out",
   "turn.outcome.stopped": "stopped",
   "turn.outcome.stop-unconfirmed": "exit unconfirmed",
-  "turn.reason.codex-untested-version": "Aynx has not tested this Codex version, so the worker did not start. Switch Codex to version 0.177 or update Aynx",
+  "turn.reason.codex-untested-version": "Aynx has not tested this Codex version, so the worker did not start. Switch Codex to version 0.177 or 0.179, or update Aynx",
   "turn.reason.agy-untested-version": "Aynx has not tested this Antigravity version, so the worker did not start. Switch agy to version 1.5 or update Aynx",
   "turn.reason.agy-workspace-config-changed": "The worker's worktree has Antigravity workspace config (.agents, .agent, _agents or _agent, and the folders their plugins.json or skills.json point to) that differs from the commit the swarm started from, so the turn did not start. Antigravity runs hooks and MCP servers from these folders without asking. Revert the changes in those folders or reject the task",
   "turn.reason.agy-workspace-hooks": "The repository has Antigravity hooks (hooks.json), so Antigravity workers cannot work in it. A hook can run commands without asking or change a command after a person approved it. Reject the task or give it to a Claude or Codex worker",

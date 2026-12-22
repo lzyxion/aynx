@@ -3,25 +3,30 @@
 import type { AgentStatus } from "$lib/agent-status";
 import type { Key } from "$lib/i18n/keys";
 import type { PaneView } from "$lib/mirror/snapshot";
+import { projectTail } from "$lib/projects";
 
 export interface TileParts {
   name: string;
   sub: string;
 }
 
-export function tileParts(name: string, view: PaneView | null | undefined): TileParts {
+/** 덧말은 워크트리(브랜치 · 모르면 폴더 이름)가 폴더 꼬리보다 앞 — 좁으면 뒤부터 잘린다 */
+export function tileParts(
+  name: string,
+  view: PaneView | null | undefined,
+  worktree: string | null = view?.place ? (view.place.branch ?? projectTail(view.place.path)) : null,
+): TileParts {
   const parts = name
     .trim()
     .split(" · ")
     .map((p) => p.trim())
     .filter((p) => p !== "");
-  const folder = view?.folder?.trim();
-  if (folder && !parts.includes(folder)) parts.push(folder);
+  for (const word of [worktree?.trim(), view?.folder?.trim()]) if (word && !parts.includes(word)) parts.push(word);
   return { name: parts[0] ?? "", sub: parts.slice(1).join(" · ") };
 }
 
-export function tileLabel(name: string, view: PaneView | null | undefined): string {
-  const { name: head, sub } = tileParts(name, view);
+export function tileLabel(name: string, view: PaneView | null | undefined, worktree?: string | null): string {
+  const { name: head, sub } = tileParts(name, view, worktree);
   return sub ? `${head} · ${sub}` : head;
 }
 
@@ -40,12 +45,15 @@ export const AGENT_LABEL: Record<AgentStatus, Key> = {
 /** 급한 차례 — 권한 > 안 본 끝 > 도는 중 */
 const URGENCY: readonly AgentStatus[] = ["permission", "finished", "running"];
 
+/** 작을수록 급하다 — 상태가 없으면 맨 뒤 */
+export function urgencyOf(s: AgentStatus | null | undefined): number {
+  const i = s ? URGENCY.indexOf(s) : -1;
+  return i < 0 ? URGENCY.length : i;
+}
+
 export function mostUrgentAgent(states: Iterable<AgentStatus | null | undefined>): AgentStatus | null {
   let best = URGENCY.length;
-  for (const s of states) {
-    const i = s ? URGENCY.indexOf(s) : -1;
-    if (i >= 0 && i < best) best = i;
-  }
+  for (const s of states) best = Math.min(best, urgencyOf(s));
   return URGENCY[best] ?? null;
 }
 

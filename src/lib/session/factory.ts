@@ -434,11 +434,12 @@ export function clonePane(src: PaneSpec): PaneSpec {
 /**
  * `pane` 을 복사하지 않는다 — `pane.id` 가 같아야 `PaneHost` keyed each 에서 xterm · 세션이 그대로다.
  * 새 탭은 원래 탭의 이름 · 고정 제목(프로젝트 이름)을 잇지 않고 새 자동 제목을 받아 타일 이름을 따른다(사용자 결정 2026-12-07).
- * `whole` — 원래 탭이 이 타일과 함께 사라진다(탭이 통째로 옮겨 간다). 그때만 제목 셋을 글자 그대로 잇는다. 프로젝트 폴더는 늘 잇는다.
+ * `whole` — 원래 탭이 이 타일과 함께 사라진다(탭이 통째로 옮겨 간다). 그때만 제목 셋을 글자 그대로 잇고, 고정 제목이
+ * 서게 프로젝트 id 도 잇는다(원격 프로젝트 탭은 표식이 그것뿐이다). 프로젝트 폴더는 늘 잇는다.
  */
 export function tabFromPane(
   pane: PaneSpec,
-  from: Pick<TabSpec, "title" | "name" | "pinnedTitle" | "projectFolder">,
+  from: Pick<TabSpec, "title" | "name" | "pinnedTitle" | "projectFolder" | "projectId">,
   whole = false,
 ): TabSpec {
   const folder = from.projectFolder?.trim() ? { projectFolder: from.projectFolder } : {};
@@ -451,6 +452,7 @@ export function tabFromPane(
     title: from.title,
     ...(from.name?.trim() ? { name: from.name } : {}),
     ...(from.pinnedTitle?.trim() ? { pinnedTitle: from.pinnedTitle } : {}),
+    ...(from.projectId ? { projectId: from.projectId } : {}),
     ...folder,
     root: leafOf(pane),
   };

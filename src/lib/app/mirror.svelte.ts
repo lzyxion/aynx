@@ -1,8 +1,9 @@
 import { invoke, isRemote, listen } from "../ipc";
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import { SvelteSet } from "svelte/reactivity";
 import { activeTab, applyMirrorTabs, focusedPane, mirrorLocalChoice } from "$lib/app/tabs.svelte.js";
 import { setMirrorRepaint, setMirrorWorkspaces } from "$lib/app/workspaces.svelte.js";
 import { setMirroredAgents } from "$lib/app/titles.svelte.js";
+import { setMirrorViews } from "$lib/app/mirror-views.svelte.js";
 import { mirrorAgentLink, seedChatTileLink } from "$lib/app/agent-sessions.svelte.js";
 import { showNotice } from "$lib/app/notice";
 import { t } from "$lib/i18n/i18n.svelte.js";
@@ -81,11 +82,7 @@ export function mirrorWorkspaces(): MirrorWorkspace[] {
   return workspaceRows;
 }
 
-const views = new SvelteMap<string, PaneView>();
-
-export function mirrorViewOf(paneId: string): PaneView | null {
-  return views.get(paneId) ?? null;
-}
+export { mirrorViewOf } from "$lib/app/mirror-views.svelte.js";
 
 function applyViews(snap: MirrorSnapshot, mem: MirrorMemory): void {
   const next = new Map<string, PaneView>();
@@ -100,8 +97,7 @@ function applyViews(snap: MirrorSnapshot, mem: MirrorMemory): void {
     if (view && id) next.set(id, view);
   };
   for (const tab of snap.tabs) walk(tab.root);
-  for (const id of [...views.keys()]) if (!next.has(id)) views.delete(id);
-  for (const [id, v] of next) if (JSON.stringify(views.get(id)) !== JSON.stringify(v)) views.set(id, v);
+  setMirrorViews(next, snap.source === "home");
   const ais = new Map<string, string>();
   for (const [id, v] of next) if (v.ai) ais.set(id, v.ai);
   setMirroredAgents(ais);

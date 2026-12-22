@@ -485,7 +485,10 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-3);
-    max-width: 360px;
+    /* 폭을 문구 길이에 맡기지 않는다 — 짧은 문구에서 카드가 쪼그라든다 */
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(360px + 2 * var(--space-4));
     padding: var(--space-5) var(--space-4);
     text-align: center;
     background: var(--glass-card, var(--m3-surface-container));

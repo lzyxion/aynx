@@ -12,6 +12,22 @@ Write the next version's section before tagging it — the release workflow stop
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-22
+
+If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server.
+
+### What's new
+
+- **Starting a swarm** — The chat stays on screen while a chat tile becomes a swarm and when it changes back, instead of going blank and reloading.
+- **Remote projects** — Choose **Connect and read** on a project's start screen to connect to its host and load past conversations.
+- **Worktrees on your phone** — Browse shows which worktrees are open and what AI is doing in each. The tile picker and top bar show the branch.
+- **Execution plans** — Loops, variables and command substitutions are now read for what they do instead of always needing review. Commands Aynx cannot determine are still marked for review.
+- **Talk rooms** — Images on this PC that an AI links by full path now appear in the conversation.
+- **Tab names** — Tabs outside a project are named after their first tile and update when you move or close tiles. Names you set yourself stay.
+- **Database tables** — Sorting and refreshing keep your horizontal scroll position.
+- **Codex workers** — Swarms now support Codex 0.179 as well as 0.177.
+- **Fixes** — The master password card in Settings is back to its full width.
+
 ## [0.1.26] - 2026-12-21
 
 If you install this version by hand, save your work and choose **End all sessions** from the tray once after installation to restart the session server.

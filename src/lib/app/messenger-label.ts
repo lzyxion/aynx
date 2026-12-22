@@ -38,7 +38,7 @@ export function scopeOf(pane: PaneSpec): string | null {
 
 /** 메신저 알림 이름과 폰 알림 이름표의 한 근거 — 범위는 `/` 로 잇는다(첫 줄의 `등급 · 이름` 과 섞이지 않게) */
 export function tileNames(pane: PaneSpec): TileNames {
-  return { where: whereOf(tabOfPane(pane.id), scopeOf(pane), t), tile: tileNameOf(pane, t, agentOf) };
+  return { where: whereOf(tabOfPane(pane.id), scopeOf(pane)), tile: tileNameOf(pane, t, agentOf) };
 }
 
 /** 메신저 알림의 이름 — 어디가 없으면 그 타일 이름(이어 붙인 탭 제목 · OSC 제목은 쓰지 않는다) */

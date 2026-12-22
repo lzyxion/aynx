@@ -3,7 +3,9 @@
   펼침은 이 화면의 지역 상태다 — 데스크톱 독의 펼침 기록을 건드리지 않는다.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { pushOut } from "$lib/mobile/motion";
+  import AgentStatusGlyph from "$lib/AgentStatusGlyph.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
   import { t } from "$lib/i18n/i18n.svelte.js";
   import type { Key } from "$lib/i18n/keys";
@@ -20,7 +22,14 @@
   import { hostHistory } from "$lib/app/host-history.svelte.js";
   import { projectTreeRows, sortProjects, worktreeLabel, type Project, type ProjectTreeRow, type WorktreeInfo } from "$lib/projects";
   import { loadWorktrees, openProject, openProjectWorktree, projects, refreshProjects, worktreesOf } from "$lib/app/projects.svelte.js";
-  import { projectMarkers } from "$lib/app/project-locations.svelte.js";
+  import { mirroredDockFolders, paneProjectLocation, projectMarkers } from "$lib/app/project-locations.svelte.js";
+  import { mirrorViewOf } from "$lib/app/mirror-views.svelte.js";
+  import { dockProjectFolders } from "$lib/app/dock-dots.svelte.js";
+  import { liveSessionFor, remoteHomeOf } from "$lib/app/remote-home.svelte.js";
+  import { displayName } from "$lib/app/titles.svelte.js";
+  import { folderKeyFor, projectDots, worktreeDotKey } from "$lib/dock-dots";
+  import type { AgentStatus } from "$lib/agent-status";
+  import { AGENT_LABEL } from "$lib/mobile/labels";
   import { recentOpens, restoreRecentOpens } from "$lib/app/recent-worktrees.svelte.js";
   import { dbDockTree, type DbTreeRow } from "$lib/db-folders";
   import { dbLastOkAt } from "$lib/db-history";
@@ -37,7 +46,7 @@
     setMobileBrowseKind,
     type BrowseKind,
   } from "$lib/app/mobile-sheets.svelte.js";
-  import { MOBILE_BROWSE_KINDS, openAliases, recentHostRows, recentProjectIds } from "$lib/mobile/launch";
+  import { MOBILE_BROWSE_KINDS, openAliases, recentHostRows, recentProjectIds, worktreeMarks, worktreeSummary } from "$lib/mobile/launch";
 
   const NOTE: Record<"loading" | "offline" | "notRepo" | "error", Key> = {
     loading: "app.mobile.browse.note.loading",
@@ -85,6 +94,41 @@
   const projectRows = $derived(
     nestRows(projectTreeRows(ordered, "", projectOpen, worktreesOf, fuzzyMatch), (r) => (r.kind === "project" ? 0 : 1)),
   );
+
+  /** 상태는 거울의 것 — 이 창은 붙기 전 · 떼어 둔 동안의 신호를 못 받는다 */
+  const agentPanes = $derived(
+    residentWindowTabs().flatMap((tab) =>
+      listPanes(tab.root).flatMap((pane) => {
+        const state = mirrorViewOf(pane.id)?.agent;
+        const at = state ? paneProjectLocation(pane, tab.projectFolder) : null;
+        return state && at ? [{ id: pane.id, name: displayName(pane), state, host: at.host, start: null, current: at.folder }] : [];
+      }),
+    ),
+  );
+  const folders = $derived([...dockProjectFolders(), ...mirroredDockFolders()]);
+  const dots = $derived(projectDots(agentPanes, folders, remoteHomeOf, t));
+  /** 열려 있거나 AI 가 있는 프로젝트만 */
+  const summaries = $derived.by(() => {
+    const out = new Map<string, { name: string; more: number }>();
+    for (const p of projects()) {
+      if (!dots.project[p.id] && !projectMarkers(p).here) continue;
+      const marks = worktreeMarks(p.id, folders, dots, (path) => projectMarkers(p, path).here, folderKeyFor(p.host?.trim() || null, remoteHomeOf));
+      const summary = worktreeSummary(marks);
+      if (summary) out.set(p.id, summary);
+    }
+    return out;
+  });
+
+  // 펼치지 않아도 열린 프로젝트의 브랜치 이름이 나오게 — 목록이 없을 때 한 번만 읽는다. 원격은 붙은 세션이 있을 때만:
+  // 없을 때 읽으면 `offline` 이 남아 나중에 붙어도 다시 읽지 않는다.
+  $effect(() => {
+    if (kind !== "projects") return;
+    for (const p of projects()) {
+      if (worktreesOf(p.id) !== undefined || (p.host && liveSessionFor(p.host) === null)) continue;
+      const m = projectMarkers(p);
+      if (m.here || m.elsewhere.length > 0) untrack(() => void loadWorktrees(p));
+    }
+  });
 
   // ── DB ──
   const dbRows = $derived(nestRows(dbDockTree(dbDockConnList(), dbFolderMeta(), dbOpen, "", fuzzyMatch), (r) => r.depth));
@@ -142,6 +186,31 @@
   <button type="button" class="act" onclick={run}>{label}</button>
 {/snippet}
 
+{#snippet workSub(work: { name: string; more: number })}
+  <span
+    class="sub"
+    data-work-sub
+    role="img"
+    aria-label={work.more > 0
+      ? t("app.mobile.browse.workMore", { name: work.name, n: work.more })
+      : t("app.mobile.browse.work", { name: work.name })}>{work.name}{work.more > 0 ? ` +${work.more}` : ""}</span
+  >
+{/snippet}
+
+{#snippet marks(agent: AgentStatus | undefined, here: boolean, word: boolean)}
+  {#if agent}
+    <span class="state">
+      {#if word}
+        <AgentStatusGlyph state={agent} aria-hidden="true" />
+        {t(AGENT_LABEL[agent])}
+      {:else}
+        <AgentStatusGlyph state={agent} role="img" title={t(AGENT_LABEL[agent])} aria-label={t(AGENT_LABEL[agent])} />
+      {/if}
+    </span>
+  {/if}
+  {#if here}<span class="dot" role="img" aria-label={t("app.projects.badge.openHere")}></span>{/if}
+{/snippet}
+
 {#snippet hostBranch(nodes: TreeNode<ReturnType<typeof hostTreeRows>[number]>[])}
   {#each nodes as node}
     {@const row = node.row}
@@ -180,13 +249,14 @@
     {#if row.kind === "project"}
       {@const p = row.project}
       {@const key = `p:${p.id}`}
+      {@const work = row.expanded ? undefined : summaries.get(p.id)}
       <li class="dtree-node" class:open={row.expanded}>
         <div class="line" class:picked={selected === key}>
           <button type="button" class="row" aria-pressed={selected === key} onclick={() => pick(key)}>
             <span class="ico" aria-hidden="true"><UiIcon name="project" size={18} /></span>
             <span class="name">{p.name}</span>
-            <span class="sub">{p.host ? p.host : t("app.mobile.browse.local")}</span>
-            {#if projectMarkers(p).here}<span class="dot" aria-label={t("app.mobile.connected")}></span>{/if}
+            {#if work}{@render workSub(work)}{:else}<span class="sub">{p.host ? p.host : t("app.mobile.browse.local")}</span>{/if}
+            {@render marks(row.expanded ? undefined : dots.project[p.id]?.state, projectMarkers(p).here, false)}
           </button>
           {#if selected === key}{@render act(t("app.mobile.browse.open"), () => openInTarget(() => openProject(p)))}{/if}
           <button
@@ -209,7 +279,12 @@
           <button type="button" class="row kid" aria-pressed={selected === key} onclick={() => pick(key)}>
             <span class="ico" aria-hidden="true"><UiIcon name="git-branch" size={16} /></span>
             <span class="name">{wl.branch ?? wl.tail}</span>
-            {#if wl.branch}<span class="sub mono">{wl.tail}</span>{/if}
+            {#if wl.branch && wl.branch !== wl.tail}<span class="sub mono">{wl.tail}</span>{/if}
+            {@render marks(
+              dots.worktree[worktreeDotKey(row.project.id, row.worktree.path)]?.state,
+              projectMarkers(row.project, row.worktree.path).here,
+              true,
+            )}
           </button>
           {#if selected === key}{@render act(t("app.mobile.browse.open"), () => openWorktree(row.project, row.worktree))}{/if}
         </div>
@@ -306,13 +381,14 @@
         <ul class="list panel">
           {#each recentP as r (r.project.id)}
             {@const key = `rp:${r.project.id}`}
+            {@const work = summaries.get(r.project.id)}
             <li class="dtree-node">
               <div class="line" class:picked={selected === key}>
                 <button type="button" class="row" aria-pressed={selected === key} onclick={() => pick(key)}>
                   <span class="ico" aria-hidden="true"><UiIcon name="project" size={18} /></span>
                   <span class="name">{r.project.name}</span>
-                  <span class="sub">{relativeTime(r.at, now, t)}</span>
-                  {#if projectMarkers(r.project).here}<span class="dot" aria-label={t("app.mobile.connected")}></span>{/if}
+                  {#if work}{@render workSub(work)}{:else}<span class="sub">{relativeTime(r.at, now, t)}</span>{/if}
+                  {@render marks(dots.project[r.project.id]?.state, projectMarkers(r.project).here, false)}
                 </button>
                 {#if selected === key}{@render act(t("app.mobile.browse.open"), () => openInTarget(() => openProject(r.project)))}{/if}
               </div>
@@ -520,6 +596,21 @@
     margin-left: auto;
     border-radius: 999px;
     background: var(--ok, #3fb950);
+  }
+  .state {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    font-size: var(--t-xs);
+    color: var(--fg-2);
+  }
+  .line.picked .state {
+    color: inherit;
+  }
+  .state + .dot {
+    margin-left: 0;
   }
   .act {
     flex: 0 0 auto;

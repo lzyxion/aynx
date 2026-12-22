@@ -17,6 +17,20 @@ describe("모바일 라벨(10-16 · 고르기 화면 10-20)", () => {
     expect(tileLabel("dev-01", { folder: "dev-01" })).toBe("dev-01");
   });
 
+  it("프로젝트 타일은 워크트리가 폴더보다 앞 — 브랜치를 모르면 폴더 이름 · 같은 낱말은 한 번만", () => {
+    const place = { projectId: "p", path: "C:/work/api-wt/login" };
+    const branched = { ...place, branch: "feat/login" };
+    expect(tileParts("Claude Code", { ai: "claude", folder: "src", place: branched })).toEqual({ name: "Claude Code", sub: "feat/login · src" });
+    expect(tileParts("Claude Code", { ai: "claude", folder: "login", place })).toEqual({ name: "Claude Code", sub: "login" });
+    expect(tileParts("Claude Code · dev-01", { place: branched }).sub).toBe("dev-01 · feat/login");
+    expect(tileLabel("feat/login", { place: branched })).toBe("feat/login");
+    expect(tileLabel("api · feat/login", { place: branched })).toBe("api · feat/login");
+  });
+
+  it("이 창이 읽은 브랜치를 넘기면 거울의 이름을 이긴다", () => {
+    expect(tileParts("Codex", { place: { projectId: "p", path: "C:/wt/a" } }, "feat/a").sub).toBe("feat/a");
+  });
+
   it("위치 칩 — 타일이 하나면 탭 번호만, 둘 이상이면 탭 · 타일/수", () => {
     expect(positionChip(2, 1, 1)).toBe("2");
     expect(positionChip(1, 2, 3)).toBe("1 · 2/3");

@@ -3,6 +3,7 @@
   import { DocImageCache } from "$lib/doc-images.svelte";
   import { localBackend } from "$lib/fs-backend";
   import { baseName } from "$lib/pane/composer-attachments";
+  import { ROOM_IMAGE_PLACE } from "./room-images";
 
   let { path }: { path: string } = $props();
   let box: HTMLSpanElement;
@@ -13,7 +14,7 @@
   onMount(() => {
     // 긴 보드를 열어도 화면 근처의 그림만 메인 PC에서 읽는다.
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) cache.sync([src], { backend: localBackend(), docPath: "", gen: "", remote: false, noNetwork: true });
+      if (entry.isIntersecting) cache.sync([src], { backend: localBackend(), ...ROOM_IMAGE_PLACE });
       else cache.dispose();
     }, { rootMargin: "240px" });
     observer.observe(box);

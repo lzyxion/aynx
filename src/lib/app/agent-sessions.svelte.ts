@@ -22,7 +22,8 @@ import {
   registeredCwds,
   resumeAutorunFor,
   resumedConversationOf,
-  scopeLabelOf,
+  scopeLabelForPath,
+  scopeProjectForPath,
   type AgentConversation,
   type AgentLink,
   type ChatOpenState,
@@ -31,7 +32,6 @@ import {
   type ConversationPaletteEntry,
 } from "$lib/agent-sessions";
 import { projects } from "$lib/app/project-list.svelte.js";
-import { projectTail } from "$lib/projects";
 import { loadWorktrees, worktreesOf } from "$lib/app/worktrees.svelte.js";
 import {
   activeTabId,
@@ -569,8 +569,7 @@ export async function openConversation(
   // 로컬 타일은 첫 훅 신호 전에도 "열림" 이 선다. 원격 요청이면 새 id 와 대화 연결은 메인 PC 에서 실행 줄을 따라 붙는다.
   if (mode === "resume" && !isRemote) links[pane.id] = { agent: s.agent, id: s.id.toLowerCase(), pending: true, launch: true };
   // 가져와 계속이면 원래 폴더가 아니라 새 타일이 서는 폴더
-  const label = scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
-  placeOpened(pane, spec.cwd, label, at, how === "replace" && stillIdle && !stillIdle() ? "beside" : how);
+  placeOpened(pane, spec.cwd, at, how === "replace" && stillIdle && !stillIdle() ? "beside" : how);
 }
 
 function forkFormOf(s: AgentConversation): AiLaunchForm | null {
@@ -700,8 +699,7 @@ async function openInChat(
   const pane = newChatTilePane(spec);
   // 잎이 마운트되기 전에도 "열림"(`seedChatTileLink` 와 같은 값)
   links[pane.id] = { agent: cli, id: conv, pending: false, launch: false };
-  const label = host ? `${host} · ${projectTail(cwd)}` : scopeLabelOf({ ...s, cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
-  placeOpened(pane, cwd, label, at, how, host);
+  placeOpened(pane, cwd, at, how, host);
   return true;
 }
 
@@ -723,8 +721,7 @@ export async function openConversationForkInChat(
     return false;
   }
   const pane = newChatTilePane(spec);
-  const label = scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows);
-  placeOpened(pane, spec.cwd, label, at, how);
+  placeOpened(pane, spec.cwd, at, how);
   return true;
 }
 
@@ -826,26 +823,32 @@ export async function openChatTileBranch(b: ChatTileBranch): Promise<boolean> {
     return false;
   }
   const pane = newChatTilePane(spec);
-  const s = flatConversations(list).find((c) => c.agent === b.cli && c.id.toLowerCase() === b.conv.toLowerCase());
-  const label = s ? scopeLabelOf({ ...s, cwd: spec.cwd }, buildScopes(projects(), readyWorktrees, list, home).rows) : projectTail(spec.cwd);
   // 자리는 명세를 받은 뒤에 — 그 사이 원본 타일이 닫혔으면 새 탭
   const tab = tabOfPane(b.paneId);
-  placeOpened(pane, spec.cwd, label, tab ? { tabId: tab.id, paneId: b.paneId } : undefined, b.tab || !tab ? "tab" : "beside");
+  placeOpened(pane, spec.cwd, tab ? { tabId: tab.id, paneId: b.paneId } : undefined, b.tab || !tab ? "tab" : "beside");
   return true;
+}
+
+/** 프로젝트 · 워크트리 폴더에서 연 대화의 새 탭은 프로젝트 탭이다 — 이름은 프로젝트로 연 탭과 같은 관례. 밖의 폴더면 `null`(첫 타일 이름) */
+function projectTabFor(cwd: string): { title: string; projectId: string } | null {
+  const rows = buildScopes(projects(), readyWorktrees, list, home).rows;
+  const title = scopeLabelForPath(cwd, rows);
+  const projectId = scopeProjectForPath(cwd, rows);
+  return title && projectId ? { title, projectId } : null;
 }
 
 /** 터미널 · 채팅 모양이 같이 쓰는 자리 · 포커스 */
 function placeOpened(
   pane: PaneSpec,
   cwd: string,
-  label: string,
   at: { tabId: string; paneId: string } | undefined,
   how: ConversationPlace,
   host: string | null = null,
 ): void {
+  const project = host ? null : projectTabFor(cwd);
   // 폰은 타일 하나만 그려서 옆에 끼우면 새 타일이 보이지 않는다
   if (how === "tab") {
-    openInNewTab(pane, label);
+    openInNewTab(pane, project?.title, undefined, project?.projectId);
     noteFolderOpened(host, cwd);
     const tab = tabOfPane(pane.id);
     if (tab) focusTile(tab.id, pane.id);
@@ -863,19 +866,20 @@ function placeOpened(
   const target: ConversationTarget = at && how === "replace"
     ? { kind: "replace", reason: "startScreen", tabId: at.tabId, paneId: at.paneId }
     : host ? { kind: "newTab" } : conversationTarget(currentWorkspaceTabs(), activeTabId(), cwd);
-  placeConversationPane(pane, target, label);
+  placeConversationPane(pane, target, project);
   noteFolderOpened(host, cwd);
   const tab = tabOfPane(pane.id);
   if (tab) focusTile(tab.id, pane.id);
 }
 
-function placeConversationPane(pane: PaneSpec, target: ConversationTarget, label: string): void {
+function placeConversationPane(pane: PaneSpec, target: ConversationTarget, project: { title: string; projectId: string } | null): void {
   if (target.kind === "tab") openPaneInTab(target.tabId, pane);
-  else if (target.kind === "replace") {
-    if (!replaceTile(target.tabId, target.paneId, pane, target.reason === "launcher" ? label : undefined)) {
-      openInNewTab(pane, label);
-    }
-  } else openInNewTab(pane, label);
+  // 빈 탭은 `openPaneInTab` 으로 — 갈아 끼우면서 프로젝트 표식과 이름을 함께 적는다
+  else if (target.kind === "replace" && target.reason === "launcher") {
+    openPaneInTab(target.tabId, pane, target.paneId, project?.title, project?.projectId);
+  } else if (!(target.kind === "replace" && replaceTile(target.tabId, target.paneId, pane))) {
+    openInNewTab(pane, project?.title, undefined, project?.projectId);
+  }
 }
 
 // ---------------------------------------------------------------------------

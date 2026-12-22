@@ -19,6 +19,7 @@ import { mirrorLayoutChange } from "$lib/mirror/layout-change";
 import { settings } from "$lib/settings.svelte.js";
 import { CLOSE_SLIDE_DELAY_MS, noteTileClosing, withLayoutAnim } from "$lib/layout-anim.svelte.js";
 import { noteDocSwap } from "$lib/doc-swap";
+import { noteTileSwap } from "$lib/pane/tile-swap";
 import { displayCombo, effectiveCombo } from "$lib/keybindings";
 import { isDocDirty, setDocDirty } from "$lib/app/doc-dirty.svelte.js";
 import { dropDocDraft } from "$lib/app/doc-drafts.svelte.js";
@@ -49,7 +50,6 @@ import {
   tabsToClose,
   newStartPane,
   paneName,
-  loneTileTitle,
   newTab,
   replacePane,
   replacePaneWithNode,
@@ -464,10 +464,6 @@ export function placePane(
   }
   unzoom(tab);
   if (isLoneStart(tab)) {
-    if (node.type === "leaf") {
-      const title = loneTileTitle(node.pane, t);
-      if (title) tab.title = title;
-    }
     animateLayout(tab, () => {
       tab.root = node;
     });
@@ -505,7 +501,7 @@ export function openPaneHere(pane: PaneSpec, title?: string, projectId?: string)
   openPaneInTab(currentTab().id, pane, undefined, title, projectId);
 }
 
-/** 사용량 화면을 걷고 포커스를 주는 일은 부르는 쪽의 `focusTile` 이다 */
+/** `title` 은 빈 탭을 프로젝트 탭으로 바꿀 때의 이름이다. 사용량 화면을 걷고 포커스를 주는 일은 부르는 쪽의 `focusTile` 이다 */
 export function openPaneInTab(tabId: string, pane: PaneSpec, near?: string, title?: string, projectId?: string): void {
   if (isRemote) {
     if (residentWindowTabs().some((t) => t.id === tabId)) remoteLayout({ op: "openPane", tab: tabId, near, pane, title, projectId });
@@ -518,8 +514,11 @@ export function openPaneInTab(tabId: string, pane: PaneSpec, near?: string, titl
     return;
   }
   if (isLoneStart(tab)) {
-    if (title) tab.title = title;
     if (projectId) tab.projectId = projectId;
+    if (projectId && title) {
+      tab.title = title;
+      tab.pinnedTitle = title;
+    }
   }
   placeAuto(tab, pane, near !== undefined && findPane(tab.root, near) ? near : paneOf(tab));
   adoptPane(tab.id, pane.id);
@@ -540,13 +539,14 @@ export function openPaneBeside(tabId: string, paneId: string, pane: PaneSpec, di
 
 /**
  * 같은 칸 · 같은 비율로 갈아 끼운다. `switchTile` 은 메인 PC 에서 `keepZoom` 으로 적용한다.
+ * `sameTile` 은 사람에게 같은 타일이 이어지는 바꾸기(채팅 ⇄ 조정자) — 등장 · 퇴장 없이 틀을 두고 본문만 넘긴다(`pane/tile-swap`).
  */
 export function replaceTile(
   tabId: string,
   paneId: string,
   pane: PaneSpec,
   title?: string,
-  opts?: { keepZoom?: boolean },
+  opts?: { keepZoom?: boolean; sameTile?: boolean },
 ): boolean {
   if (remoteLayout({ op: "replaceTile", tile: paneId, pane, ...(title ? { title } : {}) })) return true;
   const tab = residentWindowTabs().find((t) => t.id === tabId);
@@ -559,6 +559,9 @@ export function replaceTile(
     // 문서 → 문서는 배치 애니메이션을 켜지 않는다 — 타일 틀은 뚝 서고 본문만 떠오른다(`doc-swap.ts`).
     // 다른 조작 직후 260ms 안에 겹치면 그 조작의 플래그 때문에 등장이 돈다 — 드물어 그대로 둔다
     noteDocSwap(pane.id);
+    tab.root = replacePane(tab.root, paneId, pane);
+  } else if (opts?.sameTile) {
+    noteTileSwap(paneId, pane.id);
     tab.root = replacePane(tab.root, paneId, pane);
   } else {
     animateLayout(tab, () => {
@@ -607,7 +610,8 @@ export function replaceTileWithTree(tabId: string, paneId: string, node: PaneNod
 export function openInNewTab(pane: PaneSpec, title?: string, projectFolder?: string, projectId?: string, workspaceId?: string): void {
   if (isRemote && remoteLayout({ op: "newTab", pane, title, projectFolder, projectId, ...remoteNewTabWorkspace(workspaceId) })) return;
   const ws = newTab();
-  // 고정 제목(`pinnedTitle`)은 합성 제목에 밀리지 않고 사용자 이름(`name`)에는 진다. `title` 에도 같은 글자를 둔다 —
+  // `title` 은 프로젝트 탭의 이름이다(표식이 없으면 `tabFixedTitle` 이 보지 않는다). 고정 제목(`pinnedTitle`)은 타일 이름에 밀리지 않고
+  // 사용자 이름(`name`)에는 진다. `title` 에도 같은 글자를 둔다 —
   // 고정 제목을 모르는 옛 판이 이 배치를 읽어도 같은 이름이 선다
   if (title) {
     ws.title = title;

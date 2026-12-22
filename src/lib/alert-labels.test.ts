@@ -18,24 +18,21 @@ const agentOf = (p: PaneSpec) => ({ p2: "claude", p3: "codex" })[p.id as "p2" | 
 
 describe("whereOf — 어디", () => {
   it("프로젝트 범위가 먼저 · / 로 잇는다", () => {
-    expect(whereOf(tab(claude, { pinnedTitle: "고정" }), "proj · wt", tr)).toBe("proj / wt");
+    expect(whereOf(tab(claude, { pinnedTitle: "고정" }), "proj · wt")).toBe("proj / wt");
   });
 
-  it("범위가 없으면 사람이 붙인 이름 → 고정 제목(화면과 같은 순서) — 타일 수와 관계없이", () => {
-    expect(whereOf(tab(split(shell, claude), { name: "배포", pinnedTitle: " 고정 " }), null, tr)).toBe("배포");
-    expect(whereOf(tab(split(shell, claude), { pinnedTitle: " 고정 " }), null, tr)).toBe("고정");
-    expect(whereOf(tab(split(shell, claude), { name: "  배포 " }), null, tr)).toBe("배포");
+  it("범위가 없으면 사람이 붙인 이름 → 프로젝트 탭의 고정 제목(화면과 같은 순서) — 타일 수와 관계없이", () => {
+    const two = split(shell, claude);
+    expect(whereOf(tab(two, { name: "배포", pinnedTitle: " 고정 ", projectId: "P" }), null)).toBe("배포");
+    expect(whereOf(tab(two, { pinnedTitle: " 고정 ", projectId: "P" }), null)).toBe("고정");
+    expect(whereOf(tab(two, { name: "  배포 " }), null)).toBe("배포");
   });
 
-  it("타일 하나 · 번호 아닌 탭 제목", () => {
-    expect(whereOf(tab(claude, { title: "api 서버" }), null, tr)).toBe("api 서버");
-  });
-
-  it("타일이 여럿 · 기본 번호 제목 · 탭 없음이면 없다", () => {
-    expect(whereOf(tab(split(shell, claude), { title: "합친 제목" }), null, tr)).toBeNull();
-    expect(whereOf(tab(claude, { title: "탭 3" }), null, tr)).toBeNull();
-    expect(whereOf(tab(leaf({ id: "s", kind: "start" }), { title: "시작" }), null, tr)).toBeNull();
-    expect(whereOf(null, null, tr)).toBeNull();
+  it("프로젝트 표식 없는 고정 제목 · 굳은 탭 제목 · 탭 없음이면 없다", () => {
+    expect(whereOf(tab(claude, { pinnedTitle: "web-01 · app" }), null)).toBeNull();
+    expect(whereOf(tab(claude, { title: "README.md" }), null)).toBeNull();
+    expect(whereOf(tab(split(shell, claude)), null)).toBeNull();
+    expect(whereOf(null, null)).toBeNull();
   });
 });
 

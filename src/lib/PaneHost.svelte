@@ -61,13 +61,15 @@
     TILE_ENTER_MS,
     TILE_ENTER_DELAY_MS,
   } from "$lib/layout-anim.svelte.js";
-  import { glassFade, spawnTileGhost } from "$lib/pane/tile-ghost";
+  import { coverBody, glassFade, spawnTileGhost } from "$lib/pane/tile-ghost";
+  import { boxKeyOf, inBoxOrder, onTileSwap, onTileSwapReady, SWAP_FADE_MS, SwapCovers } from "$lib/pane/tile-swap";
   import { cubicOut } from "svelte/easing";
   import type { TransitionConfig } from "svelte/transition";
   import {
     borrowsSession,
     DEFAULT_FILE_ZOOM,
     listPanes,
+    paneOrder,
     type PaneSpec,
     type TabSpec,
   } from "$lib/session";
@@ -147,6 +149,7 @@
   // ── 전역 타일 목록 — 인스턴스 보존 ──
   // 트리를 재귀 컴포넌트로 그리면 잎이 split 으로 바뀌는 순간 Terminal 이 언마운트되고 세션이 끊긴다 —
   // 그래서 타일은 앱에 하나인 `pane.id` 키의 평면 목록으로 그리고, 탭을 옮겨도 같은 DOM 상자가 style 만 바꾼다.
+  // 채팅 ⇄ 조정자 바꾸기만 새 id 가 옛 상자의 열쇠를 물려받는다(`pane/tile-swap`).
 
   // ── 탭 전환 슬라이드 ──
   // 상자에 `transform` 만 얹는다 — 레이아웃 크기를 바꾸지 않아 ResizeObserver · fit 이 움직이지 않는다.
@@ -163,7 +166,7 @@
   }
 
   const solo = $derived(mobileLayout());
-  const boxes = $derived(hostBoxes(tabs, activeId, focusedPaneOf, leavingId, solo, swipePeek()));
+  const boxes = $derived(inBoxOrder(hostBoxes(tabs, activeId, focusedPaneOf, leavingId, solo, swipePeek()), paneOrder));
 
   $effect(() => {
     if (solo && host) return registerSwipeHost(host);
@@ -390,6 +393,30 @@
     }),
   );
 
+  // ── 본문만 갈아 끼우기(채팅 ⇄ 조정자) ──
+  // 상자는 그대로라 등장(`tileIn`)도 유령도 없다 — 새 기록이 설 때까지 옛 본문의 사본이 덮고, 모션 줄임이면 겹침 없이 바꾼다.
+
+  const covers = new SwapCovers(() => (reducedMotion() ? 0 : SWAP_FADE_MS));
+  $effect(() => {
+    const offSwap = onTileSwap((from, to) => {
+      covers.drop(from);
+      if (!host || slide !== null || !boxes.some((b) => b.visible && b.pane.id === from)) return;
+      const body = host.querySelector<HTMLElement>(`:scope > .pane-box[data-pane="${CSS.escape(from)}"] > .pane-body`);
+      const cover = body ? coverBody(body) : null;
+      if (cover) covers.hold(to, cover);
+    });
+    const offReady = onTileSwapReady((id) => covers.ready(id));
+    return () => {
+      offSwap();
+      offReady();
+      covers.clear();
+    };
+  });
+  $effect(() => {
+    const visible = new Set(boxes.filter((b) => b.visible).map((b) => b.pane.id));
+    untrack(() => covers.keep(visible));
+  });
+
   // 탭이 바뀌면 남은 유령을 곧바로 걷는다 — 다른 탭 위에 떠 있으면 안 된다.
   $effect(() => {
     void activeId;
@@ -538,11 +565,11 @@
   style:--close-delay="{layoutSlideDelay()}ms"
   bind:this={host}
 >
-  {#each boxes as item (item.pane.id)}
+  {#each boxes as item (boxKeyOf(item.pane.id))}
     {@const planOps = isTerminalPane(item.pane) ? tilePlans(item.pane.id) : []}
     {@const mcpReqs = isTerminalPane(item.pane) ? tileMcpRequests(item.pane.id) : []}
     <!--
-      키는 pane.id — 트리 모양 · 소속 탭이 바뀌어도 이 상자는 산다. `out:` 은 두지 않는다 — 상자가 사는 동안
+      키는 pane.id(채팅 ⇄ 조정자만 물려받은 열쇠) — 트리 모양 · 소속 탭이 바뀌어도 이 상자는 산다. `out:` 은 두지 않는다 — 상자가 사는 동안
       `<Terminal>` 도 살고 그 언마운트가 곧 세션 종료다. 닫힘의 모양은 `.tile-ghosts` 층의 복제본이 그린다.
       키 · 누름은 캡처 단계에서 본다 — xterm 이 이벤트를 삼켜도 먼저 닿는다.
     -->

@@ -41,6 +41,7 @@
   import TranscriptBody from "$lib/TranscriptBody.svelte";
   import DomFindBar from "$lib/DomFindBar.svelte";
   import { registerTileFind } from "$lib/app/tile-find";
+  import { tileSwapReady } from "$lib/pane/tile-swap";
   import { selectAllIn, selectionIn } from "$lib/doc/context-actions";
   import { fieldEditMenu } from "$lib/doc/field-menu";
   import { createTextSelectBar } from "$lib/text-select-bar.svelte.js";
@@ -968,6 +969,25 @@
       codeToTerminal(target.paneId, code, { x: r.right, y: r.bottom + 4, align: "right" }, button);
     },
   };
+
+  // ── 첫 그림 ──
+
+  /** 다 읽은 기록의 열쇠(실패도 — 까닭 줄이 섰다) */
+  let loadedKey = $state<string | null>(null);
+  function onHistory(ok: boolean): void {
+    loadedKey = convKey;
+    if (ok) clearEndedChatTile(target.chat);
+  }
+  let readyTold = false;
+  // 스웜이 끝나 돌아온 자리에서 조정자 화면의 사본을 걷는 신호(한 번) — 방금 끝난 스웜의 표지까지 서야 한다(뒤늦으면 기록을 민다)
+  $effect(() => {
+    if (readyTold) return;
+    if (!live?.attached || (convKey !== null && loadedKey !== convKey)) return;
+    const last = target.host ? undefined : target.albums?.at(-1)?.runId;
+    if (last && !segs.notes.some((n) => n.key.endsWith(`:${last}`))) return;
+    readyTold = true;
+    untrack(() => tileSwapReady(target.paneId));
+  });
 
   // ── 대화 안 찾기 · 본문 우클릭 ──
 
@@ -2189,7 +2209,7 @@
     hold={turnHold}
     refresh={st?.ended ?? 0}
     onrefreshed={(ok) => ok && clearEndedChatTile(target.chat)}
-    onloaded={(ok) => ok && clearEndedChatTile(target.chat)}
+    onloaded={onHistory}
     emptyText={t("pane.chatTile.empty")}
     cardItem={isPlanRow}
     itemCard={recordPlan}

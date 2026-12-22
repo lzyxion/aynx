@@ -8,6 +8,7 @@
   import { listPanes } from "$lib/session";
   import { displayName } from "$lib/app/titles.svelte.js";
   import { mirrorViewOf } from "$lib/app/mirror.svelte.js";
+  import { mirroredWorktreeName } from "$lib/app/project-locations.svelte.js";
   import { attachTileSwipe, swipeCrossing, swipeLabel } from "$lib/app/tile-swipe.svelte.js";
   import { AGENT_LABEL, pillMarks, positionChip, tileParts } from "$lib/mobile/labels";
   import MobilePicker from "$lib/mobile/MobilePicker.svelte";
@@ -46,7 +47,7 @@
   const named = $derived(panes.find((p) => p.id === swipeLabel()) ?? focused);
   const tabIndex = $derived(tabs.findIndex((tab) => tab.id === namedTab?.id));
   const view = $derived(named ? mirrorViewOf(named.id) : null);
-  const parts = $derived(named ? tileParts(displayName(named), view) : { name: "", sub: "" });
+  const parts = $derived(named ? tileParts(displayName(named), view, mirroredWorktreeName(named.id)) : { name: "", sub: "" });
   const chip = $derived(positionChip(tabIndex + 1, panes.findIndex((p) => p.id === named?.id) + 1, panes.length));
   const marks = $derived(
     pillMarks(
@@ -163,7 +164,7 @@
     onclick={openPicker}
   >
     {#if view?.agent}
-      <AgentStatusGlyph state={view.agent} aria-hidden="true" />
+      <AgentStatusGlyph state={view.agent} role="img" aria-label={t(AGENT_LABEL[view.agent])} />
     {/if}
     <span class="text">
       <span class="name">{parts.name || t("app.mobile.picker.open")}</span>

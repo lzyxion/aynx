@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { invoke } from "../ipc";
 import { isMainWindow } from "$lib/app/window.svelte.js";
 import { activeTabId, paneOf, residentWindowTabs } from "$lib/app/tabs.svelte.js";
@@ -10,10 +11,12 @@ import { chatTileStatusOf } from "$lib/app/chat-tile-status.svelte.js";
 import { localHomeDir } from "$lib/app/local-home.svelte.js";
 import { mirrorWaitingForChat } from "$lib/app/tile-switch.svelte.js";
 import { chatTileFolder, chipFolder } from "$lib/pane-chips";
+import { knownProjectFolders, registeredPlace } from "$lib/app/project-locations.svelte.js";
+import { restoreRecentOpens } from "$lib/app/recent-worktrees.svelte.js";
 import { buildSnapshot, type MirrorWorkspace, type PaneView } from "$lib/mirror/snapshot";
 import { startBoardSnapshot } from "$lib/start-widgets.svelte.js";
 import { favorites } from "$lib/favorites.svelte.js";
-import type { PaneSpec, TabSpec } from "$lib/session";
+import { listPanes, type PaneSpec, type TabSpec } from "$lib/session";
 
 /** 주 창만 올린다(GUI 도 `main` 말고는 거절한다) · 워크스페이스가 서기 전에는 빈 화면을 원격에 비추지 않게 올리지 않는다 */
 
@@ -29,6 +32,10 @@ export function scheduleMirrorPublish(): (() => void) | undefined {
   if (!workspace) return;
   const tabs = residentWindowTabs();
   const active = activeTabId();
+  const tabOfPane = new Map(tabs.flatMap((tab) => listPanes(tab.root).map((p) => [p.id, tab] as const)));
+  // 워크트리 목록을 아직 안 읽었어도 최근 연 워크트리의 자리는 안다 — 다시 시작한 뒤에는 무언가를 열기 전까지 비어 있다
+  untrack(restoreRecentOpens);
+  const folders = knownProjectFolders();
   const snapshot = buildSnapshot({
     source: "home",
     workspace: { id: workspace.id, name: workspace.name },
@@ -37,7 +44,11 @@ export function scheduleMirrorPublish(): (() => void) | undefined {
     activeTabId: activeTabId(),
     focusOf: (tab) => paneOf(tab),
     agentLinkOf: confirmedAgentLinkOf,
-    viewOf: mirrorPaneView,
+    viewOf: (pane) => {
+      const view = mirrorPaneView(pane);
+      const place = view && registeredPlace(pane, tabOfPane.get(pane.id), folders);
+      return place ? { ...view, place } : view;
+    },
     startBoard: startBoardSnapshot(),
     favorites: favorites(),
   });

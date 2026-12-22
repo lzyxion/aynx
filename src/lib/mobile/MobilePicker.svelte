@@ -11,6 +11,7 @@
   import { closeMobileOverlay, openMobileSheet } from "$lib/app/mobile-sheets.svelte.js";
   import { displayName, displayTabTitle } from "$lib/app/titles.svelte.js";
   import { mirrorViewOf, mirrorWorkspaces } from "$lib/app/mirror.svelte.js";
+  import { mirroredWorktreeName } from "$lib/app/project-locations.svelte.js";
   import { AGENT_LABEL, tileLabel, tileParts, workspaceChips } from "$lib/mobile/labels";
   import PaneIcon from "$lib/PaneIcon.svelte";
   import UiIcon from "$lib/UiIcon.svelte";
@@ -45,7 +46,7 @@
 
   function tabTitle(tab: TabSpec, leaves: PaneSpec[]): string {
     const lone = leaves.length === 1 && !tabFixedTitle(tab) ? leaves[0] : null;
-    return lone ? tileLabel(displayName(lone), mirrorViewOf(lone.id)) : displayTabTitle(tab);
+    return lone ? tileLabel(displayName(lone), mirrorViewOf(lone.id), mirroredWorktreeName(lone.id)) : displayTabTitle(tab);
   }
 
   function choose(tab: TabSpec, pane: PaneSpec) {
@@ -144,7 +145,7 @@
         </div>
         {#each leaves as pane (pane.id)}
           {@const view = mirrorViewOf(pane.id)}
-          {@const parts = tileParts(displayName(pane), view)}
+          {@const parts = tileParts(displayName(pane), view, mirroredWorktreeName(pane.id))}
           {@const picked = pane.id === focused}
           <div class="tile-row" class:picked data-tile-row={pane.id}>
             <button type="button" class="row" aria-current={picked ? "true" : undefined} onclick={() => choose(tab, pane)}>

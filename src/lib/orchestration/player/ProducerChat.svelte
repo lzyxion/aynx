@@ -82,6 +82,7 @@
     source = null,
     earlier = NO_EARLIER,
     modeChip,
+    onready,
     inputEl = $bindable(null),
   }: {
     target: ProducerTarget;
@@ -97,6 +98,8 @@
     earlier?: readonly string[];
     /** 입력 칸 아랫줄의 앨범 모드 칩(잎이 쥔다) */
     modeChip?: Snippet;
+    /** 첫 기록이 그려졌다(한 번) — 옛 채팅 화면의 사본을 걷는 신호(`pane/tile-swap`) */
+    onready?: () => void;
     inputEl?: HTMLTextAreaElement | null;
   } = $props();
 
@@ -403,6 +406,8 @@
   // ── 앨범 상세 ──
 
   let detail = $state<RunDetail | null>(null);
+  /** 상세를 한 번 읽어 보았다(실패도) */
+  let detailTried = $state(false);
   // 프로필 · 권한의 원천은 서버다.
   $effect(() => {
     const id = runId;
@@ -414,8 +419,12 @@
     let alive = true;
     const load = () =>
       runDetail(id).then(
-        (d) => alive && (detail = d),
-        () => {},
+        (d) => {
+          if (!alive) return;
+          detail = d;
+          detailTried = true;
+        },
+        () => alive && (detailTried = true),
       );
     void load();
     let un: UnlistenFn | null = null;
@@ -431,6 +440,24 @@
       alive = false;
       un?.();
     };
+  });
+
+  // ── 첫 그림 ──
+
+  /** 다 읽은 기록의 열쇠(실패도 — 까닭 줄이 섰다) */
+  let loadedKey = $state<string | null>(null);
+  function onHistory(ok: boolean): void {
+    loadedKey = convKey;
+    if (ok) clearEndedProducer(target.chat);
+  }
+  let readyTold = false;
+  // 붙기를 기다리는 것은 꼬리(보낸 목표 말풍선) 때문이고, 상세를 기다리는 것은 뒤늦은 "앨범 시작" 표지가 기록을 밀기 때문이다
+  $effect(() => {
+    if (readyTold) return;
+    const joined = !!live && (live.attached || live.error !== null);
+    if (!joined || (convKey !== null && loadedKey !== convKey) || (runId !== null && !detailTried)) return;
+    readyTold = true;
+    untrack(() => onready?.());
   });
 
   // ── 앱이 깨움 ──
@@ -737,7 +764,7 @@
     hold={st ? historyHold(st) : null}
     refresh={st?.ended ?? 0}
     onrefreshed={(ok) => ok && clearEndedProducer(target.chat)}
-    onloaded={(ok) => ok && clearEndedProducer(target.chat)}
+    onloaded={onHistory}
     emptyText={t(live?.readOnly || sendClosed ? "orch.producer.emptyClosed" : "orch.producer.empty")}
     bind:bodyEl
   />

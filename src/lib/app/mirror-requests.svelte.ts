@@ -12,7 +12,7 @@ import { chatTileReplacementBusy } from "$lib/app/chat-tile-live.svelte.js";
 import {
   aimLayoutPane, closePaneNow, closeTab, currentWorkspaceTabs, docNameOf,
   mergeTab, movePane, moveTileAt, openInNewTab, openPaneBeside, openPaneHere, openPaneInTab, openTab, openTabInWorkspace, promotePane, renameTab, resizeTileAt,
-  reorderTabs, replaceTile, replaceTileWithTree, residentWindowTabs, setRemoteLayoutSink, splitPaneAt,
+  reorderTabs, replaceTile, replaceTileWithTree, residentWindowTabs, setRemoteLayoutSink, splitPaneAt, tabOfPane,
   type RemoteLayoutResult,
 } from "$lib/app/tabs.svelte.js";
 import {
@@ -168,16 +168,22 @@ export function applyLayoutRequest(req: LayoutRequest, device: string): string |
     case "newTab": {
       const workspace = req.workspace;
       const hidden = workspace !== undefined && workspace !== currentWorkspaceId();
+      // 프로젝트 표식 없이 온 제목은 탭 템플릿 이름이다 — 고정 제목으로 적으면 화면이 보지 않는다
+      const named = !!req.title && !req.projectId && !req.projectFolder?.trim();
       if (req.pane && !hidden) {
-        openInNewTab(fresh(req.pane), req.title, req.projectFolder, req.projectId);
+        const pane = fresh(req.pane);
+        openInNewTab(pane, named ? undefined : req.title, req.projectFolder, req.projectId);
+        const opened = named ? tabOfPane(pane.id) : null;
+        if (opened) opened.name = req.title;
         return null;
       }
       const t0 = newTab();
-      if (req.title) t0.title = req.title;
+      if (named) t0.name = req.title;
+      else if (req.title) t0.title = req.title;
       const root = req.root ? freshTree(req.root) : req.pane ? leafOf(fresh(req.pane)) : null;
       if (root) {
         t0.root = root;
-        if (req.title) t0.pinnedTitle = req.title;
+        if (req.title && !named) t0.pinnedTitle = req.title;
         if (req.projectId) t0.projectId = req.projectId;
         if (req.projectFolder?.trim()) t0.projectFolder = req.projectFolder.trim();
       }

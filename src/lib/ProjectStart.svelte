@@ -74,6 +74,9 @@
   } from "$lib/app/remote-conversations.svelte.js";
   import { refreshRemoteLeftRuns } from "$lib/app/remote-left-runs.svelte.js";
   import { liveSessionFor } from "$lib/app/remote-home.svelte.js";
+  import { connectingTo, connectToRead } from "$lib/app/remote-connect.svelte.js";
+  import { CONNECT_KEY, connectOffer, isConnectKey } from "$lib/remote-connect";
+  import { mobileLayout } from "$lib/app/mobile.svelte.js";
   import { fetchTmuxRuns, focusChatTile, focusRunTile, streamHeldByTile } from "$lib/app/tmux-runs.svelte.js";
   import { askConfirm } from "$lib/app/confirm-dialog.svelte.js";
   import { killTmuxSession, tmuxKillPrompt } from "$lib/tmux";
@@ -143,6 +146,7 @@
    * - 키는 이 타일이 포커스를 가졌을 때만 뿌리에서 듣는다. V(기록 보기)는 새로 시작의 글자와 겹치지 않는다.
    * - 밖에서 열린 대화는 처음 고르는 줄이 되지 않고 재개 전에 한 번 묻는다 — 분기는 원본을 건드리지 않아 묻지 않는다.
    * - 목록이 0 이어도 화면은 그대로다 — 이미 보고 있는 화면을 셸로 바꾸지 않는다. 기록 보기(`V`)는 원격 줄에 아직 없다.
+   * - 원격 프로젝트에 연결이 없으면 [연결해서 읽기](`R`)가 셸 타일을 옆에 연다 — 이 화면은 남고 세션이 붙으면 목록이 스스로 채워진다.
    * - 실행 중인 세션(원격 · tmux 프로젝트만)은 ↑↓ 고르기 자리를 지난 대화와 함께 쓴다 — 세션 줄이 먼저다(`sel` 은 둘을 이은 자리).
    */
   let {
@@ -171,7 +175,7 @@
     untrack(() => void loadConversations());
   });
 
-  /** 원격은 그 별칭에 붙은 타일 세션이 **있을 때만** 읽는다 — 새 접속을 열지 않는다 */
+  /** 원격은 그 별칭에 붙은 타일 세션이 **있을 때만** 읽는다 — 새 접속은 사람이 누를 때만(`connect`) */
   $effect(() => {
     const alias = remoteAlias;
     if (alias === null) return;
@@ -182,6 +186,27 @@
     });
   });
   const rh = $derived(remoteAlias !== null ? remoteConversations(remoteAlias) : null);
+  const connecting = $derived(remoteAlias !== null && connectingTo(remoteAlias));
+  const offer = $derived(
+    remoteAlias === null
+      ? "none"
+      : connectOffer({ live: liveSessionFor(remoteAlias) !== null, listed: (rh?.rows ?? null) !== null, phone: mobileLayout() }),
+  );
+  let connectEl = $state<HTMLButtonElement | null>(null);
+
+  function connect(): void {
+    const tab = tabOfPane(paneId);
+    if (remoteAlias === null || connecting || !tab) return;
+    void connectToRead(remoteAlias, { tabId: tab.id, paneId }, () => paneOfAction({ kind: "shell" }));
+  }
+
+  // 연결되어 단추가 사라질 때 — 단추가 포커스를 쥐고 있었으면 고른 줄로 옮긴다(DOM 이 바뀌기 전에 본다). 다른 타일에 있는 포커스는 건드리지 않는다
+  $effect.pre(() => {
+    if (offer !== "none") return;
+    untrack(() => {
+      if (connectEl && document.activeElement === connectEl) void focusSelected();
+    });
+  });
 
   /** 상대 시각의 "지금" — launcher · 대시보드와 같은 간격 */
   let now = $state(Date.now());
@@ -962,6 +987,11 @@
         return;
       }
     }
+    if (offer !== "none" && isConnectKey(ev)) {
+      ev.preventDefault();
+      connect();
+      return;
+    }
     if (isViewKey(ev)) {
       const s = selIndex >= 0 ? visible[selIndex] : null;
       if (!s) return;
@@ -997,6 +1027,18 @@
 {#snippet olderButton()}
   <button type="button" class="btn btn-ghost btn-sm older" data-start-older disabled={olderLoading} onclick={showOlder}
     >{#if olderLoading}{t("app.folderConvos.older.loading")}{:else}<UiIcon name="chevron-down" size={14} />{t("app.folderConvos.older")}{/if}</button
+  >
+{/snippet}
+
+<!-- `disabled` 가 아니라 `aria-disabled` — 누른 순간 포커스를 잃지 않게 -->
+{#snippet connectButton(main: boolean)}
+  <button
+    type="button"
+    class="btn btn-sm {main ? 'btn-primary' : 'btn-ghost'}"
+    data-start-connect={main ? "main" : "small"}
+    aria-disabled={connecting}
+    bind:this={connectEl}
+    onclick={connect}>{t(main ? "app.remoteConvos.connect" : "app.remoteConvos.reconnect")}</button
   >
 {/snippet}
 
@@ -1258,17 +1300,23 @@
         </h3>
       {/if}
       {#if unread && remoteAlias !== null}
-        <p
-          class="quiet"
-          data-start-loading
-          data-start-remote-state={rh?.error ? "error" : rh?.offline ? "offline" : "loading"}
-        >
-          {rh?.error
-            ? t("app.remoteConvos.error", { host: remoteAlias, reason: rh.error })
-            : rh?.offline
-              ? t("app.remoteConvos.offline", { host: remoteAlias })
-              : t("app.remoteConvos.reading", { host: remoteAlias })}
-        </p>
+        <div class="offer">
+          <p
+            class="quiet"
+            role="status"
+            data-start-loading
+            data-start-remote-state={connecting ? "connecting" : rh?.error ? "error" : rh?.offline ? "offline" : "loading"}
+          >
+            {connecting
+              ? t("app.remoteConvos.connecting", { host: remoteAlias })
+              : rh?.error
+                ? t("app.remoteConvos.error", { host: remoteAlias, reason: rh.error })
+                : rh?.offline
+                  ? t("app.remoteConvos.offline", { host: remoteAlias })
+                  : t("app.remoteConvos.reading", { host: remoteAlias })}
+          </p>
+          {#if offer === "main"}{@render connectButton(true)}{/if}
+        </div>
       {:else if unread}
         {#if !conversationsError()}<p class="quiet" data-start-loading>{t("board.convo.loading")}</p>{/if}
       {:else if convos.length === 0}
@@ -1418,6 +1466,12 @@
           {t("app.remoteConvos.error", { host: remoteAlias, reason: rh.error })}
         </p>
       {/if}
+      {#if remoteAlias !== null && offer === "small"}
+        <div class="offer" data-start-stale>
+          {#if connecting}<p class="quiet" role="status">{t("app.remoteConvos.connecting", { host: remoteAlias })}</p>{/if}
+          {@render connectButton(false)}
+        </div>
+      {/if}
     </section>
 
     <!-- ── 바닥 줄 ── -->
@@ -1433,6 +1487,11 @@
         <span><Keys combo="Shift+Enter" /> {t("board.convo.fork")}</span>
         {#if forkHereSel}<span class="here"><Keys combo="Ctrl+Shift+Enter" /> {t("app.folderConvos.forkHere")}</span>{/if}
         <span><Keys combo="V" /> {t("app.projectStart.keys.view")}</span>
+      {/if}
+      {#if offer !== "none"}
+        <span data-start-connect-key
+          ><Keys combo={keyLetter(CONNECT_KEY)} /> {t(offer === "main" ? "app.remoteConvos.connect" : "app.remoteConvos.reconnect")}</span
+        >
       {/if}
       {#if chips.length > 1}
         <span><Keys combo="Tab" /> {t("app.projectStart.keys.scope")}</span>
@@ -1608,6 +1667,14 @@
 
   .remote-more {
     margin: var(--space-2) 0 0;
+  }
+
+  /* 조용한 한 줄 + 단추 — 좁으면 단추가 아랫줄로 */
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   /* 배경을 칠하지 않는다 — 판은 PaneHost 의 `.pane-box.start` 가 깐다 */
